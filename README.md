@@ -1,0 +1,86 @@
+# Prent
+
+Prent is an extensible, vendor-independent Python SDK for thermal label printers.
+
+It aims to provide one consistent programmatic interface for encoding, transmitting and
+monitoring print jobs across printer manufacturers, models, command languages and transports.
+Brother QL is the first planned driver family; Zebra and Intermec/Honeywell are planned later.
+
+Prent is MIT-licensed and independently maintained.
+
+> [!WARNING]
+> **Pre-release scaffold.** Prent `0.1.0.dev0` contains no printer drivers, no transports
+> and no printing API. It cannot print anything yet. Do not depend on it in production.
+> See [ROADMAP.md](ROADMAP.md) for the planned milestones.
+
+## Status
+
+| Area | Status |
+|---|---|
+| Project scaffolding, packaging, CI | Implemented |
+| Core SDK (configuration, capabilities, media, jobs, outcomes) | Planned |
+| Transports (TCP, USB, Linux device file, mock) | Planned |
+| Brother QL raster driver | Planned |
+| Physical hardware verification | Not started |
+| Zebra, Intermec/Honeywell drivers | Future |
+
+Status terms follow [AGENTS.md §21](AGENTS.md): *implemented*, *tested in simulation*,
+*tested on physical hardware*, *experimental* and *planned* are kept distinct.
+
+## Requirements
+
+- Python 3.11 or newer.
+- No runtime dependencies yet.
+
+## Installation
+
+Prent is not yet published to PyPI. Once released it will install with ordinary pip and has
+no uv requirement:
+
+```shell
+python -m pip install prent
+```
+
+## Development
+
+Development uses [uv](https://docs.astral.sh/uv/). Development tools are pinned in the
+committed `uv.lock`, and CI installs with `--locked` so that it fails if the lockfile is stale.
+
+```shell
+uv sync --locked                    # create .venv with the locked dev tools
+uv run ruff check .                 # lint
+uv run ruff format --check .        # formatting
+uv run mypy                         # strict static type checking
+uv run pytest                       # tests (never touches physical printers)
+uv build                            # sdist and wheel into dist/
+```
+
+After changing dependencies in `pyproject.toml`, run `uv lock` and commit the updated
+`uv.lock`.
+
+Contributor and agent guidelines live in [AGENTS.md](AGENTS.md). Before contributing protocol
+code, read [docs/provenance.md](docs/provenance.md): implementations must derive from
+manufacturer documentation, and code from GPL-licensed printer libraries must not be copied,
+translated or used as a template.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Protocol references](docs/protocol-references.md)
+- [Source provenance](docs/provenance.md)
+- [Hardware verification](docs/hardware-verification.md)
+- [Roadmap](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+
+## Relationship to Tusj
+
+[Tusj](https://github.com/eiaro/tusj) is Prent's first consumer; Prent is intended to replace
+Tusj's GPL-licensed `brother-ql-next` dependency
+([eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14)). Prent does not depend on Tusj.
+
+## License
+
+[MIT](LICENSE) © 2026 Ronny Eia.
+
+Brother, Zebra, Intermec and Honeywell are trademarks of their respective owners. Prent is not
+affiliated with or endorsed by any printer manufacturer.
