@@ -1,0 +1,19 @@
+# Normalise text files to LF in the repository and working tree.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary content: never normalise or diff as text.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.bmp  binary
+*.pdf  binary
+*.bin  binary
+
+# Protocol fixtures are exact byte sequences; never alter line endings.
+tests/fixtures/** -text

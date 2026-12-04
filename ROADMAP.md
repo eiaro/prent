@@ -1,0 +1,122 @@
+# Roadmap
+
+This roadmap lists Prent's release milestones and the implementation phases toward `v0.1.0`.
+It is a plan, not a commitment: work becomes GitHub issues before implementation, and scope is
+settled per issue. Later releases are listed so the architecture leaves room for them; they are
+not implemented before the releases ahead of them are complete.
+
+The guiding objective (AGENTS.md §27):
+
+> Accept a prepared print job, validate it against the selected printer, encode it using the
+> appropriate protocol, transmit it through the selected transport and report the outcome
+> accurately.
+
+## Release milestones
+
+| Release | Theme | Summary |
+|---|---|---|
+| v0.1.0 | Brother QL | Core SDK, transports, Brother QL raster driver; replaces `brother-ql-next` in Tusj |
+| v0.2.0 | Zebra | Zebra driver (ZPL; EPL to be assessed) |
+| v0.3.0 | Intermec / Honeywell | IPL, Fingerprint and/or Direct Protocol driver |
+| v0.4.0 | Discovery & Diagnostics | Printer discovery and diagnostics; possibly a small diagnostic CLI |
+| v1.0.0 | Stable SDK | Stable public API and driver/transport contracts with a compatibility policy |
+
+Before v1.0.0, minor releases may change the public API; such changes are recorded in
+`CHANGELOG.md`.
+
+## v0.1.0 — Brother QL
+
+The release target is the functionality Tusj needs to drop `brother-ql-next`
+([eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14)).
+
+Implementation phases M0–M6 are internal to v0.1.0.
+
+### M0 — Project foundation *(this change)*
+
+- Packaging (Hatchling), typed package, version `0.1.0.dev0`.
+- uv-managed development environment with committed `uv.lock`.
+- pytest, Ruff, mypy (strict), GitHub Actions CI with locked dependency resolution.
+- Architecture, provenance, protocol-reference and hardware-verification documents.
+
+### M1 — Tusj interoperability inventory and protocol sources
+
+Done before any protocol code, because it determines what "compatible" means.
+
+- Inventory the model identifiers, media identifiers, connection URIs, raster dimensions,
+  preview geometry, cut/copy options and error semantics that Tusj relies on today — recorded
+  as *requirements* from Tusj's own code and configuration, not from `brother-ql-next` source.
+- Obtain official Brother raster command references for the candidate models; record title,
+  revision and covered models in `docs/protocol-references.md`.
+- Apply the approved identifier rule (`docs/provenance.md`): keep the identifier names Tusj
+  needs, and derive all technical specifications from manufacturer documentation.
+
+### M2 — Core SDK
+
+- Exception hierarchy.
+- Capability model with explicit *supported / unsupported / unknown* states.
+- Media model (millimetres) and resolution-aware dot conversion with documented rounding.
+- Print job options and print outcomes (`sent`, `printed`, `failed`, `unknown`).
+- Driver contract and registry (explicit registration plus `prent.drivers` entry points,
+  duplicate detection).
+- Minimal `Printer` facade, shaped by M1 rather than designed speculatively.
+
+### M3 — Transports
+
+- Connection-identifier parsing (`tcp://`, `usb://vid:pid[/serial]`, `file://`).
+- Mock transport for deterministic tests.
+- TCP transport with explicit timeouts and partial-write handling.
+- Linux device-file transport.
+- USB transport via optional PyUSB extra; driver-supplied interface/endpoint selection.
+- No automatic reconnect or retransmission after submission may have begun.
+
+### M4 — Brother QL driver
+
+- Model profiles and media tables for the models confirmed in M1.
+- Image validation, padding, alignment, monochrome conversion (threshold, optional dither).
+- Raster command encoding, compression where supported, two-colour where supported.
+- Cut, feed, multi-page and multi-copy jobs.
+- Status packet decoding and error translation.
+- Byte-level protocol tests with fixtures derived from the manufacturer documentation.
+
+### M5 — Integration and hardware verification
+
+- End-to-end tests through mock transports and local test servers.
+- Opt-in hardware tests; physical verification of at least QL-700 (USB) and QL-820NWB
+  (network) if available, with endless and die-cut media, copies, cutting and error cases.
+- Record results in `docs/hardware-verification.md`; list unverified models explicitly.
+
+### M6 — Release preparation
+
+- Tusj integration trial against a pinned Prent build.
+- Release checklist from AGENTS.md §22; known limitations documented.
+- Tag and publish **only with explicit approval**.
+
+## v0.2.0 — Zebra
+
+- ZPL bitmap printing through the same public API; EPL to be assessed.
+- Variable resolution, gap and black-mark sensing, calibration and status queries as
+  capabilities.
+- Protocol references and provenance recorded before implementation.
+
+## v0.3.0 — Intermec / Honeywell
+
+- Selection of IPL, Fingerprint and/or Direct Protocol based on target models.
+- Command language chosen per model and firmware, separately from the manufacturer.
+
+## v0.4.0 — Discovery & Diagnostics
+
+- Operator-initiated printer discovery per transport (no automatic network scanning).
+- Driver-specific diagnostics and status reporting.
+- Small diagnostic CLI, if justified.
+
+## v1.0.0 — Stable SDK
+
+- Stable public API, driver contract and transport contract.
+- Documented compatibility and deprecation policy for third-party drivers.
+- Hardware verification status documented for every model advertised as supported.
+
+## Not yet scheduled
+
+- TSC TSPL.
+- Serial transport.
+- Additional manufacturers and protocols.

@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  UV_NO_PROGRESS: "1"
+
+jobs:
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+      - name: Check lockfile is up to date
+        run: uv lock --check
+      - name: Install locked environment
+        run: uv sync --locked
+      - name: Ruff lint
+        run: uv run --locked ruff check --output-format=github .
+      - name: Ruff format
+        run: uv run --locked ruff format --check .
+      - name: mypy
+        run: uv run --locked mypy
+
+  test:
+    name: Test (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install locked environment
+        run: uv sync --locked
+      - name: pytest
+        # Hardware tests are never run in CI.
+        run: uv run --locked pytest -m "not hardware"
+
+  build:
+    name: Build and verify distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Verify package contents and metadata
+        shell: python
+        run: |
+          import email, pathlib, tarfile, zipfile
+          dist = pathlib.Path("dist")
+          wheel = next(dist.glob("prent-*.whl"))
+          sdist = next(dist.glob("prent-*.tar.gz"))
+          zf = zipfile.ZipFile(wheel)
+          names = zf.namelist()
+          for required in ("prent/__init__.py", "prent/py.typed"):
+              assert required in names, f"{required} missing from {wheel.name}"
+          assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE missing"
+          assert not any(n.startswith("tests/") for n in names), "tests leaked into wheel"
+          meta = email.message_from_bytes(
+              zf.read(next(n for n in names if n.endswith(".dist-info/METADATA")))
+          )
+          assert meta["License-Expression"] == "MIT", meta["License-Expression"]
+          assert "Typing :: Typed" in meta.get_all("Classifier"), "Typing :: Typed missing"
+          with tarfile.open(sdist) as tar:
+              members = tar.getnames()
+          assert any(m.endswith("/LICENSE") for m in members), "LICENSE missing from sdist"
+          print("wheel:", wheel.name, "sdist:", sdist.name)
+      - name: Install wheel with ordinary pip in a clean environment
+        run: |
+          # --seed installs pip; the install itself uses pip, not uv.
+          uv venv --seed "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/python" -m pip install --disable-pip-version-check dist/prent-*.whl
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/python" -c "import prent; print(prent.__version__)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
