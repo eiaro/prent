@@ -73,6 +73,25 @@ Captured fixtures must not contain:
 Fixtures derived by hand from manufacturer documentation remain the preferred source;
 captures supplement them, for example to confirm real device behaviour.
 
+### 4. `brother-ql-next` as a black-box compatibility reference
+
+Approved by the project maintainer on 2026-12-04 (issue #3, decisions D-Q01 and D-Q05 in
+[tusj-compatibility.md](tusj-compatibility.md#14-maintainer-decisions-2026-12-04)).
+
+The installed `brother-ql-next` package (GPL-3.0-only) may be used as a black box, only through
+the public calls Tusj makes, to establish **what existing Tusj users see and get**:
+
+- the model and media identifier *strings* it offers;
+- input/output behaviour, observed only by comparing whether different inputs give identical
+  output (for example the threshold behaviour).
+
+Not permitted: opening or reading the package's source, internal definition tables or
+technical specification tables; decoding its output to learn protocol details; committing its
+output as fixtures or expected values; and copying, translating or modelling implementation
+logic on it. Every implementation specification comes from manufacturer documentation (#4).
+Black-box work runs in an isolated environment outside the repository. Its scripts are
+temporary and not committed. Each use is recorded under *Records* with the package version.
+
 ## Current state (0.1.0.dev0)
 
 The repository contains only original project scaffolding written for Prent: packaging
@@ -87,7 +106,8 @@ Add one row per external source that influenced code, data or fixtures.
 
 | Date | Artefact in Prent | Source | Licence / terms | How it was used | Initial review | Approved by |
 |---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — |
+| 2026-12-04 | `docs/tusj-compatibility.md` (requirements only; no code, data or fixtures) | Tusj source, docs and tests at `release/v0.4.0` `8c04d1f` and `main` `06f75a5` (`github.com/eiaro/tusj`) | MIT (Tusj's own code) | Read to establish what Tusj requires: identifiers it references, URI forms, call parameters, preview geometry and error semantics. `brother-ql-next` itself was not inspected. A few numeric assertions from Tusj's tests are recorded as regression observations only, explicitly not as specifications (see that document, §1.3 and §5.4) | Agent, 2026-12-04 | Project maintainer, 2026-12-04. Scope: reading Tusj's MIT source, docs and tests at the listed revisions to derive compatibility requirements, and recording Tusj's own test assertions as regression observations, not specifications. It does not cover any Prent code, data or fixtures |
+| 2026-12-04 | `docs/tusj-compatibility.md` §3.5 (identifier inventory) and §5.5 (threshold observations); no code, data or fixtures | Installed `brother-ql-next` 0.12.0 from PyPI, with Pillow 10.4.0 and Python 3.12, in an isolated environment outside the repository | GPL-3.0-only | Black box under approved decision 4. `ModelsManager().iter_elements()` / `LabelsManager().iter_elements()` → `identifier` strings only (19 models, 28 media). Public `convert()` with Tusj's arguments on synthetic grey, gradient, anti-aliased text, colour and RGBA images; outputs compared for equality only, never decoded or kept. Package source not opened. Temporary scripts not committed | Agent, 2026-12-04 | Project maintainer, 2026-12-04 (procedure: D-Q01, D-Q05; results: D-BB, with PR #5). Scope: the 19 model and 28 media identifier strings as compatibility targets only, and the threshold observations in §5.5 as compatibility requirements. It does not approve any specification value, implementation logic or fixture derived from the package |
 
 ## Build and development tools
 
@@ -106,3 +126,6 @@ These are used to develop Prent and are not distributed with it. Exact versions 
 
 None at present. Record new uncertainties here and stop the affected work until they are
 resolved.
+
+The earlier question about the complete Tusj identifier set (tusj-compatibility.md Q-01) was
+resolved on 2026-12-04 by approved decision 4.

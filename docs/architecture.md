@@ -128,4 +128,6 @@ and compatibility review before it is added (AGENTS.md §16).
 - Exact shape of the driver contract (protocol class vs. abstract base) — decide in M2 with the
   Brother driver as the concrete consumer.
 - Whether `Printer` validates media at construction or at first job.
-- How Tusj's preview geometry maps onto the media model — answered by the M1 inventory.
+- How Tusj's preview geometry maps onto the media model: the required media properties are
+  recorded in [tusj-compatibility.md](tusj-compatibility.md) (§5, TC-MD-01 to TC-MD-06). Their
+  values still depend on issue #4.

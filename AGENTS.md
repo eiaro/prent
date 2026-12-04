@@ -545,6 +545,8 @@ Relevant model families include:
 - QL-820NWB.
 - QL-1050/1060N.
 - QL-1100/1110NWB.
+- QL-1100NWB.
+- QL-1115NWB.
 
 This is a candidate model list, not a declaration that every model is supported.
 

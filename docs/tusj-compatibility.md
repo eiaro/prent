@@ -1,0 +1,582 @@
+# Tusj compatibility requirements
+
+Status: **approved** by the project maintainer on 2026-12-04, with the decisions recorded in
+§1.4 (issue [#3](https://github.com/eiaro/prent/issues/3)). Nothing in this document is
+implemented. It records what Tusj relies on today, so that Prent
+can replace `brother-ql-next` in Tusj
+([eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14)) without regressions.
+
+The requirements are numbered so that later Prent issues and tests can refer to them. Each one
+traces to the Tusj source that creates the need for it.
+
+## 1. Scope and method
+
+### 1.1 Tusj revisions reviewed
+
+| Ref | Commit | Date | Role |
+|---|---|---|---|
+| `release/v0.4.0` (GitHub `eiaro/tusj`) | `8c04d1f1364fe53c6b994c207b2620beaac59b92` | 2026-12-04 | **Primary compatibility target** |
+| `main` (GitHub `eiaro/tusj`) | `06f75a5985e7a5790b2454bbe3d0ffb82aa8420d` | 2026-12-04 | Reviewed. `release/v0.4.0` is `main` plus three commits |
+| `v0.3.0` (tag) | `da3c1bea248d21053afe364829993d7c406143e8` | — | Compared for upgrade paths only |
+
+The three commits on `release/v0.4.0` that are not on `main` (`96080e6`, `f5f814b`,
+`8c04d1f`) change licensing, packaging and container distribution only. None of them touches
+the printer integration. Between `v0.3.0` and `v0.4.0` the printer integration changed only in
+how a printer is chosen (`printers.resolve`, per-label-type defaults) and in the persistent
+print history (`jobs.py`). The driver code and the media model are unchanged.
+
+The local checkout at `D:/projects/tusj` is on `main` at `15c63d4` (the v0.3.0 merge). It is
+older than GitHub `main` and has no `release/v0.4.0` branch. It was not modified. The
+revisions above were read from a separate read-only clone of `https://github.com/eiaro/tusj`.
+
+Line references below (`file:line`) are to `release/v0.4.0` at `8c04d1f`, with paths relative
+to the Tusj repository root.
+
+### 1.2 What was inspected
+
+- Printer integration: `backend/printers.py`, `backend/media.py`, `backend/main.py` (printer,
+  preview, print, reprint and status endpoints), `backend/jobs.py`.
+- Code that consumes media geometry: `backend/label.py`, `backend/layout.py`,
+  `backend/design.py`, `backend/plugin_api.py`, `backend/builtin_plugins/designs.py`,
+  `backend/bundled_plugins/*/plugin.py`, `backend/symbols.py`.
+- Network discovery: `backend/discovery.py`.
+- Configuration: `config.example.yaml`, the legacy-config migration in `backend/printers.py`.
+- Frontend contracts: `frontend/src/PrinterEditor.svelte`, `Settings.svelte`,
+  `LabelPreview.svelte`, `JobLog.svelte`, `App.svelte`, `api.js`, `locales/en.js`.
+- Documentation: `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`,
+  `docs/usb-printers.md`, and Tusj issue #14.
+- Tests: `backend/tests/conftest.py`, `test_printers.py`, `test_layout.py`, `test_jobs.py`,
+  `test_designs.py`, `test_discovery.py`, `test_inventree.py`, `test_installer_usb.py`.
+- USB installer: `scripts/raspberry-pi/usb.sh`.
+
+### 1.3 Provenance boundaries
+
+Tusj's own source code is MIT-licensed (`LICENSE`, `THIRD_PARTY_NOTICES.md`). It was read as a
+statement of **what Tusj needs**, following [provenance.md](provenance.md).
+
+The source code, documentation, internal definition tables and technical specification tables
+of the `brother-ql-next` 0.12.0 package (GPL-3.0-only) were **not** inspected. As approved in
+§1.4, the installed package was used only as a **black box**, through the public calls Tusj
+itself makes, for two purposes:
+
+- listing the model and media identifier *strings* it offers to Tusj users (§3.5);
+- observing whether given input images produce identical output, to characterise its threshold
+  behaviour (§5.5). Output bytes were compared for equality only. They were never decoded,
+  stored or committed.
+
+No implementation logic, specification value or output of the package is copied into Prent.
+All implementation specifications come from manufacturer documentation (issue #4). Where Tusj's
+behaviour depends on other internals of the library, this document says so and leaves the
+question open (§9).
+
+A few numbers that come from Tusj's own MIT test assertions are recorded in §5.4 as *regression
+observations*. They show what Tusj's test suite will check after migration. They are **not**
+specifications, and Prent must not adopt them as source values. The values Prent uses come
+from manufacturer documentation (issue #4). If those values disagree with Tusj's assertions,
+the disagreement is recorded as a migration item, not settled by copying the numbers. The
+maintainer approved this use on 2026-12-04.
+
+### 1.4 Maintainer decisions (2026-12-04)
+
+| Ref | Decision |
+|---|---|
+| D-Q01 | Use the installed `brother-ql-next` package strictly as a black-box compatibility reference through its public API, to inventory the model and media identifiers shown to Tusj users. Do not inspect or copy implementation code, internal definition tables or technical specification tables. Derive every implementation specification independently from manufacturer documentation (#4). Document the procedure, the dependency version and the provenance. Done in §3.5 and [provenance.md](provenance.md). |
+| D-Q05 | Prent uses an explicitly documented **normalised luminance threshold τ in [0.0, 1.0]**. A pixel whose luminance is below τ becomes black. Transparent pixels are composited against white before conversion. `brother-ql-next` `threshold=70` must not be assumed to equal τ = 0.7. Establish the existing behaviour by black-box tests with synthetic grey and anti-aliased images, and record it as compatibility requirements without copying implementation logic. Done in §5.5. |
+| D-Q16 | Prent owns printer-specific image preparation, including minimum-length padding and alignment. Preview and printing share the same preparation logic. The eventual API must prevent unintended double transformation or padding. |
+| MG-01 | Preserve valid existing configurations and user-visible identifiers. |
+| MG-02 | Validate model and media compatibility explicitly. |
+| MG-03 | Do not silently change physical print geometry. |
+| MG-04 | Distinguish failures before submission from ambiguous failures during or after submission. |
+| MG-05 | Never claim physical print completion without sufficient evidence. |
+| MG-06 | Do not automatically retransmit ambiguous submissions. |
+| MG-07 | Existing implementation defects in Tusj or `brother-ql-next` are **not** mandatory compatibility requirements. Prent does not reproduce them (see §8). |
+| MG-08 | The numbers taken from Tusj's own tests (§5.4) are approved as regression observations, not as authoritative implementation specifications. |
+
+**Final decisions, approved with PR #5 (2026-12-04):**
+
+| Ref | Decision |
+|---|---|
+| D-BB | The provenance record for the black-box identifier inventory and the threshold observations is approved, within its documented scope ([provenance.md](provenance.md)). |
+| D-Q17 | Luminance is obtained with Pillow's documented `"L"` mode conversion, which gives integer greyscale intensity *L* from 0 to 255. Q-17 is resolved. |
+| D-T180 | The **Tusj-compatible threshold is exactly τ = 180/255**. Pixels with *L*/255 < 180/255, that is *L* ≤ 179, are black. This is an explicit Tusj compatibility setting that Tusj passes. It is **not** necessarily Prent's universal default, which the API work decides separately. |
+| D-IDS | The 19 model and 28 media identifiers in §3.5 are compatibility targets. Manufacturer documentation (#4) establishes which combinations and capabilities are actually supported. `QL-1100NWB` and `QL-1115NWB` are added to the candidate model list in AGENTS.md §13, without any claim of implemented support. |
+
+## 2. How Tusj uses the printer library today
+
+```text
+HTTP request ─▶ main.render_label ─▶ LabelType.render(media) ─▶ RGB image (width = printable dots)
+                                     │
+                                     └▶ driver.prepare(image)  (pads short endless labels)
+                    preview: PNG + X-Label-*-Mm headers from Media.dimensions()
+                    print:   jobs.begin ─▶ printers.print_image (per-printer lock)
+                               ─▶ BrotherQLDriver.print: convert(...) then send(...)
+                               ─▶ {"status": "sent" | "printed"} or AppError ─▶ jobs.finish
+```
+
+Tusj calls the GPL library in five places:
+
+| Use | Tusj location | Library facility |
+|---|---|---|
+| Enumerate model identifiers | `backend/printers.py:147-148` | model registry |
+| Enumerate media, look up media geometry | `backend/printers.py:151-164`, `backend/media.py:30-44` | label registry |
+| Minimum print length per model | `backend/printers.py:205` | model registry |
+| Encode the raster job | `backend/printers.py:217-221` | raster encoder and image conversion |
+| Send the job and read the outcome | `backend/printers.py:222-235` | backends (network, PyUSB, Linux kernel device) |
+
+Everything else (configuration, validation of connection strings, printer selection, network
+discovery over SNMP, per-printer queueing, print history, the file "printer", preview headers)
+is Tusj code. Under AGENTS.md §18 it stays in Tusj.
+
+## 3. Identifier inventory
+
+### 3.1 Driver identifiers (Tusj configuration)
+
+| Tusj value | Meaning | Source |
+|---|---|---|
+| `brother_ql` | Brother QL printer through the printer library | `backend/printers.py:36`, `config.example.yaml:8` |
+| `file` | Tusj "Save as image" printer; writes PNGs, no printer library | `backend/printers.py:263-274` |
+
+These are Tusj configuration keys. Tusj maps them to its own drivers. Prent's driver identifier
+(proposed `brother`) does not have to match, because the mapping stays in Tusj.
+
+### 3.2 Model identifiers referenced by Tusj
+
+| Identifier | Where Tusj references it | Why it matters |
+|---|---|---|
+| `QL-820NWB` | `config.example.yaml:10`, legacy-config default `backend/printers.py:55`, `conftest.py:14`, `test_printers.py:26-44,320`, `test_jobs.py:262-264`, `test_discovery.py`, `PrinterEditor.svelte:25` | Default model, network hardware target in tusj#14 |
+| `QL-700` | `test_printers.py:53`, `docs/usb-printers.md`, `README.md:63`, `ROADMAP.md:24`, `test_installer_usb.py` | Maintainer's USB hardware, verified with Tusj over USB |
+| `QL-500` | `test_printers.py:320` | Tested as a model with a longer minimum print length |
+
+`QL-9000` appears in `test_printers.py:61` as an identifier that must be **rejected**
+(`unknown_model`). `PT-P700` appears in `test_installer_usb.py:216` as a non-QL device that the
+installer must ignore. It is not a printing requirement.
+
+Tusj accepts **any** identifier the library enumerates (`backend/printers.py:134`) and offers
+the full list in the settings UI (`main.py:104-106`, `PrinterEditor.svelte:190`). So
+installations may have stored identifiers that are not listed above. The full set offered to
+users is inventoried in §3.5.
+
+### 3.3 Media identifiers referenced by Tusj
+
+| Identifier | Form (as Tusj uses it) | Where Tusj references it |
+|---|---|---|
+| `62` | endless | default everywhere: `config.example.yaml:11`, `label.py:16`, `PrinterEditor.svelte:26`, example designs, many tests |
+| `29` | endless | `test_printers.py:15`, `test_designs.py`, `test_inventree.py` |
+| `12` | endless | `test_layout.py:72`, `test_printers.py:287` (too narrow for InvenTree labels) |
+| `38`, `50`, `54`, `102` | endless | `test_layout.py:72` (render fits every endless width) |
+| `62red` | endless, two-colour | `config.example.yaml:11`, `test_printers.py:48`, `test_layout.py:40` |
+| `62x29` | die-cut | `test_printers.py:50`, `test_layout.py:37,111` |
+
+`63` appears in `test_printers.py:60` and `test_layout.py:45` as an identifier that must be
+**rejected** (`unknown_media`).
+
+Tusj's documentation promises "12–102 mm endless tape" (`README.md:18`, `ROADMAP.md:16`) and
+die-cut labels through the label editor (`README.md:104`). Identifier format: media identifiers
+are **strings** (YAML stores them quoted). They have a width form (`62`), a width×length form
+(`62x29`) and a colour suffix (`62red`). Tusj compares them by exact, case-sensitive string
+equality (`backend/builtin_plugins/designs.py:23-24`, `design.py:351`). The full set offered to
+users is inventoried in §3.5.
+
+### 3.4 Connection identifiers
+
+| Form | Accepted pattern in Tusj | Source |
+|---|---|---|
+| `tcp://host` | IPv4 address or RFC 1123 hostname; port defaults to 9100 | `backend/printers.py:37,104-117,137-138` |
+| `tcp://host:port` | port 1–65535 | same |
+| `usb://0xVVVV:0xPPPP` | exactly 4 hex digits each, `0x` prefix required | `backend/printers.py:40` |
+| `usb://0xVVVV:0xPPPP/SERIAL` | serial matches `[\w.-]+` | same; example `usb://0x04f9:0x209d/000F1Z401370` in `test_printers.py:78` |
+| `file:///dev/usb/lpN` | only `/dev/usb/lp<digits>` | `backend/printers.py:41` |
+
+Rejected by Tusj (`test_printers.py:57-68`): bare host, `http://`, invalid IPv4, port out of
+range, a path after the host, USB IDs without `0x`, and any other `file://` path. IPv6 is not
+accepted. Tusj stores the connection string verbatim and gives it unchanged to the library as
+the printer identifier (`backend/printers.py:223`).
+
+### 3.5 Identifiers offered to Tusj users (black-box inventory)
+
+Tusj v0.4.0 offers every model and media identifier that `brother-ql-next` enumerates, with
+no filtering (`backend/printers.py:147-164`, `main.py:104-106`, `PrinterEditor.svelte:31,190`).
+Any of them can therefore be stored in an existing `config.yaml` or in a label-editor design.
+
+**Procedure (D-Q01).** On 2026-12-04, an isolated virtual environment outside both
+repositories was created with Python 3.12, `brother-ql-next==0.12.0` and `Pillow==10.4.0`
+(Tusj's pins, `backend/requirements.txt`). A temporary script called only the public calls Tusj
+makes, `ModelsManager().iter_elements()` and `LabelsManager().iter_elements()`, and printed
+each element's `identifier` attribute. Nothing else was read from the elements. The package's
+source files were not opened. The script was not committed.
+
+**Models (19), in enumeration order:**
+
+`QL-500`, `QL-550`, `QL-560`, `QL-570`, `QL-580N`, `QL-600`, `QL-650TD`, `QL-700`, `QL-710W`,
+`QL-720NW`, `QL-800`, `QL-810W`, `QL-820NWB`, `QL-1050`, `QL-1060N`, `QL-1100`, `QL-1100NWB`,
+`QL-1110NWB`, `QL-1115NWB`
+
+**Media (28), in enumeration order:**
+
+`12`, `18`, `29`, `38`, `50`, `54`, `62`, `62red`, `102`, `103`, `17x54`, `17x87`, `23x23`,
+`29x42`, `29x90`, `39x90`, `39x48`, `52x29`, `54x29`, `60x86`, `62x29`, `62x100`, `102x51`,
+`102x152`, `103x164`, `d12`, `d24`, `d58`
+
+These are identifier **names** only: interface conventions, kept under provenance decision 1.
+This inventory says nothing about which model can print which media, or about any dimension,
+form factor or colour. Those facts are established from Brother documentation in #4, and each
+identifier gets a supported, unsupported or unknown disposition there (TC-ID-07).
+
+All 47 identifiers are compatibility targets (D-IDS). Manufacturer documentation decides which
+model and media combinations and capabilities are actually supported.
+
+The inventory contained `QL-1100NWB` and `QL-1115NWB`, which were not on the candidate list in
+AGENTS.md §13 at the time. Under D-IDS they were added to it, as candidates only. The inventory
+does not list the series names (for example "QL-1100/1110NWB") as single
+identifiers. The media include a `d`-prefixed form (`d12`, `d24`, `d58`) besides the three
+forms in §3.3.
+
+## 4. Print operations Tusj performs
+
+| Operation | Tusj behaviour | Source |
+|---|---|---|
+| Encode | Model, media, rotation `"0"`, threshold `70`, no dithering, compression on, cut on | `backend/printers.py:217-221` |
+| Warnings | The library is set to raise on warnings (`exception_on_warning = True`) | `backend/printers.py:218` |
+| Copies | `[image] * copies` in **one job**, with a cut after each copy | `backend/printers.py:219-221`, `ROADMAP.md:21` |
+| Copy limit | 1–50, enforced by Tusj before rendering | `backend/main.py:31,260-261` |
+| Send | Blocking send; the backend is selected from the URI scheme (`tcp`→network, `usb`→PyUSB, `file`→Linux kernel device) | `backend/printers.py:193-200,222-224`, `test_printers.py:299-303` |
+| Outcome | Library result `did_print` → `printed`, otherwise `sent`; result `error` → `printer_error` with the library's error strings | `backend/printers.py:230-235` |
+| Transport failure | Any exception from `send` → `printer_unreachable` (HTTP 502) | `backend/printers.py:212-214,225-228` |
+| Connection test | TCP connect (3 s timeout), file exists, or USB `find(vendor, product)`; the serial is ignored | `backend/printers.py:237-260` |
+| Concurrency | One lock per printer ID; different printers print and are tested in parallel threads | `backend/printers.py:281-303`, `test_printers.py:336-354`, `test_jobs.py:272` |
+
+## 5. Image preparation and preview geometry
+
+### 5.1 What Tusj hands to the printer
+
+- **Mode:** `RGB` Pillow images, black content on white (`layout.py:199-201`,
+  `design.py:357`). Text is drawn with Pillow's default anti-aliasing, so images contain grey
+  pixels. The threshold decides how those print. Emoji and icons are already reduced to pure
+  black and white by Tusj, because "the printers threshold the image" (`symbols.py:9-10,126-131`).
+- **Width:** always exactly the media's *printable width in dots* (`Media.width_px`), across the
+  tape (`label.py`, `layout.py`, `design.py:354`, bundled plugins).
+- **Height:**
+  - Endless: content height, cropped to what was drawn, up to a 4000 px scratch canvas for
+    templates (`layout.py:199`), or `length_mm` × 300/25.4 for designs (`design.py:355`). Design
+    `length_mm` may be 5–1000 mm (`design.py:223`).
+  - Die-cut: exactly the media's *printable height in dots* (`design.py:355`).
+- **Orientation:** Tusj rotates landscape designs itself (`ROTATE_270`, `design.py:372-374`) and
+  passes rotation `"0"`. The image Tusj supplies is already in feed orientation.
+- **Minimum length padding:** for endless media only, Tusj pads images shorter than the model's
+  minimum print length with white, centring the content vertically. The padded image is used for
+  both the preview and the print (`backend/printers.py:202-210`, `main.py:237`,
+  `test_printers.py:320-333`). The file printer does not pad. Under D-Q16 this responsibility
+  moves to Prent (TC-IM-05, TC-IM-08, TC-IM-10).
+- **Two colours:** no image ever carries red. Tusj never asks for red printing, even on `62red`.
+  Black/red printing is future work in Tusj (`ROADMAP.md:72`).
+
+### 5.2 Media properties Tusj reads
+
+`backend/media.py:13-59` defines the media facts Tusj depends on:
+
+| Property | Meaning | Consumers |
+|---|---|---|
+| `id` | media identifier | config, designs, UI |
+| `tape_mm` | physical tape width in mm | `MediaRequirements.accepts` (`plugin_api.py:138-141`), preview headers, UI |
+| `width_px` | printable width in dots | every renderer, `Scale` (`layout.py:14`) |
+| `height_px` | printable height in dots for die-cut; none for endless | die-cut designs, preview |
+| `feed_px` | blank feed before and after an endless label, in dots; 0 for die-cut | preview headers |
+| `two_color` | black/red media | UI (`PrinterEditor.svelte:35`), editor media list |
+| `endless` | endless vs die-cut | validation, UI, rendering |
+| length (mm) | die-cut label length | `media_options` (`printers.py:158`), editor (`design.py:262`) |
+
+Tusj fixes the resolution at **300 dpi** (`backend/media.py:8-9`) for every model and media,
+and converts dots to mm with `dots × 25.4 / 300`.
+
+### 5.3 Preview geometry contract
+
+`POST /preview/{label_type}` returns the prepared PNG plus these headers, computed by
+`Media.dimensions` (`backend/media.py:46-59`, `main.py:240-246`) and read by the frontend
+(`frontend/src/api.js:93-94`, `LabelPreview.svelte`):
+
+| Header | Endless | Die-cut |
+|---|---|---|
+| `X-Label-Tape-Mm` | tape width | tape width |
+| `X-Label-Printable-Mm` | printable width | printable width |
+| `X-Label-Length-Mm` | image height + 2 × feed | label length (from printable height) |
+| `X-Label-Feed-Mm` | feed | (label length − image height) / 2 |
+
+All values are rounded to 0.1 mm. The preview image and the printed image must be identical:
+`test_printers.py:213-214` compares the bytes for the file printer. The README promises "a
+preview drawn by the backend exactly as it prints" (`ROADMAP.md:25`).
+
+### 5.4 Regression observations from Tusj's tests
+
+These assertions in Tusj's own tests will run against Prent-backed media data after
+migration. They are recorded **only** so that issue #4 can compare them with manufacturer
+documentation. See §1.3.
+
+| Tusj assertion | Location |
+|---|---|
+| `62`: tape 62 mm, printable width 696 dots, feed 35 dots, endless, printable 58.9 mm | `test_layout.py:32-34` |
+| `62` with a 236-dot image: length 25.9 mm, feed 3.0 mm | `test_layout.py:50-51` |
+| `62x29`: die-cut, printable height 271 dots, feed 0 | `test_layout.py:37-38` |
+| `29`: printable width 306 dots (via `Scale(306)` comment) | `test_layout.py:57` |
+| `62red`: two-colour | `test_layout.py:40`, `test_printers.py:48` |
+| `62`, `29`: `tape_mm` serialised as integers `62`, `29` | `test_printers.py:30,46,89` |
+| Minimum endless print length: `QL-820NWB` 150 dots, `QL-500` 295 dots | `test_printers.py:320` |
+| Layout reference width 696 dots ("62 mm tape at 300 dpi") | `layout.py:3,14` |
+
+### 5.5 Threshold behaviour today (black-box observations)
+
+**Procedure (D-Q05).** The environment from §3.5 was used. A temporary script built synthetic
+Pillow images 696 dots wide (the width Tusj supplies for `62`) and passed them to the public
+`convert()` call with Tusj's arguments: label `62`, rotation `"0"`, no dithering, compression
+on, cut on, `exception_on_warning = True`. The default model was `QL-820NWB`. The only
+operation applied to the output was a byte-for-byte **equality** comparison between two
+inputs. For example: "does a uniform grey image of level *g* produce the same output as a
+uniform black image?" Output was never decoded, interpreted, stored or committed.
+
+Luminance *L* below means the value Pillow's documented `convert("L")` produces: ITU-R 601-2
+luma, *L* = R × 299/1000 + G × 587/1000 + B × 114/1000, as an integer from 0 to 255.
+
+| Observation | Result |
+|---|---|
+| Uniform grey at `threshold=70` | Levels 0–179 print black, 180–255 white. Monotonic. No outcome other than all-black or all-white |
+| Same cut-off for `QL-700`, `QL-500`, `QL-1060N` | Yes: 180 is the first white level on every model tested |
+| Grey `L` image against an equal `RGB` grey | Identical output |
+| Colour images (406: 400 random colours, plus yellow, cyan, magenta and 3 pastels) | All 406 follow "black if *L* < 180". "Mean of R, G, B < 180" matched 364, "max channel < 180" matched 214 |
+| Equivalence with the rule "black if *L* < *c*" on mixed images (a 0–255 horizontal gradient, and anti-aliased text at 12, 24, 40 and 96 px) | Identical output for exactly *c* = 180, and for no other *c* |
+| Transparency (RGBA black over nothing) | Alpha 0 → white. Alpha 75 or below → white, 76 or above → black. This matches compositing against white and then applying *L* < 180 (255 − 75 = 180, 255 − 76 = 179) |
+| Pure black-and-white input | Output identical for `threshold` 1, 10, 50, 70, 90 and 99 |
+| First white grey level for other `threshold` values | 0 → 1, 1 → 4, 10 → 27, 25 → 65, 50 → 129, 60 → 154, 75 → 193, 80 → 205, 90 → 231, 99 → 254. At 100, black and white input gave identical output |
+| Compression off | Same classification as compression on (checked at level 77) |
+
+**Consequences for Prent (requirements TC-IM-04, TC-IM-11, TC-IM-12):**
+
+- Tusj's current behaviour is "black if *L* < 180", with *L* as defined above. With Prent's rule
+  "black if *L*/255 < τ", the **Tusj-compatible threshold is exactly τ = 180/255** (D-T180):
+  *L* ≤ 179 is black and *L* ≥ 180 is white. **τ = 0.7 is not equivalent**: it prints
+  *L* = 179 white, one grey level lighter than today.
+- τ = 180/255 is an explicit compatibility setting that Tusj passes to Prent. It is not
+  necessarily Prent's universal default.
+- Prent obtains *L* with Pillow's documented `"L"` mode conversion (D-Q17). Tests must pin the
+  boundary: *L* = 179 is black and *L* = 180 is white at τ = 180/255. Floating-point rounding in
+  the comparison must not move this boundary.
+- Transparent input is composited against white, which agrees with D-Q05.
+- The table of other `threshold` values is informational. Tusj uses only 70.
+
+## 6. Status reporting and error semantics
+
+### 6.1 Outcomes Tusj records and shows
+
+| Tusj status | Meaning | Produced by | Source |
+|---|---|---|---|
+| `sent` | data sent, no printer confirmation | Brother driver when the library reports no `did_print` | `printers.py:235` |
+| `printed` | printer confirmed | Brother driver when `did_print` is true | `printers.py:235`, `test_jobs.py:178-184` |
+| `saved` | PNG written | file printer | `printers.py:274` |
+| `pending` | recorded before submission | `jobs.begin` | `jobs.py:59-67` |
+| `interrupted` | outcome unknown (crash, unexpected exception) | startup recovery, `do_print` | `jobs.py:56`, `main.py:268-275` |
+
+The UI asks the user to confirm before reprinting an `interrupted` job ("This job may already
+have printed", `locales/en.js:112`, `JobLog.svelte:40`). Tusj never retries automatically
+(`main.py:249-256`, `test_jobs.py:165-176,223`).
+
+### 6.2 Error codes Tusj exposes that depend on the printer library
+
+| Tusj code | HTTP | Trigger today | Source |
+|---|---|---|---|
+| `unknown_model` | 400 | model not in the library's model list | `printers.py:134-135` |
+| `unknown_media` | 400 | media not in the library's label list | `media.py:33-35` |
+| `media_not_supported` | 400 | label type does not accept the media (width, endless/die-cut, exact design media) | `main.py:233-235`, `label.py:95-97`, `design.py:351-353` |
+| `printer_unreachable` | 502 | connection test failed, **or any exception from `send`** | `printers.py:212-214,225-228,237-256` |
+| `usb_unavailable` | 502 | PyUSB/libusb missing or failing during the connection test | `printers.py:257-260`, `test_printers.py:140-152` |
+| `printer_error` | 502 | the library returned outcome `error`; parameter `errors` = comma-joined status messages | `printers.py:231-234`, `test_printers.py:306-317` |
+| `print_outcome_unknown` | 500 | any non-`AppError` exception during print, including exceptions **from encoding before anything was sent** | `main.py:268-275` |
+
+Network printers always report `sent` in Tusj. The README tells users that an empty roll or an
+open cover is not detected over the network (`README.md:131`, `ROADMAP.md:90`). Over USB, the
+library's status read is what produces `printed` or `printer_error`. When Tusj reports
+*printed* over USB, and how it reports errors, has not yet been verified on hardware
+(`ROADMAP.md:43`).
+
+## 7. Compatibility requirements
+
+**M** = mandatory for replacing `brother-ql-next` in Tusj v0.4.0 without regressions, or
+required by a maintainer decision (§1.4). **O** = optional improvement; it makes the migration
+safer or simpler, but Tusj can ship without it. Under MG-07, reproducing an existing defect is
+never a requirement. **#4** = the requirement depends on a specification still to be established from
+manufacturer documentation in issue #4 (see §9). Requirement IDs are stable: do not renumber
+them; add new IDs at the end of a section.
+
+### 7.1 Identifiers (ID)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-ID-01 | M | Accept Brother model identifiers in Tusj's existing spelling (`QL-820NWB`, `QL-700`, `QL-500`), compared exactly and case-sensitively. | §3.2 | unit |
+| TC-ID-02 | M | Support at least `QL-700` (USB) and `QL-820NWB` (network) for printing. | tusj#14 acceptance criteria | protocol + hardware |
+| TC-ID-03 | M | Accept media identifiers in Tusj's existing string forms: width (`62`), width×length (`62x29`) and colour suffix (`62red`), compared exactly. | §3.3 | unit |
+| TC-ID-04 | M | Support at least the media referenced by Tusj: endless `12`, `29`, `38`, `50`, `54`, `62`, `102`; two-colour `62red`; die-cut `62x29`. Each one must map to documented specifications. Support on a given model is decided per model. | §3.3, `README.md:18` | unit + protocol, #4 |
+| TC-ID-05 | M | Reject unknown model and media identifiers with distinct, catchable errors (Tusj maps them to `unknown_model` and `unknown_media`). | `test_printers.py:60-61` | unit |
+| TC-ID-06 | M | Enumerate supported models and supported media in a deterministic order, so that Tusj can build `GET /printers/options` without the GPL library. | `main.py:104-106` | unit |
+| TC-ID-07 | M | Give every identifier in the §3.5 inventory (19 models, 28 media) an explicit disposition, backed by #4: supported, unsupported or unknown, and for media, per model. A stored configuration whose model and media combination is printable according to manufacturer documentation must keep working with the same identifiers (MG-01). Never report an identifier as supported only because it is a known name. | §3.5, D-Q01, D-IDS, MG-01, AGENTS.md §9 | unit + docs, #4 |
+| TC-ID-08 | O | Expose a way to tell whether a media identifier is *known but not supported on this model*, separately from *unknown*, so that Tusj can explain an incompatible stored configuration. | §8 R-03 | unit |
+
+### 7.2 Connections and transports (CN)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-CN-01 | M | Parse `tcp://host` and `tcp://host:port`, with a default port of 9100, for IPv4 addresses and hostnames. | §3.4 | unit |
+| TC-CN-02 | M | Parse `usb://0xVVVV:0xPPPP` and `usb://0xVVVV:0xPPPP/SERIAL` (serial `[\w.-]+`). | §3.4, `test_printers.py:77-83` | unit |
+| TC-CN-03 | M | Parse `file:///dev/usb/lpN` and write to the Linux printer device. | §3.4 | unit + transport |
+| TC-CN-04 | M | Accept the same string Tusj stores, without reformatting, so that existing `config.yaml` files keep working. Prent may accept more forms than Tusj. Anything Tusj accepts today must still parse. | `printers.py:223`, tusj#14 | unit |
+| TC-CN-05 | M | When several devices match a USB vendor/product, select by serial if one is given. If none is given and several match, fail clearly instead of picking one arbitrarily. | tusj#14 ("USB (including serial selection)") | transport (mock) |
+| TC-CN-06 | M | TCP raw-port printing for network models. | tusj#14 | transport (local server) + hardware |
+| TC-CN-07 | M | USB printing through PyUSB as an optional dependency; importing Prent must not require PyUSB or libusb. | `printers.py:251-252`, AGENTS.md §16 | unit + transport |
+| TC-CN-08 | M | Explicit, documented timeouts for connect and for send. Tusj sets none for sending today, so Prent's defaults must suit a blocking web request. | `printers.py:222-224`, AGENTS.md §20 | transport |
+| TC-CN-09 | M | Never reconnect and resend after transmission may have started. | MG-06, tusj#14, AGENTS.md §8 | transport |
+| TC-CN-10 | M | Usable from several threads at once for **different** printers, with no shared mutable global state. Serialisation for the same printer stays in Tusj. | `printers.py:281-303` | unit (threads) |
+| TC-CN-11 | O | Connection test per transport: TCP connect, device-file presence or access, USB device found (honouring the serial). Then Tusj does not need to import `usb.core` itself. | `printers.py:237-260` | unit + transport |
+| TC-CN-12 | O | When USB is unavailable (PyUSB not installed, no libusb backend), say so with an error distinct from "device not found", so that Tusj can keep `usb_unavailable` distinct from `printer_unreachable`. | `test_printers.py:140-152` | unit |
+| TC-CN-13 | O | Report a QL that is visible on USB but has no printer-class interface (for example Editor Lite mode) with an actionable error. | `docs/usb-printers.md`, `scripts/raspberry-pi/usb.sh:29-31,54-63`, AGENTS.md §13 | transport + hardware, #4 |
+
+### 7.3 Media model and geometry (MD)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-MD-01 | M | Expose for each media: identifier, physical tape width (mm), endless or die-cut, die-cut label length (mm), printable width (dots), printable height for die-cut (dots), and two-colour capability. | §5.2 | unit |
+| TC-MD-02 | M | Expose the blank feed before and after an endless label (or the documented equivalent), so that Tusj can keep computing the `X-Label-Length-Mm` and `X-Label-Feed-Mm` preview headers. | §5.3 | unit, #4 |
+| TC-MD-03 | M | Expose the model's resolution, so that Tusj can convert dots to mm. State whether printable dimensions depend on the model as well as on the media. | `media.py:8-9`, AGENTS.md §10 | unit, #4 |
+| TC-MD-04 | M | Expose the model's minimum and maximum print length in dots. | `printers.py:205`, `test_printers.py:320` | unit, #4 |
+| TC-MD-05 | M | Dot dimensions come from manufacturer documentation, with documented rounding. Record any difference from the Tusj regression observations (§5.4) as a migration item before Tusj switches over. | §1.3, §5.4 | docs + unit, #4 |
+| TC-MD-06 | M | Validate the media against the model, with a clear error for a combination the model cannot print. | MG-02, AGENTS.md §10, §8 R-03 | unit, #4 |
+| TC-MD-07 | M | Do not change physical print geometry silently. Before Tusj migrates, list in this document or the migration notes every model and media pair where Prent's documented geometry (printable width, length, feed, alignment, resolution) would change the physical output compared with today, and get maintainer approval for each one. | MG-03, MG-08, §5.4 | docs + hardware comparison, #4 |
+
+### 7.4 Image preparation (IM)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-IM-01 | M | Accept `RGB` Pillow images (also `L` and `1`) whose width equals the media's printable width in dots, with the image width across the tape. | §5.1 | unit |
+| TC-IM-02 | M | Do not rotate by default. Tusj supplies images already in feed orientation and relies on rotation "0". | `printers.py:220`, `design.py:372-374` | unit |
+| TC-IM-03 | M | Never crop, scale or stretch silently. Reject images whose width does not match, die-cut images whose height does not match the label's printable height, and endless images longer than the model's maximum length, with an image-validation error. | AGENTS.md §12, §5.1 | unit |
+| TC-IM-04 | M | Monochrome conversion takes a normalised luminance threshold τ in [0.0, 1.0]. Luminance *L* is the integer greyscale intensity (0–255) from Pillow's documented `"L"` mode conversion. A pixel becomes black when *L*/255 < τ, otherwise white. No dithering unless requested. The parameter, the luminance definition and the comparison are documented. | D-Q05, D-Q17, `printers.py:220` | unit |
+| TC-IM-05 | M | Prent owns minimum-length padding. Endless images shorter than the model's documented minimum length are padded with white to that minimum, content centred along the feed direction, as Tusj does today. Then Tusj can drop its own padding. Whether padding is automatic or an explicit option is an API decision, but it is never silent: the prepared image shows it. | D-Q16, `printers.py:202-210`, `test_printers.py:320-333` | unit, #4 |
+| TC-IM-06 | M | Preparation is deterministic, and the transform used for the preview is the same one used for the print. | D-Q16, `test_printers.py:213-214`, AGENTS.md §12 | unit |
+| TC-IM-07 | M | Printing black-only content on two-colour media (`62red`) works on the models that accept that media, or is rejected clearly. Never print it wrongly or silently. | §5.1, Q-04 | protocol + hardware, #4 |
+| TC-IM-08 | M | Offer a public "prepare for print" step that returns the exact image to be printed (after padding, alignment and thresholding), so that Tusj's preview uses the same preparation logic as the print. | D-Q16, AGENTS.md §12, `ROADMAP.md:25` | unit |
+| TC-IM-09 | O | Black/red two-colour printing. Tusj does not use it in v0.4.0. | `ROADMAP.md:72` | — (future) |
+| TC-IM-10 | M | The API prevents unintended double transformation. Printing an image that came out of "prepare for print" must not pad, align, threshold or otherwise transform it a second time. Unprepared and prepared input are distinguishable, or preparation is idempotent and tested as such. | D-Q16 | unit |
+| TC-IM-11 | M | Images with transparency are composited against white before luminance is computed. | D-Q05, §5.5 | unit |
+| TC-IM-12 | M | The Tusj-compatible threshold τ = 180/255 reproduces Tusj's current output exactly: black if *L* < 180, so *L* = 179 is black and *L* = 180 is white. This holds on synthetic grey, gradient, anti-aliased text and colour inputs. It is documented as an explicit compatibility setting, not as Prent's universal default. τ = 0.7 is documented as **not** equivalent. Prent's regression tests use Prent-generated synthetic images and Prent-derived expected results, never `brother-ql-next` output. | D-Q05, D-Q17, D-T180, §5.5 | unit |
+| TC-IM-13 | M | Prent owns printer-specific alignment: placing the printable-width image on the model's print head (offsets and margins) as documented by the manufacturer. Callers supply only the printable-width image. | D-Q16, §5.1 | unit + protocol, #4 |
+
+### 7.5 Print jobs (PJ)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-PJ-01 | M | Print `copies` ≥ 1 identical labels as **one** submission, so that a failure cannot leave a half-retried job. | `printers.py:219-221` | protocol + integration |
+| TC-PJ-02 | M | Automatic cut after each copy on endless media, and after each label on die-cut media, on models that have a cutter. | `printers.py:221`, `ROADMAP.md:21` | protocol + hardware, #4 |
+| TC-PJ-03 | M | Reject a cut option on a model without a cutter instead of ignoring it silently. Tusj always asks for a cut today. | AGENTS.md §11, Q-06 | unit, #4 |
+| TC-PJ-04 | M | Use compression where the model supports it. Tusj always asks for it, so on models without compression Prent must define, document and test what happens (encode uncompressed if the option means "prefer", or reject if it means "require"). | `printers.py:221`, Q-07 | unit + protocol, #4 |
+| TC-PJ-05 | M | Raster encoding comes only from Brother documentation and is checked with byte-level protocol fixtures. | tusj#14, AGENTS.md §13 | protocol |
+| TC-PJ-06 | M | Print endless and die-cut media. | tusj#14, `README.md:104` | protocol + hardware |
+| TC-PJ-07 | O | No-cut and cut-at-end options for future Tusj features. Not used by v0.4.0. | AGENTS.md §11 | unit |
+
+### 7.6 Outcomes, status and errors (ST)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-ST-01 | M | Outcome `sent` when transmission completed and the printer gave no confirmation. This is always the case over TCP unless network status is documented and verified (Q-08). | `printers.py:230-235`, `README.md:131` | transport + integration |
+| TC-ST-02 | M | Outcome `printed` only on printer evidence. Tusj persists it as a verified physical status. | MG-05, `test_jobs.py:178-184`, AGENTS.md §11 | protocol (status fixtures) + hardware |
+| TC-ST-03 | M | A printer-reported error (no media, cover open, wrong media, cutter jam and similar) gives a printer error that carries human-readable descriptions (Tusj shows them through `{errors}`) and stable, machine-readable conditions. | `printers.py:231-234`, `test_printers.py:306-317` | unit (status decoding) + hardware, #4 |
+| TC-ST-04 | M | Printer errors are distinguishable from transport errors. Connection failures before any byte was sent are distinguishable from failures after transmission began. The second case gives an `unknown` outcome, not "unreachable", and is never retransmitted automatically. | MG-04, MG-06, `printers.py:225-228`, §8 R-05 | transport (mock) |
+| TC-ST-05 | M | Validation, preparation and encoding errors are raised **before** any byte is sent, as distinct exceptions. Then Tusj can report "not printed" instead of `print_outcome_unknown`. | MG-04, `main.py:268-275`, §8 R-06 | unit |
+| TC-ST-06 | M | Status decoding for USB on the hardware targets (QL-700 at minimum). | tusj#14, `ROADMAP.md:43` | protocol + hardware, #4 |
+| TC-ST-07 | M | Every Prent exception derives from a single base (`PrentError`), so that Tusj can map any library failure to an `AppError` without a blind `except Exception`. Underlying exceptions are chained. | `printers.py:227`, AGENTS.md §15 | unit |
+| TC-ST-08 | M | State, per transport and per model, whether status is available. Tusj uses this to explain "sent" to users. | `README.md:131`, AGENTS.md §8 | unit + docs |
+| TC-ST-09 | O | Linux device-file (`/dev/usb/lp*`) status reading, if documented and verified. Otherwise report `sent`. | §4, Q-09 | transport + hardware |
+| TC-ST-10 | O | A read-only status query (no print) that Tusj could use for `GET /printers/status` instead of a plain TCP connect. | `main.py:413-416` | transport + hardware |
+
+### 7.7 Packaging and integration (PK)
+
+| ID | P | Requirement | Trace | Verify by |
+|---|---|---|---|---|
+| TC-PK-01 | M | Prent installs from PyPI (or a pinned artefact) on Python 3.11+ and on Linux amd64 and arm64 in Tusj's container images. Runtime dependencies are limited to Pillow, with PyUSB as an extra. | tusj#14, `backend/requirements.txt` | build + clean install |
+| TC-PK-02 | M | Prent does not depend on `brother-ql`, `brother-ql-next` or any other GPL package, directly or indirectly. | tusj#14 | dependency audit |
+| TC-PK-03 | M | Pillow compatibility covers Tusj's pin (`Pillow==10.4.0`), or the required minimum is documented before Tusj upgrades. | `backend/requirements.txt` | CI matrix or documented floor |
+| TC-PK-04 | M | MIT licence and third-party notices ship in the sdist and the wheel, so that Tusj can package them. | tusj#14 | build inspection |
+| TC-PK-05 | M | Importing Prent needs no hardware, privileges or USB drivers, so that Tusj's test suite and containers without USB work. | AGENTS.md §4 | unit |
+| TC-PK-06 | O | A mock transport and a documented test pattern, so that Tusj can replace its `monkeypatch(printers, "send", ...)` fixtures with Prent's public test helpers. | `conftest.py:35-47` | unit |
+
+## 8. Known Tusj limitations and migration risks
+
+Under MG-07, the existing defects below (R-05, R-06, R-07, R-09 and R-12) are recorded so that
+the migration fixes or avoids them. They are **not** behaviour Prent must reproduce.
+
+| ID | Risk or limitation | Consequence | Mitigation |
+|---|---|---|---|
+| R-01 | Tusj lets users choose any of the 19 models and 28 media the GPL library enumerates, in any combination (§3.5). | Installations may store identifiers or combinations that Prent does not support at first, or that are not printable according to Brother documentation. Upgrading must not lose configuration (tusj#14). | TC-ID-07, TC-MD-06. Tusj keeps unsupported stored entries and reports an actionable error when they are used, not when the config loads. |
+| R-02 | Media geometry in Tusj today comes from the GPL library's data. Prent's documented values may differ. | Preview size, font scaling (`Scale`) and design positions shift. Tusj's own test assertions (§5.4) fail. | TC-MD-05. Compare in #4, record the differences, and update the Tusj tests as part of the deliberate migration. |
+| R-03 | Tusj never checks media against model (any `model` + `media` pair is accepted). | Prent's model-specific validation can reject a configuration that is stored today. | TC-MD-06, TC-ID-08. Tusj shows the error at test or print time. |
+| R-04 | Tusj fixes 300 dpi for every model and media (`media.py:8`). | Wrong mm in the preview if a target model or mode is not 300 dpi. | TC-MD-03. Tusj takes the resolution from Prent. |
+| R-05 | Every exception from `send` becomes `printer_unreachable`, even after data may have been sent. | "Unreachable" may be shown for a job that printed. Users may reprint and get duplicates. | TC-ST-04. Tusj maps an ambiguous transmission to `print_outcome_unknown` / `interrupted`. |
+| R-06 | Encoding happens outside the `try` in `BrotherQLDriver.print`, and `exception_on_warning` turns library warnings into exceptions. A preparation failure becomes `print_outcome_unknown` and is recorded as `interrupted`. | A job that certainly did **not** print is labelled "may already have printed". | TC-ST-05. Validation errors before submission. |
+| R-07 | The USB connection test ignores the serial, and the print path relies on the library's device selection. | With two identical QLs, the test may pass for the wrong unit. Printing may target the wrong unit. | TC-CN-05, TC-CN-11. |
+| R-08 | Tusj's `threshold=70` has its own, undocumented semantics. Measured as a black box, it means "black if *L* < 180" (§5.5). | A naive mapping to τ = 0.7 prints luminance 179 white, so grey edges of anti-aliased text print slightly lighter. | TC-IM-04, TC-IM-12. Tusj passes τ = 180/255 (D-T180). |
+| R-09 | Tusj does not check maximum length (designs up to 1000 mm, template canvas up to 4000 px). | Prent rejects labels over the model maximum that Tusj does not prevent today. The library's behaviour for such labels is unknown. | TC-IM-03, TC-MD-04. Tusj validates design length against the model maximum. |
+| R-10 | `62red` is offered and selectable, but Tusj never prints red. | Behaviour of black-only rasters on two-colour media is unverified, and may differ by model. | TC-IM-07, Q-04. |
+| R-11 | Tusj always asks for compression and cutting, whatever the model. | Models without a cutter or without compression may behave differently from today, which is unverified. | TC-PJ-03, TC-PJ-04, Q-06, Q-07. |
+| R-12 | Network discovery chooses the model by substring match of the SNMP description against the model list (`PrinterEditor.svelte:104`). | This already goes wrong today: `QL-1100` is enumerated before `QL-1100NWB` (§3.5) and is a substring of it, so a discovered "Brother QL-1100NWB" is matched as `QL-1100`. Order changes in Prent could move the problem elsewhere. | TC-ID-01, TC-ID-06. Keep exact spellings and a deterministic order. Tusj should prefer the longest match (Tusj-side fix). |
+| R-13 | USB status, the conditions for *printed*, and error reporting have not been verified on hardware (`ROADMAP.md:43`). The Linux device backend has no Tusj tests that cover status. | Before migration there is no hardware baseline to compare Prent against. | Hardware verification in Prent (docs/hardware-verification.md). Record the baseline observations before migration if possible. |
+| R-14 | Some installed Tusj configs use the legacy single `printer:` section (defaults `QL-820NWB`, `62`, `tcp://<ip>`). | None for Prent: Tusj migrates it into the same identifiers. | Covered by TC-ID-01, TC-ID-03 and TC-CN-01. The migration stays in Tusj. |
+| R-15 | Print history stores the library's error strings as opaque text (`jobs.py`). | Old entries keep the old wording. New entries use Prent's wording. | No data migration needed. Tusj must not parse the strings. |
+| R-16 | Copies are encoded as N pages in one job. Whether Prent uses N pages or a native copy count is not observable to Tusj, except for the cut behaviour and for partial failures. | A partial failure mid-job is ambiguous either way. | TC-PJ-01, TC-ST-04. Report `unknown`, and never resend. |
+
+## 9. Open questions
+
+Items marked **#4** are to be answered from manufacturer documentation in issue #4. Hardware
+observations alone are not enough for them. Resolved questions keep their IDs and are struck
+through.
+
+| ID | Question | Resolve in | Blocks |
+|---|---|---|---|
+| Q-01 | ~~What is the full set of model and media identifiers a Tusj installation can have stored?~~ **Resolved** (D-Q01): black-box inventory in §3.5. | — | — |
+| Q-02 | Per model: resolution(s), print-head width in dots, printable width per media, and left/right offsets or margins. Are printable dimensions per media only, or per model and media? | #4 | TC-MD-01, TC-MD-03, TC-IM-01 |
+| Q-03 | Per model: minimum and maximum print length, for endless and die-cut. | #4 | TC-MD-04, TC-IM-03, TC-IM-05 |
+| Q-04 | Two-colour media: which models accept `62red`-type media, and how must a black-only raster be sent on it (two-colour mode with an empty red plane, or a single-colour mode)? What happens on models without two-colour support? | #4 | TC-IM-07, TC-ID-04 |
+| Q-05 | ~~Threshold semantics for Prent, and which value reproduces Tusj's current output.~~ **Resolved** (D-Q05): normalised τ, black below τ, alpha composited against white. The equivalent range is in §5.5. | — | — |
+| Q-06 | Which candidate models have an automatic cutter, and how is "cut after each label" against "cut at end" encoded? | #4 | TC-PJ-02, TC-PJ-03 |
+| Q-07 | Which models support raster compression, and in which mode? | #4 | TC-PJ-04 |
+| Q-08 | Do network QL models (for example QL-820NWB) give status over the raw TCP port or another documented channel? If not, `sent` stays the network outcome. | #4 | TC-ST-01, TC-ST-08 |
+| Q-09 | Can status be read through the Linux `usblp` device file, and is it documented? | #4 + hardware | TC-ST-09 |
+| Q-10 | Status packet layout, error bits and phase or notification values. Which of them is sufficient evidence for `printed`? | #4 | TC-ST-02, TC-ST-03, TC-ST-06 |
+| Q-11 | USB vendor and product IDs per model, the printer-class interface and endpoint layout, and Editor Lite / mass-storage mode on QL-700 and the QL-800 series. Tusj's own docs name `04f9:2042` for the QL-700 and use `04f9:209d` as an example. Neither is a verified specification yet. | #4 | TC-CN-02, TC-CN-05, TC-CN-13 |
+| Q-12 | The feed or margin before and after an endless label: the documented value per model and media, and whether it can be changed by command. | #4 | TC-MD-02 |
+| Q-13 | Die-cut media: documented label length, printable height, gap handling and any per-model differences for `62x29` and other die-cut media. | #4 | TC-MD-01, TC-PJ-06 |
+| Q-14 | Media identifier to Brother media specification (DK product code, width, length, colour) for every media in TC-ID-04, taken from Brother documentation. | #4 | TC-ID-04 |
+| Q-15 | Initialisation, mode-switch, print-information, raster-line and print/feed command sequences for each target model, including the multi-page sequence used for copies. | #4 | TC-PJ-01, TC-PJ-05 |
+| Q-16 | ~~Whether Prent should own minimum-length padding.~~ **Resolved** (D-Q16): Prent owns padding and alignment. Preview and print share the preparation logic. Double transformation is prevented. | — | — |
+| Q-17 | ~~Luminance definition for τ.~~ **Resolved** (D-Q17, D-T180): Pillow's documented `"L"` mode conversion. The Tusj-compatible threshold is exactly 180/255. | — | — |
+
+## 10. Traceability summary
+
+| Area | Mandatory | Optional | Needs #4 | Count |
+|---|---|---|---|---|
+| Identifiers (TC-ID) | 01–07 | 08 | 04, 07 | 8 |
+| Connections (TC-CN) | 01–10 | 11–13 | 13 | 13 |
+| Media and geometry (TC-MD) | 01–07 | — | 02–07 | 7 |
+| Image preparation (TC-IM) | 01–08, 10–13 | 09 | 05, 07, 13 | 13 |
+| Print jobs (TC-PJ) | 01–06 | 07 | 02–04 | 7 |
+| Status and errors (TC-ST) | 01–08 | 09–10 | 03, 06 | 10 |
+| Packaging (TC-PK) | 01–05 | 06 | — | 6 |
+| **Total** | **55** | **9** | | **64** |
+
+Open questions: 13 remain, Q-02 to Q-04 and Q-06 to Q-15, all for #4. Q-01, Q-05, Q-16 and
+Q-17 are resolved.
+
+Later Prent issues should name the requirement IDs they satisfy. Tests should name them in
+their docstrings, for example `"""TC-CN-02: USB URI with serial."""`.
+
+## 11. Out of scope for Prent
+
+These stay in Tusj (AGENTS.md §18–19). They are listed so that they are not mistaken for gaps:
+printer configuration storage and the legacy-config migration, printer IDs and selection
+(explicit → label type → plugin → first), the `file` "Save as image" printer, the per-printer
+queue and lock, persistent print history and reprinting, the `X-Label-*-Mm` header format and
+rounding, SNMP network discovery, the Raspberry Pi USB installer and udev rules, label
+rendering, fonts, QR codes and symbols, and the REST and frontend contracts.

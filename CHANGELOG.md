@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial documentation: architecture, roadmap with release milestones (v0.1.0–v1.0.0),
   source provenance policy with approved decisions, protocol references and hardware
   verification policy.
+- Tusj compatibility requirements (`docs/tusj-compatibility.md`): numbered, traceable
+  requirements for replacing `brother-ql-next` in Tusj v0.4.0, maintainer decisions, a
+  black-box inventory of user-visible model and media identifiers, threshold behaviour
+  observations, migration risks and open questions for the Brother protocol documentation work.
+- Provenance: approved decision on using `brother-ql-next` only as a black-box compatibility
+  reference, and records for the Tusj review and the black-box inventory.
+- Candidate model list (AGENTS.md §13, protocol references) extended with QL-1100NWB and
+  QL-1115NWB. These are candidates only, not supported models.
 
 ### Changed
 
