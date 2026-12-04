@@ -92,6 +92,15 @@ maintainer approved this use on 2026-12-04.
 | MG-07 | Existing implementation defects in Tusj or `brother-ql-next` are **not** mandatory compatibility requirements. Prent does not reproduce them (see §8). |
 | MG-08 | The numbers taken from Tusj's own tests (§5.4) are approved as regression observations, not as authoritative implementation specifications. |
 
+**Final decisions, approved with PR #5 (2026-12-04):**
+
+| Ref | Decision |
+|---|---|
+| D-BB | The provenance record for the black-box identifier inventory and the threshold observations is approved, within its documented scope ([provenance.md](provenance.md)). |
+| D-Q17 | Luminance is obtained with Pillow's documented `"L"` mode conversion, which gives integer greyscale intensity *L* from 0 to 255. Q-17 is resolved. |
+| D-T180 | The **Tusj-compatible threshold is exactly τ = 180/255**. Pixels with *L*/255 < 180/255, that is *L* ≤ 179, are black. This is an explicit Tusj compatibility setting that Tusj passes. It is **not** necessarily Prent's universal default, which the API work decides separately. |
+| D-IDS | The 19 model and 28 media identifiers in §3.5 are compatibility targets. Manufacturer documentation (#4) establishes which combinations and capabilities are actually supported. `QL-1100NWB` and `QL-1115NWB` are added to the candidate model list in AGENTS.md §13, without any claim of implemented support. |
+
 ## 2. How Tusj uses the printer library today
 
 ```text
@@ -213,8 +222,12 @@ This inventory says nothing about which model can print which media, or about an
 form factor or colour. Those facts are established from Brother documentation in #4, and each
 identifier gets a supported, unsupported or unknown disposition there (TC-ID-07).
 
-Compared with the candidate list in AGENTS.md §13, the inventory also contains `QL-1100NWB` and
-`QL-1115NWB`. It does not list the series names (for example "QL-1100/1110NWB") as single
+All 47 identifiers are compatibility targets (D-IDS). Manufacturer documentation decides which
+model and media combinations and capabilities are actually supported.
+
+The inventory contained `QL-1100NWB` and `QL-1115NWB`, which were not on the candidate list in
+AGENTS.md §13 at the time. Under D-IDS they were added to it, as candidates only. The inventory
+does not list the series names (for example "QL-1100/1110NWB") as single
 identifiers. The media include a `d`-prefixed form (`d12`, `d24`, `d58`) besides the three
 forms in §3.3.
 
@@ -337,11 +350,14 @@ luma, *L* = R × 299/1000 + G × 587/1000 + B × 114/1000, as an integer from 0 
 **Consequences for Prent (requirements TC-IM-04, TC-IM-11, TC-IM-12):**
 
 - Tusj's current behaviour is "black if *L* < 180", with *L* as defined above. With Prent's rule
-  "black if *L*/255 < τ", any τ with 179/255 < τ ≤ 180/255 (0.70197 < τ ≤ 0.70588)
-  reproduces it exactly. **τ = 0.7 does not**: it prints *L* = 179 white, one grey level lighter
-  than today. Tusj should pass, for example, τ = 0.705.
-- This equivalence holds only if Prent computes luminance as ITU-R 601-2 luma with the same
-  integer result as Pillow's `"L"` conversion (Q-17).
+  "black if *L*/255 < τ", the **Tusj-compatible threshold is exactly τ = 180/255** (D-T180):
+  *L* ≤ 179 is black and *L* ≥ 180 is white. **τ = 0.7 is not equivalent**: it prints
+  *L* = 179 white, one grey level lighter than today.
+- τ = 180/255 is an explicit compatibility setting that Tusj passes to Prent. It is not
+  necessarily Prent's universal default.
+- Prent obtains *L* with Pillow's documented `"L"` mode conversion (D-Q17). Tests must pin the
+  boundary: *L* = 179 is black and *L* = 180 is white at τ = 180/255. Floating-point rounding in
+  the comparison must not move this boundary.
 - Transparent input is composited against white, which agrees with D-Q05.
 - The table of other `threshold` values is informational. Tusj uses only 70.
 
@@ -398,7 +414,7 @@ them; add new IDs at the end of a section.
 | TC-ID-04 | M | Support at least the media referenced by Tusj: endless `12`, `29`, `38`, `50`, `54`, `62`, `102`; two-colour `62red`; die-cut `62x29`. Each one must map to documented specifications. Support on a given model is decided per model. | §3.3, `README.md:18` | unit + protocol, #4 |
 | TC-ID-05 | M | Reject unknown model and media identifiers with distinct, catchable errors (Tusj maps them to `unknown_model` and `unknown_media`). | `test_printers.py:60-61` | unit |
 | TC-ID-06 | M | Enumerate supported models and supported media in a deterministic order, so that Tusj can build `GET /printers/options` without the GPL library. | `main.py:104-106` | unit |
-| TC-ID-07 | M | Give every identifier in the §3.5 inventory (19 models, 28 media) an explicit disposition, backed by #4: supported, unsupported or unknown, and for media, per model. A stored configuration whose model and media combination is printable according to manufacturer documentation must keep working with the same identifiers (MG-01). Never report an identifier as supported only because it is a known name. | §3.5, D-Q01, MG-01, AGENTS.md §9 | unit + docs, #4 |
+| TC-ID-07 | M | Give every identifier in the §3.5 inventory (19 models, 28 media) an explicit disposition, backed by #4: supported, unsupported or unknown, and for media, per model. A stored configuration whose model and media combination is printable according to manufacturer documentation must keep working with the same identifiers (MG-01). Never report an identifier as supported only because it is a known name. | §3.5, D-Q01, D-IDS, MG-01, AGENTS.md §9 | unit + docs, #4 |
 | TC-ID-08 | O | Expose a way to tell whether a media identifier is *known but not supported on this model*, separately from *unknown*, so that Tusj can explain an incompatible stored configuration. | §8 R-03 | unit |
 
 ### 7.2 Connections and transports (CN)
@@ -438,7 +454,7 @@ them; add new IDs at the end of a section.
 | TC-IM-01 | M | Accept `RGB` Pillow images (also `L` and `1`) whose width equals the media's printable width in dots, with the image width across the tape. | §5.1 | unit |
 | TC-IM-02 | M | Do not rotate by default. Tusj supplies images already in feed orientation and relies on rotation "0". | `printers.py:220`, `design.py:372-374` | unit |
 | TC-IM-03 | M | Never crop, scale or stretch silently. Reject images whose width does not match, die-cut images whose height does not match the label's printable height, and endless images longer than the model's maximum length, with an image-validation error. | AGENTS.md §12, §5.1 | unit |
-| TC-IM-04 | M | Monochrome conversion takes a normalised luminance threshold τ in [0.0, 1.0]. A pixel becomes black when its luminance / 255 < τ, otherwise white. No dithering unless requested. The parameter, the luminance definition and the comparison are documented. | D-Q05, `printers.py:220` | unit |
+| TC-IM-04 | M | Monochrome conversion takes a normalised luminance threshold τ in [0.0, 1.0]. Luminance *L* is the integer greyscale intensity (0–255) from Pillow's documented `"L"` mode conversion. A pixel becomes black when *L*/255 < τ, otherwise white. No dithering unless requested. The parameter, the luminance definition and the comparison are documented. | D-Q05, D-Q17, `printers.py:220` | unit |
 | TC-IM-05 | M | Prent owns minimum-length padding. Endless images shorter than the model's documented minimum length are padded with white to that minimum, content centred along the feed direction, as Tusj does today. Then Tusj can drop its own padding. Whether padding is automatic or an explicit option is an API decision, but it is never silent: the prepared image shows it. | D-Q16, `printers.py:202-210`, `test_printers.py:320-333` | unit, #4 |
 | TC-IM-06 | M | Preparation is deterministic, and the transform used for the preview is the same one used for the print. | D-Q16, `test_printers.py:213-214`, AGENTS.md §12 | unit |
 | TC-IM-07 | M | Printing black-only content on two-colour media (`62red`) works on the models that accept that media, or is rejected clearly. Never print it wrongly or silently. | §5.1, Q-04 | protocol + hardware, #4 |
@@ -446,7 +462,7 @@ them; add new IDs at the end of a section.
 | TC-IM-09 | O | Black/red two-colour printing. Tusj does not use it in v0.4.0. | `ROADMAP.md:72` | — (future) |
 | TC-IM-10 | M | The API prevents unintended double transformation. Printing an image that came out of "prepare for print" must not pad, align, threshold or otherwise transform it a second time. Unprepared and prepared input are distinguishable, or preparation is idempotent and tested as such. | D-Q16 | unit |
 | TC-IM-11 | M | Images with transparency are composited against white before luminance is computed. | D-Q05, §5.5 | unit |
-| TC-IM-12 | M | Tusj's current output can be reproduced. With luminance defined as in §5.5 (Q-17), some τ with 179/255 < τ ≤ 180/255 gives exactly "black if *L* < 180" on synthetic grey, gradient, anti-aliased text and colour inputs. Prent's regression tests use Prent-generated synthetic images and Prent-derived expected results, never `brother-ql-next` output. τ = 0.7 is documented as **not** equivalent. | D-Q05, §5.5 | unit |
+| TC-IM-12 | M | The Tusj-compatible threshold τ = 180/255 reproduces Tusj's current output exactly: black if *L* < 180, so *L* = 179 is black and *L* = 180 is white. This holds on synthetic grey, gradient, anti-aliased text and colour inputs. It is documented as an explicit compatibility setting, not as Prent's universal default. τ = 0.7 is documented as **not** equivalent. Prent's regression tests use Prent-generated synthetic images and Prent-derived expected results, never `brother-ql-next` output. | D-Q05, D-Q17, D-T180, §5.5 | unit |
 | TC-IM-13 | M | Prent owns printer-specific alignment: placing the printable-width image on the model's print head (offsets and margins) as documented by the manufacturer. Callers supply only the printable-width image. | D-Q16, §5.1 | unit + protocol, #4 |
 
 ### 7.5 Print jobs (PJ)
@@ -501,7 +517,7 @@ the migration fixes or avoids them. They are **not** behaviour Prent must reprod
 | R-05 | Every exception from `send` becomes `printer_unreachable`, even after data may have been sent. | "Unreachable" may be shown for a job that printed. Users may reprint and get duplicates. | TC-ST-04. Tusj maps an ambiguous transmission to `print_outcome_unknown` / `interrupted`. |
 | R-06 | Encoding happens outside the `try` in `BrotherQLDriver.print`, and `exception_on_warning` turns library warnings into exceptions. A preparation failure becomes `print_outcome_unknown` and is recorded as `interrupted`. | A job that certainly did **not** print is labelled "may already have printed". | TC-ST-05. Validation errors before submission. |
 | R-07 | The USB connection test ignores the serial, and the print path relies on the library's device selection. | With two identical QLs, the test may pass for the wrong unit. Printing may target the wrong unit. | TC-CN-05, TC-CN-11. |
-| R-08 | Tusj's `threshold=70` has its own, undocumented semantics. Measured as a black box, it means "black if *L* < 180" (§5.5). | A naive mapping to τ = 0.7 prints luminance 179 white, so grey edges of anti-aliased text print slightly lighter. | TC-IM-04, TC-IM-12. Tusj passes a τ in (179/255, 180/255], for example 0.705. |
+| R-08 | Tusj's `threshold=70` has its own, undocumented semantics. Measured as a black box, it means "black if *L* < 180" (§5.5). | A naive mapping to τ = 0.7 prints luminance 179 white, so grey edges of anti-aliased text print slightly lighter. | TC-IM-04, TC-IM-12. Tusj passes τ = 180/255 (D-T180). |
 | R-09 | Tusj does not check maximum length (designs up to 1000 mm, template canvas up to 4000 px). | Prent rejects labels over the model maximum that Tusj does not prevent today. The library's behaviour for such labels is unknown. | TC-IM-03, TC-MD-04. Tusj validates design length against the model maximum. |
 | R-10 | `62red` is offered and selectable, but Tusj never prints red. | Behaviour of black-only rasters on two-colour media is unverified, and may differ by model. | TC-IM-07, Q-04. |
 | R-11 | Tusj always asks for compression and cutting, whatever the model. | Models without a cutter or without compression may behave differently from today, which is unverified. | TC-PJ-03, TC-PJ-04, Q-06, Q-07. |
@@ -514,8 +530,8 @@ the migration fixes or avoids them. They are **not** behaviour Prent must reprod
 ## 9. Open questions
 
 Items marked **#4** are to be answered from manufacturer documentation in issue #4. Hardware
-observations alone are not enough for them. The others need a maintainer decision or Tusj-side
-work.
+observations alone are not enough for them. Resolved questions keep their IDs and are struck
+through.
 
 | ID | Question | Resolve in | Blocks |
 |---|---|---|---|
@@ -535,7 +551,7 @@ work.
 | Q-14 | Media identifier to Brother media specification (DK product code, width, length, colour) for every media in TC-ID-04, taken from Brother documentation. | #4 | TC-ID-04 |
 | Q-15 | Initialisation, mode-switch, print-information, raster-line and print/feed command sequences for each target model, including the multi-page sequence used for copies. | #4 | TC-PJ-01, TC-PJ-05 |
 | Q-16 | ~~Whether Prent should own minimum-length padding.~~ **Resolved** (D-Q16): Prent owns padding and alignment. Preview and print share the preparation logic. Double transformation is prevented. | — | — |
-| Q-17 | Luminance definition for τ. Recommendation: ITU-R 601-2 luma with the integer result of Pillow's documented `"L"` conversion, which reproduces the observations in §5.5. A different definition (for example linear-light luminance) would need its own τ-equivalence analysis. | API issue (M2/M4) | TC-IM-04, TC-IM-12 |
+| Q-17 | ~~Luminance definition for τ.~~ **Resolved** (D-Q17, D-T180): Pillow's documented `"L"` mode conversion. The Tusj-compatible threshold is exactly 180/255. | — | — |
 
 ## 10. Traceability summary
 
@@ -550,8 +566,8 @@ work.
 | Packaging (TC-PK) | 01–05 | 06 | — | 6 |
 | **Total** | **55** | **9** | | **64** |
 
-Open questions: 14 remain (Q-02 to Q-04 and Q-06 to Q-15 for #4, and Q-17 for the API work).
-Q-01, Q-05 and Q-16 are resolved.
+Open questions: 13 remain, Q-02 to Q-04 and Q-06 to Q-15, all for #4. Q-01, Q-05, Q-16 and
+Q-17 are resolved.
 
 Later Prent issues should name the requirement IDs they satisfy. Tests should name them in
 their docstrings, for example `"""TC-CN-02: USB URI with serial."""`.

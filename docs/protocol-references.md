@@ -33,7 +33,7 @@ the rows below are placeholders to fill in during M1.
 
 Candidate models to locate documentation for (AGENTS.md §13; not a support claim):
 QL-500/550/560/570, QL-580N, QL-600/650TD, QL-700, QL-710W/720NW, QL-800, QL-810W, QL-820NWB,
-QL-1050/1060N, QL-1100/1110NWB.
+QL-1050/1060N, QL-1100/1110NWB, QL-1100NWB, QL-1115NWB.
 
 Questions to answer from documentation rather than assumption:
 

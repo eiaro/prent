@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observations, migration risks and open questions for the Brother protocol documentation work.
 - Provenance: approved decision on using `brother-ql-next` only as a black-box compatibility
   reference, and records for the Tusj review and the black-box inventory.
+- Candidate model list (AGENTS.md §13, protocol references) extended with QL-1100NWB and
+  QL-1115NWB. These are candidates only, not supported models.
 
 ### Changed
 
