@@ -81,6 +81,8 @@ jobs:
               "prent/transports/usb.py",
               "prent/drivers/__init__.py",
               "prent/drivers/brother_ql_raster/catalog.py",
+              "prent/drivers/brother_ql_raster/preparation.py",
+              "prent/imaging.py",
           ):
               assert required in names, f"{required} missing from {wheel.name}"
           assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE missing"
@@ -91,8 +93,11 @@ jobs:
           assert meta["License-Expression"] == "MIT", meta["License-Expression"]
           assert "Typing :: Typed" in meta.get_all("Classifier"), "Typing :: Typed missing"
           requires = meta.get_all("Requires-Dist") or []
-          assert requires == ["pyusb>=1.2.1; extra == 'usb'"], requires
-          assert meta.get_all("Provides-Extra") == ["usb"], meta.get_all("Provides-Extra")
+          assert requires == [
+              "pillow>=10.4.0; extra == 'image'",
+              "pyusb>=1.2.1; extra == 'usb'",
+          ], requires
+          assert meta.get_all("Provides-Extra") == ["image", "usb"], meta.get_all("Provides-Extra")
           with tarfile.open(sdist) as tar:
               members = tar.getnames()
           assert any(m.endswith("/LICENSE") for m in members), "LICENSE missing from sdist"
@@ -103,16 +108,25 @@ jobs:
           uv venv --seed "$RUNNER_TEMP/clean"
           "$RUNNER_TEMP/clean/bin/python" -m pip install --disable-pip-version-check dist/prent-*.whl
           cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/python" - <<'EOF'
-          import importlib.util, prent, prent.transports
+          import importlib.util, prent, prent.imaging, prent.transports
+          from prent.drivers.brother_ql_raster import prepare_image, resolve
           from prent.transports import UsbAddress, UsbTransport
           assert importlib.util.find_spec("usb") is None, "PyUSB installed without the usb extra"
+          assert importlib.util.find_spec("PIL") is None, "Pillow installed without the image extra"
           try:
               UsbTransport(UsbAddress("usb://0x1234:0xabcd"))
           except prent.ConfigurationError as exc:
               assert "prent[usb]" in str(exc), exc
           else:
               raise AssertionError("UsbTransport needs PyUSB")
-          print("without usb extra:", prent.__version__)
+          combination = resolve("QL-700", "62")  # the catalogue needs no Pillow
+          try:
+              prepare_image(object(), combination)
+          except prent.ConfigurationError as exc:
+              assert "prent[image]" in str(exc), exc
+          else:
+              raise AssertionError("image preparation needs Pillow")
+          print("without extras:", prent.__version__)
           EOF
       - name: Install wheel with the usb extra in a clean environment
         run: |
@@ -131,6 +145,40 @@ jobs:
           transport.close()  # never opened: no enumeration
           print("with usb extra:", prent.__version__)
           EOF
+      - name: Install wheel with the image extra in a clean environment
+        run: |
+          uv venv --seed "$RUNNER_TEMP/clean-image"
+          wheel=$(ls dist/prent-*.whl)
+          "$RUNNER_TEMP/clean-image/bin/python" -m pip install --disable-pip-version-check "${wheel}[image]"
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean-image/bin/python" - <<'EOF'
+          import sys
+          import prent
+          assert "PIL" not in sys.modules, "importing prent loaded Pillow"
+          from PIL import Image
+          from prent.drivers.brother_ql_raster import prepare_image, resolve
+          prepared = prepare_image(
+              Image.new("RGB", (696, 10)),
+              resolve("QL-820NWB", "62"),
+              threshold=prent.Threshold.from_luminance(180),
+          )
+          assert prepared.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
+          assert prepared.padding_dots == 140
+          assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (70, 70)
+          print("with image extra:", prent.__version__)
+          EOF
+      - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)
+        run: |
+          # Tusj pins Pillow 10.4.0 (TC-PK-03). The tests import the installed wheel, not src/.
+          uv venv --seed "$RUNNER_TEMP/pillow-floor"
+          wheel=$(ls dist/prent-*.whl)
+          python="$RUNNER_TEMP/pillow-floor/bin/python"
+          "$python" -m pip install --disable-pip-version-check \
+            "${wheel}[image]" "pillow==10.4.0" "pytest>=8.3"
+          "$python" -c "import PIL, prent; assert PIL.__version__ == '10.4.0'; print(prent.__file__)"
+          "$python" -m pytest -p no:cacheprovider \
+            tests/unit/test_imaging.py \
+            tests/unit/test_brother_ql_raster_preparation.py \
+            tests/unit/test_brother_ql_raster_boundaries.py
       - uses: actions/upload-artifact@v7
         with:
           name: dist

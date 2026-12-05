@@ -6,15 +6,17 @@ driver registry and the `Printer` facade are from issue
 [#9](https://github.com/eiaro/prent/issues/9). The transport contract, connection parsing and
 the mock transport are from issue [#11](https://github.com/eiaro/prent/issues/11). These are the
 protocol-independent types a driver, a transport and an application share. The Brother QL
-model and media catalogue is from issue [#19](https://github.com/eiaro/prent/issues/19). Prent
-ships **no driver** yet, and image preparation is not implemented, so **Prent cannot print on
-its own yet**. The API is pre-1.0 and may change; changes are recorded in
+model and media catalogue is from issue [#19](https://github.com/eiaro/prent/issues/19), and
+monochrome image preparation with Brother geometry validation from issue
+[#21](https://github.com/eiaro/prent/issues/21). Prent ships **no driver** and no raster
+encoder yet, so **Prent cannot print on its own yet**. The API is pre-1.0 and may change; changes are recorded in
 [CHANGELOG.md](../CHANGELOG.md).
 
 Every name below is importable from `prent`, except those in [Transports](#transports), which
-are imported from `prent.transports` and `prent.transports.mock`, and those in
+are imported from `prent.transports` and `prent.transports.mock`, those in
 [Brother QL raster catalogue](#brother-ql-raster-catalogue), which are imported from
-`prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
+`prent.drivers.brother_ql_raster`, and those in [Image preparation](#image-preparation), which
+are imported from `prent.imaging` and `prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
 library ([architecture.md](architecture.md)).
 
 ```python
@@ -195,9 +197,9 @@ which is the Tusj-compatible setting. τ = 0.7 is **not** equivalent: it prints 
 A float cannot express 180/255 exactly, so `from_float(180 / 255)` is not guaranteed to give the
 same boundary.
 
-The threshold is only defined and validated here. Image conversion (compositing transparency
-against white, converting to `"L"`, applying τ) belongs to image preparation, which is not
-implemented yet.
+The threshold is defined and validated here. Image conversion (compositing transparency
+against white, converting to `"L"`, applying τ) is in `prent.imaging`; see
+[Image preparation](#image-preparation).
 
 ## Outcomes and results
 
@@ -487,8 +489,8 @@ Status: **implemented, unit-tested; not a driver, not verified on hardware** (is
 decisions D19-SCOPE to D19-GEO in
 [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05), architecture
 decisions 45 to 47). `prent.drivers.brother_ql_raster` holds the factual model and media data
-for the future `brother_ql_raster` driver. It prepares no image, encodes nothing, opens no
-transport and prints nothing, and no driver is registered under `brother_ql_raster`, so
+for the future `brother_ql_raster` driver. It encodes nothing, opens no transport and prints
+nothing (image preparation is described in [Image preparation](#image-preparation)), and no driver is registered under `brother_ql_raster`, so
 `Printer(driver="brother_ql_raster", ...)` still raises `DriverNotFoundError`. Every lookup works
 on constant data, without hardware. Values come from Brother's raster references as summarised
 in [protocols/brother/](protocols/brother/README.md); each one cites its reference and page in
@@ -567,6 +569,95 @@ Every `IncompatibleMediaError` from `resolve` carries a note (`__notes__`) with 
 reason. A supported combination means that its documented geometry is available, not that
 Prent can print it.
 
+## Image preparation
+
+Status: **implemented, unit-tested with synthetic images; not a driver, not verified on
+hardware** (issue [#21](https://github.com/eiaro/prent/issues/21), architecture decisions 48
+and 49). Needs Pillow 10.4.0 or newer: `pip install "prent[image]"`. Pillow is imported only
+when an image is converted, so `import prent`, `import prent.imaging` and the Brother catalogue
+work without it; converting without Pillow raises `ConfigurationError` naming `prent[image]`.
+`prent.core` never imports Pillow.
+
+```python
+from PIL import Image
+
+from prent import Threshold
+from prent.drivers.brother_ql_raster import prepare_image, resolve
+
+label = Image.new("RGB", (696, 100), "white")  # 696 dots: the printable width of 62 mm tape
+prepared = prepare_image(label, resolve("QL-820NWB", "62"), threshold=Threshold.from_luminance(180))
+prepared.geometry  # JobGeometry(width_dots=696, length_dots=150): padded to the minimum
+prepared.padding_dots  # 50 white rows: 25 above (top_padding_dots), 25 below (bottom_padding_dots)
+preview = prepared.to_image()  # a new mode "1" Pillow image, for previews
+```
+
+### Monochrome conversion (`prent.imaging`)
+
+Printer-independent; drivers reuse it.
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `to_monochrome(image, threshold=DEFAULT_THRESHOLD)` | function | A new mode `"1"` image of the same size |
+| `check_image(image)` | function | Validates an input and returns it unchanged |
+| `pad_centred(image, length)` | function | A new mode `"1"` image with *image* centred in white rows up to *length*; an odd extra row goes at the bottom |
+| `centred_padding(content_length, length)` | function | The `(top, bottom)` white rows of that layout: `top = missing // 2`, `bottom = missing - top` |
+| `threshold_table(threshold)` | function | The 256-entry lookup table of a threshold (`BLACK` or `WHITE` per luminance) |
+| `SUPPORTED_MODES` | constant | `("1", "L", "LA", "RGB", "RGBA", "P")` |
+| `DEFAULT_THRESHOLD` | constant | τ = 1/2 exactly, equal to `PrintOptions().threshold` |
+| `BLACK`, `WHITE` | constants | 0 and 255, the pixel values of a mode `"1"` image |
+
+`to_monochrome` works in this order (D-Q05, D-Q17, TC-IM-04, TC-IM-11):
+
+1. **Validate.** The input must be a `PIL.Image.Image` with a mode in `SUPPORTED_MODES`, one
+   frame and at least one pixel. Other modes (`I`, `I;16`, `F`, `CMYK`, `YCbCr`, `LAB`, `HSV`,
+   `RGBX`, `RGBa`, `La`, `PA`, ...) are rejected with `ImageValidationError` rather than
+   converted in an undocumented way; convert them explicitly first. So are multi-frame images
+   (select and copy a frame first) and images whose data Pillow cannot load (cause chained).
+2. **Transparency.** If Pillow's `Image.has_transparency_data` is true (an `LA` or `RGBA` alpha
+   channel, a palette with alpha, or a `"transparency"` key in `image.info` on `1`, `L`, `RGB`
+   or `P` images), the image is converted to `RGBA` and alpha-composited over opaque white with
+   `Image.alpha_composite`. Fully transparent pixels become white whatever their colour.
+3. **Luminance.** *L* is Pillow's documented `"L"` conversion (ITU-R 601-2 luma). Palette images
+   go through `RGB` first. Mode `"1"` pixels are *L* = 0 or 255 and pass through the same rule.
+4. **Threshold.** Black when *L* / 255 < τ (`Threshold.is_black`), applied with
+   `Image.point` and the 256-entry table: no per-pixel Python code and **no dithering**.
+
+The result is a new image with an empty `info`; the input is never modified and shares no
+pixels with it. Nothing is resized, rotated or cropped.
+
+### Brother QL preparation (`prent.drivers.brother_ql_raster`)
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `prepare_image(image, combination, *, threshold=DEFAULT_THRESHOLD)` | function | Validates the image against a `ResolvedCombination` from `resolve`, converts it and pads it; returns a `PreparedImage` |
+| `PreparedImage` | read-only | `combination`, `model`, `media`, `threshold`, `width_dots`, `length_dots`, `content_length_dots`, `padding_dots`, `top_padding_dots`, `bottom_padding_dots`, `geometry` (a core `JobGeometry`), `to_image()` |
+
+Geometry rules, checked on the input's size before any pixel is converted (TC-IM-03):
+
+| Media | Width | Length |
+|---|---|---|
+| Continuous (`12` to `62`) | Must equal the documented printable width (106, 306, 413, 554, 590, 696 dots) | Above the model's maximum (11811 dots): rejected. Below the minimum (150 dots): centred: `top = missing // 2`, `bottom = missing - top`, so an odd extra row goes at the bottom (TC-IM-05, as Tusj does today). At or above the minimum: unchanged in size and placement |
+| Die-cut (`62x29`) | Must equal 696 dots | Must equal the printable length, 271 dots (not the 341-dot label) |
+
+A wrong size raises `ImageValidationError` naming the expected dots. The head width (720) and
+the tape width (732) are not printable widths. An image in the wrong orientation is rejected,
+never rotated (TC-IM-02).
+
+**Prepared content.** `PreparedImage` is the authoritative logical raster content of one label
+for preview and for later encoding. It holds its own copy of the pixels: changing the caller's
+image afterwards, or an image returned by `to_image()`, does not change it, and `to_image()`
+returns a new copy on every call. Its attributes cannot be reassigned. It is *logical* content:
+column 0 is the first printable column as the caller drew it. It is **not** placed on the print
+head: the documented left and right pin margins are not applied and no raster byte or bit order
+is derived, because their orientation is unresolved (BR-C03, BR-HW01). That alignment
+(TC-IM-13) belongs to the raster encoder.
+
+`prepare_image` does not build a `PreparedJob`: that needs the encoded payload, which belongs
+to the encoder. Driver contract version 1 is unchanged, and no driver is registered.
+
+QL-700 with `62x29` is prepared normally: its unresolved die-cut margin (BR-C07) affects
+encoding and execution only.
+
 ## Exceptions
 
 ```text
@@ -626,8 +717,15 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **Shallow immutability of prepared jobs.** `PreparedJob.payload` is immutable `bytes`, but
   `PreparedJob.image` may be a mutable object. Changing it changes only the preview
   (decision 32).
-- **Image type.** The type of `image` is defined by each driver until image preparation is
-  implemented.
+- **Image type.** The type of `PreparedJob.image` is still defined by each driver. Prent's image
+  preparation uses Pillow images (`prent[image]`); a Brother driver will fix the preview type
+  when it is implemented.
+- **Image preparation is logical content only.** No print-head alignment, raster byte or bit
+  order (BR-C03, BR-HW01), rotation, dithering or two-colour separation. Inputs in modes other
+  than `1`, `L`, `LA`, `RGB`, `RGBA` and `P` are rejected.
+- **Minimum-length padding is unverified.** Short continuous labels are padded to the model's
+  documented minimum of 150 dots. Whether that minimum includes the feed margins is not
+  documented (BR-Q07) and needs BR-HW10. Padding is centred, as Tusj does today (TC-IM-05).
 - **Programming exceptions say nothing about the outcome.** An exception other than a
   `PrentError` raised during `print` does not establish that nothing printed.
 - **No per-copy outcomes.** A failed multi-copy job may have printed some labels.
@@ -669,6 +767,7 @@ only: it establishes the architectural part of the requirement, not its function
 printer. "Simulated" means tested through the mock transport. Tests name the IDs in their
 docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_registry.py`,
 `test_printer.py`, `test_transport_*.py`, `test_transmission.py`, `test_brother_ql_raster_*.py`,
+`test_imaging.py`,
 `tests/integration/test_transport_submission.py`, `test_transport_tcp_loopback.py`,
 `test_transport_device_file_fifo.py`).
 "Fake-PyUSB-tested" means tested with fake PyUSB devices, descriptors and backend: not with a
@@ -703,8 +802,16 @@ with a printer or the `usblp` driver.
 | TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; 150 and 11811 dots for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
 | TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the seven initial media; other media when implemented |
 | TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction; Brother `media_support` and `resolve` for QL-700 and QL-820NWB | Implemented; contract tested; Brother catalogue tested | Brother driver |
-| TC-IM-04 | `Threshold` semantics (*L*/255 < τ, exact) | Option defined and tested | Image conversion with Pillow `"L"` and compositing (TC-IM-11) |
-| TC-IM-12 | `Threshold.from_luminance(180)` boundary | Option boundary tested | Conversion on synthetic images |
+| TC-IM-01 | `prent.imaging.to_monochrome` accepts `1`, `L`, `LA`, `RGB`, `RGBA` and `P` Pillow images; `prepare_image` requires the documented printable width for every implemented combination | Implemented; unit-tested on both models and all seven media | Brother driver |
+| TC-IM-02 | Nothing is rotated; wrongly oriented images are rejected | Implemented and tested | Brother driver |
+| TC-IM-03 | Width, die-cut length and continuous maximum validated with `ImageValidationError`; never resized or cropped | Implemented; tested on both models and all seven media | Brother driver |
+| TC-IM-04 | `Threshold` semantics (*L*/255 < τ, exact); `to_monochrome` applies them with Pillow's `"L"` conversion and a lookup table, without dithering | Implemented; every grey level 0 to 255 tested against hand-derived boundaries | Brother driver |
+| TC-IM-05 | `prepare_image` centres continuous labels shorter than the model's minimum in white rows (odd extra row at the bottom); `PreparedImage.padding_dots`, `top_padding_dots` and `bottom_padding_dots` show it; labels already at the minimum, including ones Tusj has padded, are unchanged | Implemented; even and odd splits tested on both models and all six continuous media | BR-Q07 / BR-HW10 (does the minimum include feed?) |
+| TC-IM-06 | `to_monochrome` and `prepare_image` are deterministic; `Driver.prepare` must be | Implemented and tested; contract tested with a fake driver | Brother driver encoding |
+| TC-IM-08 | `PreparedImage.to_image()` returns the exact prepared content (after padding and thresholding) as a new image; `Printer.prepare` returns `PreparedJob.image` and `geometry` | Implemented and tested; contract tested | Brother driver puts it in `PreparedJob`; alignment (TC-IM-13) is not part of it |
+| TC-IM-11 | Transparency composited over opaque white with `Image.alpha_composite` | Implemented; tested for all 256 alpha levels and palette, `LA`, `RGBA` and transparency-key inputs | — |
+| TC-IM-12 | `Threshold.from_luminance(180)`: *L* ≤ 179 black, *L* ≥ 180 white | Implemented; tested on every grey level, a 696-dot gradient and colours | Tusj passes it |
+| TC-PK-03 | `prent[image]` requires `pillow>=10.4.0`; CI runs the image tests against the wheel with Pillow 10.4.0 | Implemented and tested | — |
 | TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |
 | TC-PJ-02 | `CutMode.EACH_LABEL` | Option implemented | Encoding and hardware (BR-HW05) |
 | TC-PJ-03 | `ModelCapabilities.automatic_cutting`, `require_supported`; rejection before submission | Building blocks tested; contract tested with a fake driver | Brother driver validation |
@@ -720,8 +827,6 @@ with a printer or the `usblp` driver.
 | TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write; `TcpTransport`, `DeviceFileTransport` and `UsbTransport` never reconnect, reopen, reset or repeat a write | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Brother driver |
 | TC-CN-10 | Immutable `Printer`, thread-safe registry, stateless driver contract | Contract tested (threads) | Thread-safe transports and drivers |
 | TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection`; a TCP connection test is `TcpTransport.open()` then `close()`; a device-file test (presence and write access) is `DeviceFileTransport.open()` then `close()`; a USB test (selection, interface and claim, serial included) is `UsbTransport.open()` then `close()` | Contract tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Driver implementation |
-| TC-IM-06 | `Driver.prepare` must be deterministic | Contract only, tested with a fake driver | Image preparation |
-| TC-IM-08 | `Printer.prepare` returns `PreparedJob.image` (a new object) and `geometry` | Contract tested | Image preparation with Pillow |
-| TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32) | Contract tested | Image preparation |
+| TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32); `PreparedImage` keeps its own pixels | Contract tested; `PreparedImage` tested | Brother driver |
 | TC-ST-10 | `Printer.status()`, `PrinterStatus` | Contract tested | Status decoding and transports |
 | TC-PK-05 | Core imports only the standard library; transports import PyUSB only lazily | Tested | — |

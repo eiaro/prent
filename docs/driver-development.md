@@ -162,8 +162,25 @@ Rules:
 - Prent rejects a job whose target or options differ from the ones passed in with
   `DriverContractError`.
 
-The type of `image` is defined by the driver until Prent's image preparation issue fixes it (it
-is expected to be a Pillow image).
+The type of `image` is defined by the driver. Prent's own image preparation uses Pillow images.
+
+### Reusing Prent's monochrome conversion
+
+A driver that prints thresholded monochrome raster data can reuse `prent.imaging`
+(`pip install "prent[image]"`, decision 48) instead of writing its own conversion:
+
+- `check_image(image)` validates a Pillow input (supported modes, one frame, not empty);
+- `to_monochrome(image, threshold)` composites transparency over white, takes Pillow's `"L"`
+  luminance and applies the exact `Threshold` rule, returning a new mode `"1"` image;
+- `pad_centred(image, length)` centres a mode `"1"` image in white rows (`centred_padding`
+  gives the split; an odd extra row goes at the bottom).
+
+Keep your geometry rules (printable width, length limits, where padding goes) in your driver,
+and check the image's size before converting it. Import Pillow lazily, as `prent.imaging` does,
+so that importing your driver works without it. The Brother QL preparation
+(`prent.drivers.brother_ql_raster.prepare_image`, decision 49) is an example: it validates the
+documented geometry, converts, pads and returns a `PreparedImage` that owns its pixels. It does
+not align the content on the print head; that is part of encoding.
 
 ## Submitting jobs
 

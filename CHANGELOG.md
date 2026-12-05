@@ -243,6 +243,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Brother findings and the Tusj compatibility document; architecture decisions 45 to 47;
   `docs/api.md` documents the catalogue.
 - CI checks that the wheel contains the Brother catalogue.
+- Monochrome image preparation (issue #21), with Pillow as the optional extra `prent[image]`
+  (`pillow>=10.4.0`). Unit-tested with synthetic images; not verified on hardware.
+  - `prent.imaging`: `to_monochrome` converts `1`, `L`, `LA`, `RGB`, `RGBA` and palette images
+    (with or without transparency) to a new mode `"1"` image: transparency composited over
+    white, Pillow's `"L"` luminance, black when *L* / 255 < τ exactly as `Threshold`, applied
+    with a lookup table, no dithering. Other modes, multi-frame and empty images are rejected
+    with `ImageValidationError`. Also `check_image`, `pad_centred`, `centred_padding`, `threshold_table`,
+    `SUPPORTED_MODES`, `DEFAULT_THRESHOLD` (τ = 1/2), `BLACK` and `WHITE`. Pillow is imported
+    lazily; without it, conversion raises `ConfigurationError` naming `prent[image]`.
+  - `prent.drivers.brother_ql_raster.prepare_image` and `PreparedImage`: the image width must
+    equal the documented printable width; die-cut images must match the printable length;
+    continuous images over the model's maximum are rejected and those under the minimum are
+    centred in white padding as Tusj does (`top = missing // 2`, odd extra row at the bottom);
+    images already at the minimum are unchanged. `PreparedImage` owns its pixels, reports the
+    effective `JobGeometry` and the top and bottom padding, and returns new copies for previews. No head
+    alignment, byte order, encoding or driver registration.
+  - Tests cover every grey level 0 to 255 against hand-derived boundaries, every alpha level,
+    the supported and rejected modes, immutability, both models and all seven media.
+- Architecture decisions 48 (monochrome conversion) and 49 (Brother image preparation).
+- CI installs the wheel in a clean environment with the `image` extra, checks that Pillow is
+  absent without it, and runs the image tests against the wheel with Pillow 10.4.0.
 
 ### Changed
 
@@ -278,5 +299,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BR-Q02 and Q-21 are partly resolved; `docs/protocols/brother/`, `docs/protocol-references.md`,
   `docs/hardware-verification.md`, README and ROADMAP describe what the catalogue implements.
 - `docs/api.md`: the introduction no longer says that Prent ships no concrete transport.
+- Architecture decisions 45 to 47 and the provenance record of the Brother catalogue are
+  approved by the maintainer (issue #21).
+- AGENTS.md §5, §7 and §8 match the adopted architecture: the Brother package is
+  `prent.drivers.brother_ql_raster`, `prent.imaging` is listed, the device-file module is
+  `device_file`, and the USB transport selects interfaces from descriptors (decision 44).
+- Pillow is added to the `dev` dependency group so that tests use the real Pillow API.
+- `docs/tusj-compatibility.md`: TC-IM-05 keeps Tusj's centred minimum-length padding and records
+  the split of an odd extra row (bottom); risk R-21, raised against a withdrawn bottom-padding
+  specification, is resolved. D21-GEO and architecture decision 49 are amended accordingly.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

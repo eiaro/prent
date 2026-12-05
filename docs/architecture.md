@@ -11,8 +11,11 @@ public API is documented in [api.md](api.md), the driver contract in
 [transport-development.md](transport-development.md). The TCP, Linux device-file and USB
 transports are implemented (issues #13, #15, #17). The Brother QL raster model and media
 catalogue is implemented as data (issue [#19](https://github.com/eiaro/prent/issues/19),
-decisions 45 to 47). Drivers are still **proposed**: no driver exists, and each part (image
-preparation, encoding, status, execution) will be decided in its own issue with tests.
+decisions 45 to 47). Monochrome image preparation (`prent.imaging`, optional Pillow) and Brother
+geometry validation and padding are implemented (issue
+[#21](https://github.com/eiaro/prent/issues/21), decisions 48 and 49). Drivers are still
+**proposed**: no driver exists, and each remaining part (encoding, status, execution) will be
+decided in its own issue with tests.
 
 ## Goals
 
@@ -122,8 +125,23 @@ catalogue for the future `brother_ql_raster` driver (decisions 45 to 47). Module
 (physical media in millimetres), `geometry` (documented dot geometry per head family),
 `models` (core `ModelProfile` plus Brother protocol parameters), `catalog` (lookups and
 model/media validation) and `evidence` (`Unresolved`). It imports only the standard library and
-`prent.core`. There is no driver class, no registration, no image preparation, encoding, status
-decoding or execution. See [api.md](api.md#brother-ql-raster-catalogue).
+`prent.core`. See [api.md](api.md#brother-ql-raster-catalogue).
+
+Implemented (issue #21): `prent.imaging`, the printer-independent monochrome conversion of a
+Pillow image (decision 48), and `prent.drivers.brother_ql_raster.preparation`, which validates
+an image against the documented Brother geometry, pads short continuous labels and returns a
+`PreparedImage` (decision 49). The Brother package now also imports `prent.imaging`. There is
+still no driver class, no registration, no encoding, status decoding or execution. See
+[api.md](api.md#image-preparation).
+
+```text
+prepare_image(image, resolve(model, media), threshold=...)
+  ├─ check_image(image)            prent.imaging: type, mode, frames, not empty
+  ├─ _target_length(...)           Brother geometry: width, die-cut length, continuous max/min
+  ├─ to_monochrome(image, τ)       prent.imaging: alpha over white → "L" → lookup table → "1"
+  ├─ pad_centred(..., minimum)     prent.imaging: centred in white rows, if short
+  └─ PreparedImage                 own copy of the pixels; geometry; to_image() for previews
+```
 
 ### Transports (`prent.transports`)
 
@@ -180,7 +198,7 @@ scaffold deliberately contains only `prent/__init__.py` and `prent/py.typed`.
 
 | Dependency | Use | Kind | Status |
 |---|---|---|---|
-| Pillow | image input and conversion | runtime | planned for M4 (or M2 if the job model needs it) |
+| Pillow (`pillow>=10.4.0`, MIT-CMU) | image input and monochrome conversion | optional extra `image` | added in #21 (decision 48); also in the `dev` group so tests use the real Pillow API |
 | PyUSB (`pyusb>=1.2.1`, BSD-3-Clause) | USB transport | optional extra `usb` | added in #17 (decision 44); also in the `dev` group so tests check the real API |
 
 Each new dependency needs a technical justification, licence review, maintenance assessment
@@ -234,9 +252,11 @@ and compatibility review before it is added (AGENTS.md §16).
 | 42 | Linux device-file transport (below): Linux only, rejected elsewhere at construction; one non-blocking write-only descriptor from `os.open()`; `os.write()` with `poll()` readiness waits inside one deadline per `write()`; `EAGAIN` keeps the connection's state; `reading` and `timeouts` `UNSUPPORTED` | Adopted (maintainer decision before implementation, 2026-12-05, #15) |
 | 43 | One-way refinement of `TransportCapabilities.reading` (below): `UNKNOWN` may become `SUPPORTED` or `UNSUPPORTED` exactly once, when `open()` succeeds; a new immutable snapshot replaces the old one; a failed `open()` publishes nothing; the value is kept after `close()`; `timeouts` never changes. Driver contract version 1 unchanged | Adopted (maintainer decision, 2026-12-05, #17) |
 | 44 | USB transport over optional PyUSB (below): `prent[usb]`, lazy import, enumeration and exact serial selection in `open()`, ambiguity rejected, raw USB Printer Class interface chosen from descriptors, only the selected interface claimed, kernel driver restored only if this transport detached it, bounded bulk transfers, `timeouts=UNSUPPORTED`, `INTERRUPTED` from the first bulk OUT transfer | Adopted (maintainer decision before implementation, 2026-12-05, #17) |
-| 45 | Brother QL raster package (below): `prent.drivers.brother_ql_raster` holds factual model and media data, separate from future encoding and execution; no `Driver` is implemented or registered until printing works. The package name follows the driver identifier (decision 31) instead of the `drivers/brother/` path suggested in AGENTS.md §5 | Implemented (#19), within the maintainer's normative requirements D19-SCOPE and D19-GEO; pending review in the #19 pull request |
-| 46 | Identifier dispositions (below): the complete inventory with `IMPLEMENTED`, `DOCUMENTED` and `UNDOCUMENTED` statuses; known identifiers never raise `UnknownModelError` or `UnknownMediaError`; a media listed but not implemented is an `UNKNOWN` combination | Implemented (#19), within D19-IDS and D7-Q05; pending review in the #19 pull request |
-| 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Implemented (#19), within D19-GEO; pending review in the #19 pull request |
+| 45 | Brother QL raster package (below): `prent.drivers.brother_ql_raster` holds factual model and media data, separate from future encoding and execution; no `Driver` is implemented or registered until printing works. The package name follows the driver identifier (decision 31) instead of the `drivers/brother/` path first suggested in AGENTS.md §5 (now aligned) | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-SCOPE and D19-GEO |
+| 46 | Identifier dispositions (below): the complete inventory with `IMPLEMENTED`, `DOCUMENTED` and `UNDOCUMENTED` statuses; known identifiers never raise `UnknownModelError` or `UnknownMediaError`; a media listed but not implemented is an `UNKNOWN` combination | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-IDS and D7-Q05 |
+| 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-GEO |
+| 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21); implementation approved in the PR #22 review |
+| 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
 
 ### Print execution contract (decision 20)
 
@@ -665,6 +685,51 @@ Approved by the maintainer before implementation as normative requirements (2026
   plane mapping and black-only printing are undocumented (BR-Q04); QL-700 `two_color` and
   `compression` are `UNSUPPORTED` because its reference defines neither for it.
 
+### Monochrome conversion (decision 48)
+
+- **Optional dependency.** Pillow is the `image` extra (`pillow>=10.4.0`, the version Tusj pins,
+  TC-PK-03). `prent.imaging` imports `PIL.Image` only when a function is called, through one
+  indirection that turns a missing installation into `ConfigurationError` naming
+  `prent[image]`. `import prent`, `import prent.imaging` and the Brother catalogue need no
+  Pillow; `prent.core` never imports it (tested).
+- **Separation.** `prent.imaging` knows no printer, model or media: it validates, composites,
+  computes luminance, thresholds and pads. Geometry rules belong to drivers.
+- **Explicit modes.** `1`, `L`, `LA`, `RGB`, `RGBA` and `P` are accepted. Every other mode, a
+  multi-frame image and an empty image are rejected with `ImageValidationError` rather than
+  converted by an undocumented rule.
+- **Rule.** Transparency (Pillow's `has_transparency_data`) is composited over opaque white with
+  `Image.alpha_composite`; luminance is Pillow's documented `"L"` conversion (D-Q17), palette
+  images through `RGB`; a pixel is black when *L* / 255 < τ, exactly `Threshold.is_black`
+  (decision 16), applied with a 256-entry table and `Image.point(table, "1")`. Output is a new
+  mode `"1"` image with empty `info`. No dithering.
+- **Default.** τ = 1/2 exactly (`DEFAULT_THRESHOLD`, equal to `PrintOptions().threshold`);
+  Tusj passes `Threshold.from_luminance(180)` (D-T180).
+
+### Brother image preparation (decision 49)
+
+- **Geometry from the registry.** `prepare_image` takes a `ResolvedCombination` from `resolve`
+  and checks the input's size before converting any pixel: width equal to the documented
+  printable width; die-cut length equal to the printable length; continuous length at most the
+  model's `max_length_dots`. Nothing is resized, rotated or cropped (TC-IM-02, TC-IM-03).
+- **Padding.** A continuous image shorter than the model's `min_length_dots` is centred in
+  white rows up to the minimum: `missing = minimum - length`, `top = missing // 2`,
+  `bottom = missing - top`, so an odd extra row goes at the bottom. This preserves Tusj's
+  existing behaviour (TC-IM-05). An image at or above the minimum keeps its size and placement,
+  so an image Tusj has already padded is not moved. There is no padding option or strategy.
+  `padding_dots`, `top_padding_dots` and `bottom_padding_dots` report it. Amendment
+  (maintainer, 2026-12-05, #21): the first #21 specification put all padding at the bottom;
+  the maintainer withdrew that as a specification error. Whether the minimum includes the
+  feed is BR-Q07, verified by BR-HW10.
+- **Authoritative content.** `PreparedImage` copies the pixels it is given, exposes them only
+  as new copies (`to_image()`) and cannot be reassigned, so the original input and any preview
+  copy can change without affecting it. It reports the effective raster size as a core
+  `JobGeometry`.
+- **Not yet raster lines.** No full-head alignment, pin margins, byte or bit order: raster
+  orientation is unresolved until BR-HW01 (D4-ORI). BR-C07 (QL-700 die-cut margin) blocks only
+  the encoding and execution that use the margin.
+- **No partial driver.** `PreparedJob` is not constructed (it needs the encoded payload), no
+  driver is registered, and driver contract version 1 is unchanged.
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
@@ -695,3 +760,6 @@ defaults are provisional; no driver contract version 2.
 Resolved in #17 (maintainer approval, 2026-12-05): how a transport reports `reading` when it is
 known only after `open()` (decision 43), and USB interface and endpoint selection from
 descriptors rather than from the driver (decision 44).
+
+Resolved in #21 (maintainer approval, 2026-12-05): decisions 45 to 47 are adopted; image
+preparation follows decisions 48 and 49.

@@ -1,5 +1,5 @@
-"""Brother QL raster package boundaries: catalogue only, no hardware, no runtime dependencies,
-no registered driver (AGENTS.md §5, §16; TC-PK-05)."""
+"""Brother QL raster package boundaries: catalogue and image preparation only, no hardware,
+Pillow only when an image is prepared, no registered driver (AGENTS.md §5, §16; TC-PK-05)."""
 
 import ast
 import json
@@ -11,21 +11,38 @@ import prent.drivers.brother_ql_raster as package
 from prent import Driver
 from prent.core.registry import ENTRY_POINT_GROUP
 
-STANDARD_LIBRARY = {"__future__", "collections", "dataclasses", "enum", "types"}
+STANDARD_LIBRARY = {"__future__", "collections", "dataclasses", "enum", "types", "typing"}
 
 
-def _imports(source: str) -> set[str]:
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
-    return names
+def _names(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Import):
+        return {alias.name for alias in node.names}
+    if isinstance(node, ast.ImportFrom) and node.module:
+        return {node.module}
+    return set()
 
 
-def test_package_imports_only_the_standard_library_core_and_itself() -> None:
-    """No transports, no Pillow, no PyUSB: the catalogue never touches hardware."""
+def _imports(source: str) -> tuple[set[str], set[str]]:
+    """Imports at run time, and imports only inside ``if TYPE_CHECKING:`` blocks."""
+    tree = ast.parse(source)
+    typing_only: set[str] = set()
+    typing_nodes: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "TYPE_CHECKING":
+            for child in node.body:
+                for inner in ast.walk(child):
+                    typing_only |= _names(inner)
+                    typing_nodes.add(id(inner))
+    runtime: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) not in typing_nodes:
+            runtime |= _names(node)
+    return runtime, typing_only
+
+
+def test_package_imports_only_the_standard_library_core_imaging_and_itself() -> None:
+    """No transports and no PyUSB; Pillow only for type checking (it is loaded lazily by
+    prent.imaging when an image is prepared)."""
     modules = [
         entry
         for entry in resources.files("prent.drivers.brother_ql_raster").iterdir()
@@ -33,15 +50,52 @@ def test_package_imports_only_the_standard_library_core_and_itself() -> None:
     ]
     assert modules
     for module in modules:
-        for name in _imports(module.read_text(encoding="utf-8")):
+        runtime, typing_only = _imports(module.read_text(encoding="utf-8"))
+        for name in runtime:
             top = name.split(".")[0]
             if top == "prent":
-                assert name.startswith(("prent.core", "prent.drivers.brother_ql_raster")), (
-                    module.name,
-                    name,
-                )
+                assert name.startswith(
+                    ("prent.core", "prent.drivers.brother_ql_raster", "prent.imaging")
+                ), (module.name, name)
             else:
                 assert top in STANDARD_LIBRARY, (module.name, name)
+        assert {name.split(".")[0] for name in typing_only} <= {"PIL"}, (module.name, typing_only)
+
+
+def test_imaging_imports_only_the_standard_library_and_core() -> None:
+    """prent.imaging is reusable: no driver, no transport; Pillow is imported lazily."""
+    source = resources.files("prent").joinpath("imaging.py").read_text(encoding="utf-8")
+    runtime, typing_only = _imports(source)
+    for name in runtime:
+        top = name.split(".")[0]
+        if top == "prent":
+            assert name.startswith("prent.core"), name
+        else:
+            assert top in STANDARD_LIBRARY | {"importlib", "fractions"}, name
+    assert typing_only == {"PIL"}
+
+
+def test_catalogue_works_and_preparation_fails_clearly_without_pillow() -> None:
+    """Without prent[image], the catalogue still works and preparation names the extra."""
+    code = "\n".join(
+        [
+            "import json, sys",
+            "sys.modules['PIL'] = None  # makes any import of Pillow fail",
+            "import prent, prent.imaging",
+            "from prent.drivers.brother_ql_raster import prepare_image, resolve",
+            "combination = resolve('QL-700', '62')",
+            "try:",
+            "    prepare_image(object(), combination)",
+            "except prent.ConfigurationError as exc:",
+            "    print(json.dumps([str(exc), type(exc.__cause__).__name__]))",
+        ]
+    )
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and argument list
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
+    )
+    message, cause = json.loads(result.stdout)
+    assert "prent[image]" in message
+    assert cause in ("ImportError", "ModuleNotFoundError")
 
 
 def test_importing_the_package_loads_no_optional_or_hardware_modules() -> None:
@@ -65,7 +119,7 @@ def test_importing_prent_does_not_import_drivers() -> None:
 
 
 def test_no_driver_is_implemented_or_registered() -> None:
-    """No incomplete driver claims printing support (issue #19 scope)."""
+    """No incomplete driver claims printing support (issues #19 and #21 scope)."""
     assert not any(isinstance(value, Driver) for value in vars(package).values())
     names = {entry.name for entry in metadata.entry_points(group=ENTRY_POINT_GROUP)}
     assert package.DRIVER_IDENTIFIER not in names
