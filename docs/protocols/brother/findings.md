@@ -30,6 +30,19 @@ renumber; add new entries at the end of each list.
 |---|---|---|
 | D7-Q05 | Model/media compatibility: **supported** combinations are accepted, **unsupported** combinations are rejected, and **unknown** combinations are rejected by default. The architecture may later accept an explicit override for unknown combinations, but such an override must never bypass known physical constraints or missing critical protocol parameters. No override is implemented in v0.1.0. Implemented in the core as `require_media_compatible` ([api.md](../../api.md#modelmedia-compatibility-br-q05-decision)). | BR-Q05, TC-MD-06, TC-ID-08 |
 
+**Issue #19 decisions (2026-12-05).** Normative requirements for the initial model and media
+registry, implemented in `prent.drivers.brother_ql_raster`
+([api.md](../../api.md#brother-ql-raster-catalogue)).
+
+| Ref | Decision | Resolves / affects |
+|---|---|---|
+| D19-SCOPE | Driver identifier `brother_ql_raster`. Model profiles for **QL-700** and **QL-820NWB** only. Monochrome media `12`, `29`, `38`, `50`, `54`, `62` and `62x29` only. Only the standard 300 × 300 dpi mode | TC-ID-02, TC-ID-04 (subset), BR-Q06 (stays deferred) |
+| D19-IDS | The complete identifier inventory (19 models, 28 media) is kept, and documented identifiers are distinguished from implemented ones. Known but unimplemented identifiers are never reported as unknown. Specification data alone never makes a model or combination operationally supported | TC-ID-05, TC-ID-07, TC-ID-08 |
+| D19-102 | `QL-700` + `102` is **unsupported** (excluded by V6). `QL-820NWB` + `102` stays **unknown** under D7-Q05 | R-19, TC-MD-06 |
+| D19-Q02 | The name correspondence of the seven initial media identifiers is approved. No alias is invented for `QL-1100NWB`, `18` or `39x90`. `62red` and two-colour output are deferred | BR-Q02 (partly), BR-Q04 (deferred), D4-1100NWB |
+| D19-GEO | Physical media properties stay separate from model-specific printable geometry; head width is not assumed to be printable width; Brother protocol parameters stay in the Brother package. BR-C07 stays unresolved where it affects the effective feed or encoding; the documented printable geometry may be implemented independently of it. Raster orientation is not guessed; BR-HW01 is kept | BR-C03, BR-C07, BR-HW01, BR-HW10, TC-MD-02 |
+| D19-PV | The USB-IF Printer Class 1.1 and PyUSB provenance records from issue #17 are approved | [provenance.md](../../provenance.md#records) |
+
 ## 1. Conflicts and defects in the references
 
 None of these was "fixed" by choosing a value. Each one blocks only the parts it names.
@@ -62,7 +75,7 @@ None of these was "fixed" by choosing a value. Each one blocks only the parts it
 | ID | Question | Kind | Serves |
 |---|---|---|---|
 | BR-Q01 | What is `QL-1100NWB`? A distinct model, a regional name, an alias, or a naming error? No reference, PID or status code exists for it (models-and-media §2.2) | **Decided (D4-1100NWB)**: stays unresolved, no alias | TC-ID-07, R-12 |
-| BR-Q02 | Confirm the name correspondence between identifiers and reference media (models-and-media §3), in particular that `dNN` = "NN mm Dia" and that `39x90` is **not** assumed to be 38 × 90 mm | Maintainer decision | TC-ID-04, TC-ID-07, Q-14 |
+| BR-Q02 | Confirm the name correspondence between identifiers and reference media (models-and-media §3), in particular that `dNN` = "NN mm Dia" and that `39x90` is **not** assumed to be 38 × 90 mm | **Partly decided (D19-Q02)**: approved for `12`, `29`, `38`, `50`, `54`, `62`, `62x29`; no alias for `18` or `39x90`; the other identifiers stay to be confirmed when implemented | TC-ID-04, TC-ID-07, Q-14 |
 | BR-Q03 | QL1100 marks some media as unsupported on QL-1115NWB. For continuous tape the mark is on the 103 mm row. In the die-cut tables the mark's row cannot be identified from extracted text; 103 × 164 mm is assumed and needs a visual check | Maintainer visual check | TC-ID-07, TC-MD-06 |
 | BR-Q04 | `62red`: two-colour media geometry, status reporting, colour-plane mapping (which plane is red), and how to print black-only content on it. Partly answered by supplementary sources: DK-22251 is 62 mm continuous, black/red on white, and two-colour printing applies to QL-800/810W/820NWB (models-and-media §3.1). Printable geometry, status codes and plane mapping are still undocumented | Hardware (BR-HW04) | TC-IM-07, TC-ID-04, Q-04 |
 | BR-Q05 | Adopt the disposition rule in models-and-media §5 (excluded → unsupported; not listed → unknown; undocumented identifier → known name with no specification)? | **Decided (D7-Q05)**: unsupported and unknown combinations are both rejected; no override in v0.1.0 | TC-ID-07, TC-ID-08, R-01, R-03 |
@@ -199,13 +212,13 @@ item is reported as unsupported or unknown (D4-CONF).
 | BR-Q03 | `103x164` disposition on QL-1115NWB | Maintainer visual check of QL1100 p.20/p.24 |
 | BR-C14 | Cut every *n* and cut at end on QL-560 | Hardware, or treat as unsupported |
 | BR-C13 | Compression on QL-570 (and the serial/LAN wording for QL-580N/1060N) | Not blocking under *preferred* (falls back to uncompressed); *required* is rejected while unknown |
-| BR-C07 | Die-cut margin value on V6 models, **including QL-700 with `62x29`** (a Tusj target) | BR-HW10 |
+| BR-C07 | Die-cut margin value on V6 models, **including QL-700 with `62x29`** (a Tusj target). The registry (#19) records it as unresolved (`Unresolved("BR-C07", "BR-HW10")`); only the documented printable geometry is implemented | BR-HW10 |
 | BR-C15 | Wrong-media detection on V6 models (QL-700) | BR-HW03 |
 | BR-C05, BR-C17, BR-C18, BR-C20 | Preview feed or media-match check for `102x51`, `102x152`, `60x86`, `103x164` on the families named | Hardware, or keep the documented value per family |
 | BR-Q01 | `QL-1100NWB` (D4-1100NWB) | New evidence only |
-| BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence | Maintainer decision or new evidence |
+| BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence beyond the seven initial media (D19-Q02) | Maintainer decision or new evidence |
 | BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
-| BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. The per-pair dispositions themselves are still needed for the Brother media registry |
+| BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. Per-pair dispositions for QL-700 and QL-820NWB with all 28 media identifiers are implemented (#19) |
 
 ### 7.3 Hardware verification requirements
 

@@ -3,9 +3,12 @@
 Status: **approved** by the project maintainer on 2026-12-05, with the decisions recorded in
 [findings.md §0](findings.md#0-maintainer-decisions-2026-12-05) (issue
 [#4](https://github.com/eiaro/prent/issues/4)).
-Nothing here is implemented. This directory summarises, in Prent's own words, what Brother's
-official raster command references say. It is the source for later Prent issues that build the
-model registry, media registry, raster encoder, status decoder and transports.
+This directory summarises, in Prent's own words, what Brother's official raster command
+references say. It is the source for the Prent issues that build the model registry, media
+registry, raster encoder, status decoder and transports. Implemented so far: the model and
+media registry for QL-700 and QL-820NWB with seven monochrome media (issue
+[#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`). No
+raster encoding, status decoding or printing is implemented.
 
 These pages contain **no copied text, tables, screenshots or diagrams** from Brother's manuals.
 The numbers in them are factual values (byte codes, dot counts) re-arranged by Prent per

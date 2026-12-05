@@ -5,14 +5,17 @@ model is from issue [#7](https://github.com/eiaro/prent/issues/7); the driver co
 driver registry and the `Printer` facade are from issue
 [#9](https://github.com/eiaro/prent/issues/9). The transport contract, connection parsing and
 the mock transport are from issue [#11](https://github.com/eiaro/prent/issues/11). These are the
-protocol-independent types a driver, a transport and an application share. Prent ships **no
-driver and no concrete transport** yet (only a mock), and image preparation is not implemented,
-so **Prent cannot print on its own yet**. The API is pre-1.0 and may change; changes are
-recorded in [CHANGELOG.md](../CHANGELOG.md).
+protocol-independent types a driver, a transport and an application share. The Brother QL
+model and media catalogue is from issue [#19](https://github.com/eiaro/prent/issues/19). Prent
+ships **no driver** yet, and image preparation is not implemented, so **Prent cannot print on
+its own yet**. The API is pre-1.0 and may change; changes are recorded in
+[CHANGELOG.md](../CHANGELOG.md).
 
 Every name below is importable from `prent`, except those in [Transports](#transports), which
-are imported from `prent.transports` and `prent.transports.mock`. The core is in `prent.core`,
-which imports only the standard library ([architecture.md](architecture.md)).
+are imported from `prent.transports` and `prent.transports.mock`, and those in
+[Brother QL raster catalogue](#brother-ql-raster-catalogue), which are imported from
+`prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
+library ([architecture.md](architecture.md)).
 
 ```python
 from prent import (
@@ -478,6 +481,92 @@ A transport's errors describe its connection; a `Transmission` gives the job's s
 A failed transmission is never resumed, a partial write is continued only with the bytes not
 accepted, and a read failure keeps the job's state. Nothing reconnects.
 
+## Brother QL raster catalogue
+
+Status: **implemented, unit-tested; not a driver, not verified on hardware** (issue #19,
+decisions D19-SCOPE to D19-GEO in
+[findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05), architecture
+decisions 45 to 47). `prent.drivers.brother_ql_raster` holds the factual model and media data
+for the future `brother_ql_raster` driver. It prepares no image, encodes nothing, opens no
+transport and prints nothing, and no driver is registered under `brother_ql_raster`, so
+`Printer(driver="brother_ql_raster", ...)` still raises `DriverNotFoundError`. Every lookup works
+on constant data, without hardware. Values come from Brother's raster references as summarised
+in [protocols/brother/](protocols/brother/README.md); each one cites its reference and page in
+the source.
+
+```python
+from prent.drivers.brother_ql_raster import media_support, resolve
+
+combination = resolve("QL-820NWB", "62x29")
+combination.printable_area  # PrintableArea(width_dots=696, length_dots=271)
+combination.geometry.length_offset_dots  # 35
+media_support("QL-700", "102")  # Support.UNSUPPORTED
+```
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `DRIVER_IDENTIFIER` | constant | `"brother_ql_raster"` (decision 31). Not registered |
+| `MODEL_IDENTIFIERS`, `MEDIA_IDENTIFIERS` | tuples of `CompatibilityIdentifier` | The complete inventory, 19 models and 28 media, in inventory order (tusj-compatibility.md §3.5), each with an `IdentifierStatus`, the `references` that list it and, when undocumented, the open `finding` |
+| `IdentifierStatus` | enum | `IMPLEMENTED`, `DOCUMENTED` (a reference specifies it; not implemented), `UNDOCUMENTED` (no specification; no alias assumed) |
+| `list_models()`, `list_media()` | functions | Implemented models (`QL-700`, `QL-820NWB`) and media (`12`, `29`, `38`, `50`, `54`, `62`, `62x29`), in inventory order (TC-ID-06) |
+| `model_identifier(id)`, `media_identifier(id)` | functions | Inventory entry of a known identifier; `UnknownModelError` / `UnknownMediaError` otherwise |
+| `get_model(id)` | function | `BrotherModel` of an implemented model. A known but unimplemented model raises `UnsupportedModelError`, never `UnknownModelError` |
+| `get_media(id)` | function | Physical `Media` of an implemented media. A known but unimplemented media raises `UnsupportedMediaError`, never `UnknownMediaError` |
+| `media_support(model, media)` | function | D7-Q05 disposition (`Support`) of an implemented model with a known media |
+| `resolve(model, media)` | function | `ResolvedCombination` (`model`, `media`, `geometry`, `printable_area`) for a supported combination; raises as described below |
+| `BrotherModel` | frozen | `profile` (core `ModelProfile`), `family`, `continuous_margin_min_dots` / `_max_dots`, `die_cut_margin_dots` (`int` or `Unresolved`), `documented_media`, `excluded_media`; `media_documentation(media)` |
+| `HeadFamily` | frozen | `name`, `reference`, `head_pins`, `raster_line_bytes`, `media_geometry` |
+| `MediaGeometry`, `PinLayout` | frozen | Documented dots per media and head family: tape width, width offset, pins (left margin, print area, right margin), printable area, die-cut label length and length offset |
+| `MediaDocumentation` | enum | `DOCUMENTED`, `EXCLUDED`, `NOT_DOCUMENTED`: what the model's reference says about a media |
+| `Unresolved` | frozen | Stands in for a value the references do not establish: `finding`, `verification` |
+
+**Models.** Both are 300 × 300 dpi (the 600 dpi mode is out of scope), with a 720-pin head, 90
+bytes per raster line and continuous lengths of 150 to 11811 dots.
+`max_print_width_dots` is the head's pin count; printable widths are per media and narrower.
+
+| Capability | QL-700 (`BRO-QL-V6`) | QL-820NWB (`BRO-QL800-R101`) |
+|---|---|---|
+| `continuous_media`, `die_cut_media` | supported | supported |
+| `automatic_cutting` | supported (cutter behaviour: BR-HW05) | supported (cutter behaviour: BR-HW05) |
+| `compression` | unsupported | supported |
+| `two_color` | unsupported | **unknown**: commands documented, media and plane mapping not (BR-Q04); deferred |
+| `status_reporting` | supported (over USB) | supported (over USB; the network flow has none) |
+| Continuous feed margin | 35 to 1500 dots | 35 to 1500 dots |
+| Die-cut feed margin value | **`Unresolved("BR-C07", "BR-HW10")`** | 0 |
+
+**Media.** Physical sizes are the nominal sizes the references name the media by: `12` to `62`
+continuous with that width in millimetres, `62x29` die-cut 62 × 29 mm; all black only.
+
+| Media | Printable width, dots | Pins left / print / right | Tape width / width offset | Die-cut |
+|---|---|---|---|---|
+| `12` | 106 | 585 / 106 / 29 | 142 / 18 | — |
+| `29` | 306 | 408 / 306 / 6 | 342 / 18 | — |
+| `38` | 413 | 295 / 413 / 12 | 449 / 18 | — |
+| `50` | 554 | 154 / 554 / 12 | 590 / 18 | — |
+| `54` | 590 | 130 / 590 / 0 | 636 / 23 | — |
+| `62` | 696 | 12 / 696 / 12 | 732 / 18 | — |
+| `62x29` | 696 × 271 | 12 / 696 / 12 | 732 / 18 | label 341, length offset 35 |
+
+"Left" and "right" are the references' names. Which physical end of the head they are on, and
+how they map to raster byte order, is unresolved (BR-C03) until the asymmetric hardware test
+pattern of BR-HW01.
+
+**Resolution order and errors** (`resolve`):
+
+| Case | Result |
+|---|---|
+| Model not in the inventory | `UnknownModelError` |
+| Model known, not implemented (for example `QL-500`, `QL-1100NWB`) | `UnsupportedModelError` |
+| Media not in the inventory | `UnknownMediaError` |
+| Media excluded by the model's reference (`QL-700` + `102`, `102x51`, `102x152`) | `IncompatibleMediaError`, `support = UNSUPPORTED` |
+| Media not listed for the model, or undocumented (`QL-820NWB` + `102`; `18`, `39x90`, `62red`) | `IncompatibleMediaError`, `support = UNKNOWN` |
+| Media listed for the model but not implemented (for example `62x100`) | `IncompatibleMediaError`, `support = UNKNOWN` |
+| Media listed and implemented | `ResolvedCombination` |
+
+Every `IncompatibleMediaError` from `resolve` carries a note (`__notes__`) with the documented
+reason. A supported combination means that its documented geometry is available, not that
+Prent can print it.
+
 ## Exceptions
 
 ```text
@@ -527,7 +616,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **No driver.** Prent ships no driver, so it cannot print on its own. The concrete
+- **No driver.** Prent ships no driver, so it cannot print on its own. The Brother QL model
+  and media catalogue (issue #19) is data only; no driver, encoder or print path uses it. The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device
   file, tested with operating-system doubles and a local named pipe, and USB, tested with a
   fake PyUSB; none was tested with a printer. Everything else is tested with fake drivers and the mock transport.
@@ -566,7 +656,9 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **Conservative state after pre-job bytes.** Bytes a driver writes outside its `Transmission`
   on the same connection make a later zero-transfer failure count as `INTERRUPTED`
   (decision 35).
-- **No feed information.** TC-MD-02 is open (decision 21).
+- **No effective feed information.** The Brother catalogue exposes the documented feed-margin
+  range and the die-cut margin value per model, unresolved for QL-700 (BR-C07). No prepared job
+  reports the effective feed yet; TC-MD-02 stays open (decision 21).
 
 ## Requirement traceability
 
@@ -576,7 +668,7 @@ these requirements is fully satisfied yet.** "Contract tested" means tested with
 only: it establishes the architectural part of the requirement, not its function on a real
 printer. "Simulated" means tested through the mock transport. Tests name the IDs in their
 docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_registry.py`,
-`test_printer.py`, `test_transport_*.py`, `test_transmission.py`,
+`test_printer.py`, `test_transport_*.py`, `test_transmission.py`, `test_brother_ql_raster_*.py`,
 `tests/integration/test_transport_submission.py`, `test_transport_tcp_loopback.py`,
 `test_transport_device_file_fifo.py`).
 "Fake-PyUSB-tested" means tested with fake PyUSB devices, descriptors and backend: not with a
@@ -587,12 +679,12 @@ with a printer or the `usblp` driver.
 
 | Requirement | Core types and rules | Core status | Still needed end to end |
 |---|---|---|---|
-| TC-ID-01 | Exact identifier validation (`ModelProfile`, `PrinterConfig`) | Domain rule implemented and tested | Brother model registry |
-| TC-ID-03 | Exact identifier validation (`Media`, `PrinterConfig`) | Domain rule implemented and tested | Brother media registry |
-| TC-ID-05 | `UnknownModelError`, `UnknownMediaError`; `Printer` and `list_media` raise the driver's errors | Exceptions implemented; facade contract tested | Brother driver lookups that raise them |
-| TC-ID-06 | `list_models`, `list_media` keep the driver's order; `list_drivers` sorted | Contract tested | Brother driver's documented order |
-| TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media | Contract tested | Per-identifier dispositions from #4 (Q-21) in the Brother driver |
-| TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction | Implemented; contract tested | Driver dispositions |
+| TC-ID-01 | Exact identifier validation (`ModelProfile`, `PrinterConfig`); exact, case-sensitive Brother model lookup | Domain rule and Brother catalogue implemented and tested | Brother driver |
+| TC-ID-03 | Exact identifier validation (`Media`, `PrinterConfig`); exact, case-sensitive Brother media lookup | Domain rule and Brother catalogue implemented and tested | Brother driver |
+| TC-ID-05 | `UnknownModelError`, `UnknownMediaError`; `Printer` and `list_media` raise the driver's errors; the Brother catalogue raises them only for identifiers outside the inventory | Exceptions implemented; facade contract tested; Brother catalogue tested | Brother driver |
+| TC-ID-06 | `list_models`, `list_media` keep the driver's order; `list_drivers` sorted; the Brother catalogue lists in inventory order | Contract tested; Brother catalogue tested | Brother driver |
+| TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media; Brother inventory of 19 models and 28 media with `IdentifierStatus`, and dispositions of all 28 media for QL-700 and QL-820NWB | Contract tested; Brother catalogue tested | Brother driver; the other 17 models when implemented |
+| TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction and by the Brother catalogue's `resolve` | Implemented; contract tested; Brother catalogue tested | Brother driver |
 | TC-CN-01 | `parse_connection`, `TcpAddress` (IPv4 and host names, default port); `TcpTransport` connects to them | Implemented and tested; TCP loopback-tested | Brother driver |
 | TC-CN-02 | `UsbAddress` (IDs and serial); `UsbTransport`, `usb_transport_factory` open the device it names (decision 44) | Implemented and tested; USB fake-PyUSB-tested | Brother driver; hardware verification |
 | TC-CN-03 | `DeviceFileAddress` (`/dev/usb/lpN` only); `DeviceFileTransport`, `device_file_transport_factory` write to it on Linux (decision 42) | Implemented; tested with OS doubles; FIFO-tested | Brother driver; hardware verification with `usblp` |
@@ -605,12 +697,12 @@ with a printer or the `usblp` driver.
 | TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41). `DeviceFileTransport` bounds readiness waits with one deadline per write but not its system calls, and reports `timeouts=UNSUPPORTED` (decision 42). `UsbTransport` applies them to bulk transfers in whole milliseconds rounded up, never 0, but not to enumeration, claiming or cleanup, and reports `timeouts=UNSUPPORTED` (decision 44) | Implemented and tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | `usblp` and libusb behaviour on hardware; defaults are provisional (approved 2026-12-05), not hardware-verified |
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
-| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area` | Types implemented; contract tested | Documented values per model and media |
-| TC-MD-02 | Not covered. Open: decision 21 assigns feed and margin to the driver; `PreparedJob.geometry` and `payload` carry the effective result, but no feed value is exposed | — | Driver and media implementation issues (D4-FEED) |
-| TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions | Implemented and tested | Per-model values |
-| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media | Implemented and tested | Per-model values |
-| TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots | Implemented and tested | Documented dot tables |
-| TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction | Implemented; contract tested | Driver dispositions |
+| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for the seven initial media | Types implemented; contract tested; Brother values tested | Brother driver; other media |
+| TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on QL-820NWB, unresolved on QL-700, BR-C07) and the die-cut length offset. Decision 21: no universal field | Brother values tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
+| TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
+| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; 150 and 11811 dots for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
+| TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the seven initial media; other media when implemented |
+| TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction; Brother `media_support` and `resolve` for QL-700 and QL-820NWB | Implemented; contract tested; Brother catalogue tested | Brother driver |
 | TC-IM-04 | `Threshold` semantics (*L*/255 < τ, exact) | Option defined and tested | Image conversion with Pillow `"L"` and compositing (TC-IM-11) |
 | TC-IM-12 | `Threshold.from_luminance(180)` boundary | Option boundary tested | Conversion on synthetic images |
 | TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |

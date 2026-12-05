@@ -75,7 +75,13 @@ jobs:
           sdist = next(dist.glob("prent-*.tar.gz"))
           zf = zipfile.ZipFile(wheel)
           names = zf.namelist()
-          for required in ("prent/__init__.py", "prent/py.typed", "prent/transports/usb.py"):
+          for required in (
+              "prent/__init__.py",
+              "prent/py.typed",
+              "prent/transports/usb.py",
+              "prent/drivers/__init__.py",
+              "prent/drivers/brother_ql_raster/catalog.py",
+          ):
               assert required in names, f"{required} missing from {wheel.name}"
           assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE missing"
           assert not any(n.startswith("tests/") for n in names), "tests leaked into wheel"

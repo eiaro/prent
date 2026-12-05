@@ -10,7 +10,10 @@ Brother QL raster documentation was reviewed for issue #4 on 2026-12-05. The fin
 [protocols/brother/](protocols/brother/README.md). They were approved by the maintainer on
 2026-12-05. Functional values from these references may be used in code and fixtures under
 [provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces).
-Brother has not licensed or endorsed Prent. No protocol behaviour is implemented yet.
+Brother has not licensed or endorsed Prent. Implemented from these references so far (issue #19):
+the model and media values for QL-700 (`BRO-QL-V6`) and QL-820NWB (`BRO-QL800-R101`) with seven
+media, in `src/prent/drivers/brother_ql_raster/`, each citing its reference and page. No protocol
+behaviour (encoding, status decoding, execution) is implemented yet.
 
 ## Entry format
 

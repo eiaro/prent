@@ -217,6 +217,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/protocol-references.md` registers the USB-IF Printer Class definition 1.1;
   `docs/provenance.md` records it and the PyUSB dependency review.
 - CI installs the wheel in clean environments both without and with the `usb` extra.
+- Brother QL raster model and media catalogue (issue #19), in
+  `prent.drivers.brother_ql_raster`. Data and validation only: no driver is implemented or
+  registered, and there is no image preparation, raster encoding, status decoding or printing.
+  Unit-tested against the documented values; not verified on hardware.
+  - The complete compatibility inventory (19 models, 28 media) in inventory order, with an
+    `IdentifierStatus` (`IMPLEMENTED`, `DOCUMENTED`, `UNDOCUMENTED`) and the references that list
+    each identifier. Known identifiers are never reported as unknown: unimplemented models raise
+    `UnsupportedModelError`, unimplemented media `UnsupportedMediaError`.
+  - Model profiles for QL-700 (`BRO-QL-V6`) and QL-820NWB (`BRO-QL800-R101`): 300 × 300 dpi,
+    720-pin head, 90-byte raster lines, continuous lengths of 150 to 11811 dots, three-state
+    capabilities (compression supported on QL-820NWB only; two-colour unsupported on QL-700
+    and unknown on QL-820NWB), the continuous feed-margin range of 35 to 1500 dots and the
+    die-cut margin value (0 on QL-820NWB, `Unresolved("BR-C07", "BR-HW10")` on QL-700).
+  - Physical media `12`, `29`, `38`, `50`, `54`, `62` (continuous) and `62x29` (die-cut), black
+    only, and their documented dot geometry per head family: tape width, width offset, pin
+    layout, printable area, die-cut label length and length offset. Margin sides are kept as
+    documented, with orientation unresolved (BR-C03, BR-HW01).
+  - `media_support` and `resolve` apply D7-Q05 for all 28 media on both models: documented and
+    implemented media are supported; `QL-700` + `102`, `102x51` and `102x152` are unsupported;
+    everything else, including `QL-820NWB` + `102`, `18`, `39x90`, `62red` and documented media
+    not implemented yet, is unknown and rejected with `IncompatibleMediaError` and a note giving
+    the reason.
+- Maintainer decisions D19-SCOPE, D19-IDS, D19-102, D19-Q02, D19-GEO and D19-PV, recorded in
+  the Brother findings and the Tusj compatibility document; architecture decisions 45 to 47;
+  `docs/api.md` documents the catalogue.
+- CI checks that the wheel contains the Brother catalogue.
 
 ### Changed
 
@@ -246,5 +272,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - USB interface and endpoint selection is made by the transport from standard descriptors
   (decision 44), instead of being supplied by the driver as previously planned.
 - PyUSB is added to the `dev` dependency group so that tests check the real PyUSB API.
+- `docs/provenance.md`: the USB-IF Printer Class 1.1 and PyUSB records from issue #17 are approved
+  by the maintainer (D19-PV), the USB record is back inside the records table, and a record for
+  the Brother catalogue awaits review.
+- BR-Q02 and Q-21 are partly resolved; `docs/protocols/brother/`, `docs/protocol-references.md`,
+  `docs/hardware-verification.md`, README and ROADMAP describe what the catalogue implements.
+- `docs/api.md`: the introduction no longer says that Prent ships no concrete transport.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

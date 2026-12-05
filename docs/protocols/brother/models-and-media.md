@@ -7,6 +7,14 @@ hardware.
 Serves: TC-ID-04, TC-ID-07, TC-MD-01 to TC-MD-07, TC-IM-03, TC-IM-05, TC-IM-13; Q-02, Q-03,
 Q-12, Q-13, Q-14.
 
+**Implementation (issue #19).** The values for QL-700 (V6-720) and QL-820NWB (R101-720) with
+the media `12`, `29`, `38`, `50`, `54`, `62` and `62x29` are implemented as data in
+`src/prent/drivers/brother_ql_raster/`, under decisions D19-SCOPE to D19-GEO
+([findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). So are the §3 dispositions of
+all 28 media identifiers for those two models. Every other model and media in this page is
+documentation only. The implemented data is a catalogue: no driver, encoder or print path uses it
+yet, and none of it has been verified on hardware.
+
 ## 1. Reference families
 
 The four primary references group the 19 model identifiers into five *head families*. A family
@@ -236,6 +244,12 @@ represented as supported") and TC-ID-07/TC-ID-08:
 - Identifiers documented for no model (`18`, `39x90`, `62red`) → *known name, no documented
   specification*: kept so stored configurations still load (MG-01), and rejected at print time
   with an actionable error (R-01, R-03).
+
+As implemented for QL-700 and QL-820NWB (#19, D19-IDS): a combination is *supported* only when
+the reference lists the media for the model **and** Prent implements the media. A media that
+the reference lists but Prent does not implement yet (for example `62x100`) is rejected as
+*unknown*, with a note that names the reason. `QL-700` + `102` is *unsupported*; `QL-820NWB` +
+`102` is *unknown* (D19-102).
 
 ## 6. Geometry
 

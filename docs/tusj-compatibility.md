@@ -153,6 +153,17 @@ the others in [architecture.md](architecture.md#architectural-decisions) (decisi
 | D11-CERT | Transport errors use conservative, connection-scoped submission states. No per-call transfer metadata is added unless a concrete driver needs it. Transport contract violations are distinct from operational errors and never weaken submission certainty. |
 | D11-TMO | Timeout defaults connect 5 s, write 10 s, read 5 s are provisional, general-purpose values, not hardware-verified printer values. Printer processing deadlines stay separate from transport I/O timeouts. Timeouts are set at driver construction; no driver contract version 2 and no per-printer timeouts in #11. |
 
+**Issue #19 decisions (2026-12-05).** Full text in
+[protocols/brother/findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05).
+
+| Ref | Decision |
+|---|---|
+| D19-SCOPE | Driver identifier `brother_ql_raster`; model profiles for QL-700 and QL-820NWB; monochrome media `12`, `29`, `38`, `50`, `54`, `62`, `62x29`; 300 × 300 dpi only. |
+| D19-IDS | The complete inventory is kept; documented identifiers are distinguished from implemented ones; known identifiers are never reported as unknown; specification data alone is not operational support. |
+| D19-102 | `QL-700` + `102` is unsupported; `QL-820NWB` + `102` stays unknown. |
+| D19-Q02 | The name correspondence of the seven initial media is approved; no alias for `QL-1100NWB`, `18` or `39x90`; `62red` and two-colour output are deferred. |
+| D19-GEO | Physical media separate from model geometry; head width is not printable width; Brother parameters stay in the Brother package; BR-C07 stays unresolved for feed and encoding; orientation is not guessed (BR-HW01). |
+
 ## 2. How Tusj uses the printer library today
 
 ```text
@@ -621,7 +632,7 @@ through.
 | Q-18 | What is `QL-1100NWB`? No Brother reference, USB product ID or status model code exists for it (BR-Q01). Its disposition is unknown, and it must not be mapped to QL-1100 or QL-1110NWB without evidence. *(Added by #4.)* | **Decided (D4-1100NWB):** stays unresolved, no alias | TC-ID-07, R-12 |
 | Q-19 | Compression semantics: does a compression request mean *prefer* or *require*? Brother documents no compression on QL-700 (BR-Q09). *(Added by #4.)* | **Resolved (D4-CMP)** | TC-PJ-04, TC-PJ-08, R-17 |
 | Q-20 | What evidence gives `printed`, given that "printing completed" can precede physical completion (BR-Q12)? *(Added by #4.)* | **Principle decided (D4-PRT)**; exact rule from BR-HW06 | TC-ST-02, TC-ST-04, R-18 |
-| Q-21 | Disposition of identifiers and pairs without documentation (`18`, `39x90`, `62red`; undocumented model + media pairs), and confirmation of the identifier-to-media name correspondence (BR-Q02, BR-Q05). *(Added by #4.)* | maintainer (needed before the Brother media registry; not a core blocker). The rule for unsupported and unknown pairs is decided (D7-Q05); the per-identifier dispositions remain open | TC-ID-07, TC-ID-08, R-19 |
+| Q-21 | Disposition of identifiers and pairs without documentation (`18`, `39x90`, `62red`; undocumented model + media pairs), and confirmation of the identifier-to-media name correspondence (BR-Q02, BR-Q05). *(Added by #4.)* | **Partly resolved (#19):** the rule is D7-Q05; `18`, `39x90` and `62red` are known, undocumented and rejected as unknown combinations, with no alias (D19-Q02); all 28 media have dispositions for QL-700 and QL-820NWB; the name correspondence is approved for the seven initial media. Dispositions for the other models and correspondence for the other media remain open | TC-ID-07, TC-ID-08, R-19 |
 | Q-22 | May values from Brother's references be used in Prent code and fixtures, given the documents' usage conditions (provenance PV-01 to PV-04)? *(Added by #4.)* | **Resolved (D4-PV)**: yes, for functional values | all #4-dependent implementation |
 
 ## 10. Traceability summary
@@ -641,7 +652,8 @@ Open questions: Q-01, Q-05, Q-16 and Q-17 are resolved. Issue #4 answered Q-03, 
 Q-12, Q-13 and Q-15 from manufacturer documentation, and answered Q-02, Q-04, Q-06, Q-10, Q-11
 and Q-14 in part. Q-09 is not documented and is optional (D4-DEV). Of the questions issue #4
 added, Q-19 and Q-22 are resolved, Q-18 and Q-20 have decided principles, and Q-21 stays open
-for the Brother media registry. None of the open items blocks the core SDK (§12).
+for the Brother media registry; issue #19 resolved it in part for QL-700 and QL-820NWB. None of
+the open items blocks the core SDK (§12).
 
 Later Prent issues should name the requirement IDs they satisfy. Tests should name them in
 their docstrings, for example `"""TC-CN-02: USB URI with serial."""`.

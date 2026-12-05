@@ -8,9 +8,11 @@ transmission tracking and the mock transport (issue
 [#11](https://github.com/eiaro/prent/issues/11)) are implemented and tested in simulation. Their
 public API is documented in [api.md](api.md), the driver contract in
 [driver-development.md](driver-development.md) and the transport contract in
-[transport-development.md](transport-development.md). Concrete transports (TCP, USB, device
-file) and drivers are still **proposed**: they are named here to show responsibilities and
-boundaries, and each will be decided in its own issue with tests.
+[transport-development.md](transport-development.md). The TCP, Linux device-file and USB
+transports are implemented (issues #13, #15, #17). The Brother QL raster model and media
+catalogue is implemented as data (issue [#19](https://github.com/eiaro/prent/issues/19),
+decisions 45 to 47). Drivers are still **proposed**: no driver exists, and each part (image
+preparation, encoding, status, execution) will be decided in its own issue with tests.
 
 ## Goals
 
@@ -34,8 +36,9 @@ over a selected transport, and reports the outcome honestly. It must:
                            │ depends on    │ depends on
        ┌───────────────────┴───┐      ┌────┴────────────────────────┐
        │ 2. Drivers            │ uses │ 3. Transports               │
-       │ prent.drivers.brother │─────▶│ prent.transports            │
-       │ (later: zebra, …)     │      │ tcp, usb, device, mock      │
+       │ prent.drivers.        │─────▶│ prent.transports            │
+       │   brother_ql_raster   │      │ tcp, usb, device, mock      │
+       │ (later: zebra, …)     │      │                             │
        └───────────────────────┘      └─────────────────────────────┘
        4. Optional discovery and diagnostics (driver-specific, later)
 ```
@@ -112,6 +115,15 @@ manufacturer (decision 22). The contract is in [driver-development.md](driver-de
 Encoding is a pure function of (image, model, media, options) → bytes. Execution is the only
 part that touches a transport. Preview and print share the same preparation code so a preview
 shows exactly what will be printed.
+
+Implemented (issue #19): `prent.drivers.brother_ql_raster`, the factual model and media
+catalogue for the future `brother_ql_raster` driver (decisions 45 to 47). Modules: `identifiers`
+(the 19-model and 28-media compatibility inventory with its documentation status), `media`
+(physical media in millimetres), `geometry` (documented dot geometry per head family),
+`models` (core `ModelProfile` plus Brother protocol parameters), `catalog` (lookups and
+model/media validation) and `evidence` (`Unresolved`). It imports only the standard library and
+`prent.core`. There is no driver class, no registration, no image preparation, encoding, status
+decoding or execution. See [api.md](api.md#brother-ql-raster-catalogue).
 
 ### Transports (`prent.transports`)
 
@@ -222,6 +234,9 @@ and compatibility review before it is added (AGENTS.md §16).
 | 42 | Linux device-file transport (below): Linux only, rejected elsewhere at construction; one non-blocking write-only descriptor from `os.open()`; `os.write()` with `poll()` readiness waits inside one deadline per `write()`; `EAGAIN` keeps the connection's state; `reading` and `timeouts` `UNSUPPORTED` | Adopted (maintainer decision before implementation, 2026-12-05, #15) |
 | 43 | One-way refinement of `TransportCapabilities.reading` (below): `UNKNOWN` may become `SUPPORTED` or `UNSUPPORTED` exactly once, when `open()` succeeds; a new immutable snapshot replaces the old one; a failed `open()` publishes nothing; the value is kept after `close()`; `timeouts` never changes. Driver contract version 1 unchanged | Adopted (maintainer decision, 2026-12-05, #17) |
 | 44 | USB transport over optional PyUSB (below): `prent[usb]`, lazy import, enumeration and exact serial selection in `open()`, ambiguity rejected, raw USB Printer Class interface chosen from descriptors, only the selected interface claimed, kernel driver restored only if this transport detached it, bounded bulk transfers, `timeouts=UNSUPPORTED`, `INTERRUPTED` from the first bulk OUT transfer | Adopted (maintainer decision before implementation, 2026-12-05, #17) |
+| 45 | Brother QL raster package (below): `prent.drivers.brother_ql_raster` holds factual model and media data, separate from future encoding and execution; no `Driver` is implemented or registered until printing works. The package name follows the driver identifier (decision 31) instead of the `drivers/brother/` path suggested in AGENTS.md §5 | Implemented (#19), within the maintainer's normative requirements D19-SCOPE and D19-GEO; pending review in the #19 pull request |
+| 46 | Identifier dispositions (below): the complete inventory with `IMPLEMENTED`, `DOCUMENTED` and `UNDOCUMENTED` statuses; known identifiers never raise `UnknownModelError` or `UnknownMediaError`; a media listed but not implemented is an `UNKNOWN` combination | Implemented (#19), within D19-IDS and D7-Q05; pending review in the #19 pull request |
+| 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Implemented (#19), within D19-GEO; pending review in the #19 pull request |
 
 ### Print execution contract (decision 20)
 
@@ -602,14 +617,63 @@ Approved by the maintainer before implementation as normative requirements (2026
   failed PyUSB transfer reports no count. Read and cleanup failures keep the connection's
   state. `COMPLETED` is never reported.
 
+### Brother QL raster package (decision 45)
+
+- One package per command language: `prent.drivers.brother_ql_raster` (decision 31). Factual
+  data (`identifiers`, `media`, `geometry`, `models`) is separate from lookup and validation
+  (`catalog`), and both are separate from the future preparation, encoding, status and
+  execution modules.
+- No `Driver` object exists and no `prent.drivers` entry point is declared. A driver that
+  could not print would falsely advertise printing support, and placeholder encoders or
+  transports are not created to satisfy the protocol (D19-SCOPE).
+- The package imports only the standard library and `prent.core`; it never touches hardware.
+  `import prent` does not import it.
+
+### Identifier dispositions (decision 46)
+
+- `MODEL_IDENTIFIERS` and `MEDIA_IDENTIFIERS` keep all 47 compatibility identifiers in
+  inventory order. Each has an `IdentifierStatus`: `IMPLEMENTED`, `DOCUMENTED` (a Brother
+  reference specifies it; not implemented) or `UNDOCUMENTED` (`QL-1100NWB`, `18`, `39x90`,
+  `62red`; no alias, D19-Q02).
+- Unknown identifiers raise `UnknownModelError` / `UnknownMediaError`. Known but unimplemented
+  models raise `UnsupportedModelError`; known but unimplemented media raise
+  `UnsupportedMediaError` from `get_media`.
+- For an implemented model, each of the 28 media has a documentation state from the model's
+  reference (`DOCUMENTED`, `EXCLUDED`, `NOT_DOCUMENTED`). D7-Q05 then gives `SUPPORTED` only
+  for documented **and** implemented media; `EXCLUDED` is `UNSUPPORTED`; everything else,
+  including documented media that Prent does not implement yet, is `UNKNOWN`. `resolve` raises
+  `IncompatibleMediaError` with that `support` and adds a note with the documented reason, so
+  the driver contract's error types are kept without changing the core.
+
+### Brother geometry and parameters (decision 47)
+
+- `Media` holds the nominal size the references name the media by, in millimetres. Dot values
+  are the documented ones, per head family, and are never recomputed from millimetres
+  (TC-MD-05). The seven initial media have identical values on V6-720 and R101-720.
+- `ModelCapabilities.max_print_width_dots` is the head's pin count (720), matching the core
+  definition. It is not a printable width: printable widths come per media from
+  `MediaGeometry.printable_area`.
+- Brother-only parameters (head family, raster line bytes, feed-margin range, die-cut margin
+  value, pin layout, width and length offsets, per-model media documentation) stay in the
+  Brother package (D19-GEO).
+- A value the references do not establish is an `Unresolved(finding, verification)`, not a
+  number: QL-700's die-cut margin is `Unresolved("BR-C07", "BR-HW10")`. Its printable geometry
+  is implemented, because it does not depend on the feed (D19-GEO).
+- Pin layouts keep the references' "left" and "right" names. Their physical side and raster
+  byte order are unresolved (BR-C03) until BR-HW01 (D4-ORI).
+- Capability states follow the evidence: QL-820NWB `two_color` is `UNKNOWN` because the media,
+  plane mapping and black-only printing are undocumented (BR-Q04); QL-700 `two_color` and
+  `compression` are `UNSUPPORTED` because its reference defines neither for it.
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
   recorded in [tusj-compatibility.md](tusj-compatibility.md) (§5, TC-MD-01 to TC-MD-06). Their
   values still depend on issue #4.
 - How TC-MD-02 (feed before and after an endless label) is exposed: per decision 21 it must not
-  be a universal field. It may become driver-specific information on the target or the prepared
-  job when the Brother driver needs it.
+  be a universal field. The Brother catalogue now exposes the documented margin range and
+  die-cut margin value (decision 47); the effective feed of a job may become driver-specific
+  information on the target or the prepared job when the Brother driver needs it.
 - Per-printer or per-call timeouts through `Printer` (TC-CN-08). Not introduced in #11
   (maintainer decision): decision 37 gives timeouts to the driver at construction, so an
   installed plugin uses the defaults unless the application registers a configured driver.
