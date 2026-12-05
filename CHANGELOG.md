@@ -28,6 +28,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reference, and records for the Tusj review and the black-box inventory.
 - Candidate model list (AGENTS.md §13, protocol references) extended with QL-1100NWB and
   QL-1115NWB. These are candidates only, not supported models.
+- Brother QL protocol documentation foundation (`docs/protocols/brother/`, issue #4). It covers model and media applicability matrices for the 19 model and 28
+  media compatibility identifiers; geometry, length and feed facts per head family; the raster
+  command sequence, row encoding, compression, two-colour and cutting commands; the status
+  packet and print-completion evidence; USB identifiers, endpoints and mass-storage mode;
+  network and Linux device-file limitations; conflicts found in the references; open questions;
+  and the specifications that still need physical verification. It also records the
+  maintainer's technical decisions (compression settings, `printed` evidence, `sent` for
+  write-only transports, orientation by hardware test pattern, port 9100 as a configurable
+  default, optional device-file status, feed semantics, no guessing on conflicts) and classifies
+  the remaining gaps into core, model/media, hardware and future items. Documentation only: no
+  protocol code, data or fixtures.
+- Protocol references: register of four primary Brother QL raster references (V6.0, QL-600
+  1.02, QL-800 1.01, QL-1100 1.00) and three future references (ESC/P, P-touch Template,
+  TD-4000D), with revisions, URLs, retrieval date and SHA-256 hashes, and four supplementary
+  Brother support pages (QL-800 consumables, two FAQs, QL-820NWB specifications).
+- Provenance: approved decision 5 (independent implementation of functional printer interfaces
+  from public manufacturer documentation; residual contractual uncertainty accepted as project
+  risk, no Brother licence or legal clearance claimed), resolving PV-01 to PV-04, and records
+  for the Brother documentation review and the supplementary pages.
+- Tusj compatibility: outcomes for the open manufacturer-documentation questions, issue #4
+  decisions, requirements TC-CN-14 (configurable port 9100 default) and TC-PJ-08 (three-valued
+  compression), risks R-17 to R-20, questions Q-18 to Q-22, and §12 summarising the issue #4
+  results.
 
 ### Changed
 

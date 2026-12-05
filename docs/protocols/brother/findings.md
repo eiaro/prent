@@ -1,0 +1,221 @@
+# Brother QL documentation findings: conflicts, open questions, verification, coverage
+
+Approved by the project maintainer on 2026-12-05, with the decisions in §0. The tags and
+citation form are defined in [README.md](README.md#evidence-classes). IDs are stable: do not
+renumber; add new entries at the end of each list.
+
+- **BR-C**: conflict or defect inside one reference, or between references.
+- **BR-Q**: open question or decision needed.
+- **BR-HW**: specification that needs physical verification.
+
+## 0. Maintainer decisions (2026-12-05)
+
+| Ref | Decision | Resolves / affects |
+|---|---|---|
+| D4-PV | Independent implementation of functional interfaces from public manufacturer documentation is approved. This covers functional specifications, command values, status codes, dimensions and parameters, independently structured tables and independently generated fixtures. Manuals, figures, screenshots, extensive explanatory text and proprietary code are not reproduced. The contractual uncertainty is kept on record and accepted as project risk. No Brother licence or legal clearance is claimed. | PV-01 to PV-04 ([provenance decision 5](../../provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces)) |
+| D4-CMP | Compression has three settings: **disabled**, **preferred** and **required**. Tusj compatibility uses *preferred*. Where compression is unsupported (or its support is conflicting, BR-C13), *preferred* falls back to uncompressed encoding and *required* is rejected before submission. | BR-Q09, TC-PJ-04, R-17 |
+| D4-PRT | `printed` is reported only when sufficient printer evidence establishes completion. When confirmation is incomplete, the uncertainty is preserved (`sent` or `unknown`, never `printed`). The exact evidence rule is set from BR-HW06. The proposal in [status-and-transports §2](status-and-transports.md#2-print-completion-evidence-q-10-tc-st-02-mg-05) is the starting hypothesis. | BR-Q12, TC-ST-02, MG-05 |
+| D4-SENT | Write-only transports always report `sent`. | TC-ST-01, TC-ST-08, TC-ST-09 |
+| D4-ORI | Raster orientation and bit order are established with **independently generated asymmetric hardware test patterns**, not by reading the figures. | BR-C03, BR-C12, BR-HW01 |
+| D4-1100NWB | `QL-1100NWB` stays an unresolved compatibility identifier. No alias is invented. | BR-Q01, TC-ID-07 |
+| D4-9100 | TCP port 9100 is a **configurable compatibility default**, unless manufacturer documentation establishes it. | BR-Q14, TC-CN-01, TC-CN-06 |
+| D4-DEV | Status through the Linux device file is optional and does not block v0.1.0. | Q-09, BR-HW09, TC-ST-09 |
+| D4-FEED | The 35-dot feed margin follows the documented model-specific semantics. On continuous tape it is a configurable margin of 35–1500 dots, with 35 the documented minimum. On die-cut media the command value is 0, and the label's length offset provides the blank. V6 model exceptions stay as documented and unresolved (BR-C07). | Q-12, TC-MD-02, BR-HW10 |
+| D4-CONF | Conflicting manufacturer specifications are never resolved silently by guessing. A conflicting item stays unsupported or unknown until documentation or hardware resolves it. | BR-C01 to BR-C20 |
+| D4-SUP | Official Brother product specifications, consumables lists, support articles and user documentation may fill factual gaps, in a bounded way. | BR-Q04, BR-HW07 |
+
+## 1. Conflicts and defects in the references
+
+None of these was "fixed" by choosing a value. Each one blocks only the parts it names.
+
+| ID | Where | Conflict | Affects | Blocks |
+|---|---|---|---|---|
+| BR-C01 | QL600 `g` p.33 vs pin table p.24 and compression text p.37 | Uncompressed raster byte count is given as **104** in the command definition, but as **90** (720 pins) in the pin table and compression text. 104 × 8 = 832 does not match a 720-pin head [D] | QL-600, QL-710W, QL-720NW | Raster encoding for that family, until resolved by maintainer review or hardware (BR-HW01) |
+| BR-C02 | QL1100 pin tables p.23–24 | Rows do not sum to the 1296-pin head: `62` continuous 544 + 696 + 44 = 1284; `62x29` and `62x100` 554 + 696 + 56 = 1306. The V6 rows for the same media on the QL-1050 (also 1296 pins) are 544 / 696 / 56 and do sum [D] | `62`, `62x29`, `62x100` on QL-1100/1110NWB/1115NWB | Alignment of these media on that family. V6 values must not be substituted without a decision |
+| BR-C03 | All newer references §2.3.5 figure vs the compression figure | From text-label positions, the first raster byte appears at the right-margin end in one figure and at the "0 pin" end in the other. Which physical end the first byte drives, and how "left/right margin" relates to byte order, is unresolved | All models | TC-IM-13 alignment and any encoder fixture. Needs a maintainer's visual check of the figures and BR-HW01 |
+| BR-C04 | V6 p.12 vs QL1100 p.24 | `23x23` on a 1296-pin head: 976 / 236 / 84 (V6) vs 975 / 236 / 85 (QL1100). Each sums correctly | One-pin placement difference between QL-1050/1060N and the QL-1100 family | Nothing, if each family uses its own reference. Recorded for awareness |
+| BR-C05 | V6 p.9 vs QL1100 p.20 | `102x51` length offset 35 dots (3.0 mm, V6) vs 36 dots (3.05 mm, QL1100). With 36, offset + printable + offset = 598 ≠ the 596-dot label [D] | `102x51` on the QL-1100 family | Preview feed for that combination only |
+| BR-C06 | QL1100 §2.3.1 p.17 vs `ESC i K` p.40 | The resolution table lists 300 × 300 only, while the expanded-mode command defines a 600 dpi bit | QL-1100 family | Nothing for v0.1.0 (Tusj uses 300 dpi) |
+| BR-C07 | V6 p.10 vs p.22 | Die-cut margin exception: "35 dots for 12 mm Dia on QL-500/550/560/570/580N/700" vs "35 dots on QL-550/560/570/580N/700" with no label named | `d12` (and perhaps all die-cut) on V6 models | `ESC i d` value for die-cut media on V6 models (BR-HW10) |
+| BR-C08 | QL1100 `Z` p.35 | States that QL-800 does not support `Z`: text that only makes sense in the QL800 reference [D] | Editorial | Nothing |
+| BR-C09 | QL600 p.16, QL800 p.16, QL1100 p.16 | The sample description shows various mode as `…4Dh+00H` but says auto cut is selected, while auto cut is `40h` everywhere else [D] | Editorial | Nothing |
+| BR-C10 | QL600 p.10, QL800 p.9 | The print-information example is for 102 mm continuous tape, which neither family lists | Editorial | Nothing |
+| BR-C11 | V6 p.5 vs p.20 | Flag `0x80` ("printer recovery") is described as always on, yet the V6 example omits it | `ESC i z` n1 on V6 models | Fixture choice. Needs a decision or BR-HW03 |
+| BR-C12 | Compression explanation in all newer references | Says uncompressed line data is "offset + print-area pins", while `g` fixes uncompressed `n` at the full head width | All newer families | Clarified only by BR-HW01 |
+| BR-C13 | V6 p.5, p.22–23 | Compression: the command heading lists QL-570, but the TIFF value and job-data list do not. QL-580N/1060N: serial and LAN "should set" TIFF (required or advised?) | QL-570, QL-580N, QL-1060N | Compression decision for those models (BR-Q09) |
+| BR-C14 | V6 p.5 vs p.21 | `ESC i A` and `ESC i K`: the command headings include QL-560, the job-data list excludes it | QL-560 | Cut-every-*n* / cut-at-end on QL-560 |
+| BR-C15 | V6 p.15 vs p.20 | Error-2 bit 0 is "not used", but `ESC i z` says that bit reports wrong media | V6 models | Wrong-media detection on V6 models (BR-HW03) |
+| BR-C16 | V6, QL1100 vs QL600, QL800 | Status media type for continuous / die-cut is `0Ah` / `0Bh` vs `4Ah` / `4Bh` | Status decoding per family | Nothing, if decoded per family. Confirm with BR-HW03 |
+| BR-C17 | V6 p.16 vs QL1100 p.29 | Status length for `102x152`: 153 vs 152 | Media check for `102x152` | Media-match check for that media |
+| BR-C18 | QL600 p.29, QL1100 p.29 vs QL800 p.29 | Status length for `60x86`: 87 vs 86 | Media check for `60x86` | Media-match check for that media |
+| BR-C19 | V6 §7 p.35–36 | Printer-class packet sizes: 16 bytes for the IN endpoint, while the OUT endpoint's size is ambiguous in the extracted text (16 or 64) | V6 models over USB | Nothing, if read from descriptors (BR-HW02) |
+| BR-C20 | QL1100 p.21, p.20 | Values off by one against their own millimetre figures: minimum 25.4 mm = 301 dots (exactly 300), maximum 3000 mm = 35434 (V6: 35433), `103x164` label 1941 vs 1822 + 2 × 59 = 1940 [D] | QL-1100 family length validation | Nothing, if the documented dots are taken as authoritative (models-and-media §6.1) |
+
+## 2. Open questions and decisions
+
+| ID | Question | Kind | Serves |
+|---|---|---|---|
+| BR-Q01 | What is `QL-1100NWB`? A distinct model, a regional name, an alias, or a naming error? No reference, PID or status code exists for it (models-and-media §2.2) | **Decided (D4-1100NWB)**: stays unresolved, no alias | TC-ID-07, R-12 |
+| BR-Q02 | Confirm the name correspondence between identifiers and reference media (models-and-media §3), in particular that `dNN` = "NN mm Dia" and that `39x90` is **not** assumed to be 38 × 90 mm | Maintainer decision | TC-ID-04, TC-ID-07, Q-14 |
+| BR-Q03 | QL1100 marks some media as unsupported on QL-1115NWB. For continuous tape the mark is on the 103 mm row. In the die-cut tables the mark's row cannot be identified from extracted text; 103 × 164 mm is assumed and needs a visual check | Maintainer visual check | TC-ID-07, TC-MD-06 |
+| BR-Q04 | `62red`: two-colour media geometry, status reporting, colour-plane mapping (which plane is red), and how to print black-only content on it. Partly answered by supplementary sources: DK-22251 is 62 mm continuous, black/red on white, and two-colour printing applies to QL-800/810W/820NWB (models-and-media §3.1). Printable geometry, status codes and plane mapping are still undocumented | Hardware (BR-HW04) | TC-IM-07, TC-ID-04, Q-04 |
+| BR-Q05 | Adopt the disposition rule in models-and-media §5 (excluded → unsupported; not listed → unknown; undocumented identifier → known name with no specification)? | Maintainer decision | TC-ID-07, TC-ID-08, R-01, R-03 |
+| BR-Q06 | Geometry and length limits in 600 dpi mode (not documented) | Deferred; not needed for Tusj | TC-MD-03 |
+| BR-Q07 | Does the documented minimum length include the feed margins? This decides how much TC-IM-05 pads | Hardware (BR-HW10) | TC-IM-05, TC-MD-04 |
+| BR-Q08 | PackBits count byte `80h` (−128) is not defined. Prent should never emit it. Confirm | Maintainer decision | TC-PJ-05 |
+| BR-Q09 | Compression semantics: *prefer* (send uncompressed where unsupported, e.g. QL-700) or *require* (reject)? With *require*, Tusj's QL-700 setup fails | **Decided (D4-CMP)** | TC-PJ-04, R-11 |
+| BR-Q10 | Does cut-at-end apply when auto cut is off? How should "cut only at end" be encoded? | Hardware (BR-HW05) | TC-PJ-07 |
+| BR-Q11 | Over USB, may a multi-page job be written in one burst, or must the host wait for each page's status? This matters for one-submission copies and outcome attribution | Hardware (BR-HW06) and decision | TC-PJ-01, TC-ST-04, R-16 |
+| BR-Q12 | What evidence gives `printed`? Proposal in status-and-transports §2: last page "printing completed" + phase change to waiting, with no error, USB only. And how does `failed` express possible partial output? | **Principle decided (D4-PRT)**; exact rule pending BR-HW06 | TC-ST-02, TC-ST-04, MG-05 |
+| BR-Q13 | Can a QL-700 print in mass-storage (Editor Lite) mode, PID `0x2049`? | Hardware (BR-HW07) | TC-CN-13 |
+| BR-Q14 | The raw TCP port (9100) and any status over TCP are undocumented in these references. Look for another Brother network reference, or verify on hardware | **Decided (D4-9100)**: configurable default; network status still BR-HW08 | TC-CN-06, TC-ST-10 |
+| BR-Q15 | Status decoder strictness: validate only bytes 0–2 and the size, and report unknown or "not used" bits as unknown conditions instead of dropping them | Maintainer decision | TC-ST-03 |
+| BR-Q16 | Optionally check the configured model against status bytes 3–4 before printing? | Maintainer decision (optional) | TC-MD-06 |
+| BR-Q17 | Always leave automatic status notification on (`ESC i ! 00`) on the QL-800 and QL-1100 families? | Maintainer decision | TC-ST-02, TC-ST-06 |
+
+The provenance questions about the documents' usage conditions are tracked as PV-01 to PV-04 in
+[provenance.md](../../provenance.md#open-questions).
+
+## 3. Specifications requiring physical verification
+
+No hardware test was performed for this issue. Tusj's hardware targets are QL-700 (USB) and
+QL-820NWB (network) (TC-ID-02). Use synthetic patterns only. Record results in
+[hardware-verification.md](../../hardware-verification.md).
+
+| ID | What to verify | Minimum hardware | Resolves |
+|---|---|---|---|
+| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12 |
+| BR-HW02 | USB descriptors: interface number, endpoint addresses, packet sizes, serial-number string length | QL-700, QL-820NWB | BR-C19, TC-CN-05 |
+| BR-HW03 | Status packets: identification bytes, media type values (`0Ah` vs `4Ah`), media width and length, error bits for no media, cover open and wrong media | QL-700, QL-820NWB | BR-C11, BR-C15, BR-C16, TC-ST-03, TC-ST-06 |
+| BR-HW04 | Black-only printing on two-colour 62 mm media, and what status reports for that media | QL-820NWB with two-colour media | BR-Q04, TC-IM-07 |
+| BR-HW05 | Auto cut, cut every *n*, cut at end, and no-cut, on endless and die-cut media | QL-700, QL-820NWB | BR-Q10, TC-PJ-02, TC-PJ-03, TC-PJ-07 |
+| BR-HW06 | Status sequence for single and multi-page jobs over USB, including a forced error (open the cover or run out of media) on the last page; whether an error can follow the last "printing completed" | QL-700 | BR-Q11, BR-Q12, TC-ST-02, TC-ST-04 |
+| BR-HW07 | Editor Lite / mass-storage behaviour: QL-700 PID `0x2049`; QL-800-series equivalent, USB signature and status quirks | QL-700, QL-820NWB | BR-Q13, TC-CN-13, AGENTS.md §13 |
+| BR-HW08 | Network: port 9100 acceptance, whether `ESC i S` returns anything over TCP, behaviour while the printer is busy | QL-820NWB | BR-Q14, TC-CN-06, TC-ST-10 |
+| BR-HW09 | Linux `/dev/usb/lpN`: writing a job; whether a read returns status | QL-700 on Linux | Q-09, TC-ST-09 |
+| BR-HW10 | Feed: 35-dot margin on continuous tape; physical blank on die-cut labels; minimum-length behaviour with padding | QL-700, QL-820NWB | BR-C07, BR-Q07, TC-MD-02, TC-IM-05 |
+| BR-HW11 | TIFF compression on QL-820NWB; uncompressed on QL-700; that `Z` is not used on QL-800 | QL-700, QL-820NWB | TC-PJ-04 |
+
+## 4. Tusj regression observations compared
+
+Tusj's assertions (tusj-compatibility.md §5.4) [T] compared with the references [M] and with
+Prent's arithmetic [D]. They are compared, not adopted as sources.
+
+| Tusj assertion [T] | Documented value | Result |
+|---|---|---|
+| `62`: tape 62 mm | 62 mm continuous; 732 dots tape width (61.98 / 62.0 mm) [M] | Agrees |
+| `62`: printable width 696 dots | 696 [M] (all families) | Agrees |
+| `62`: feed 35 dots | Margin can be set from 35 to 1500 dots; 35 is the minimum and the references' example [M] | Agrees as a chosen value, but feed is a job parameter, not a media property (models-and-media §6.4) |
+| `62`: endless | continuous [M] | Agrees |
+| `62`: printable 58.9 mm | 58.9 mm (QL800); 696 × 25.4 / 300 = 58.93 [D] | Agrees |
+| `62` with a 236-dot image: length 25.9 mm, feed 3.0 mm | (236 + 2 × 35) × 25.4 / 300 = 25.91 mm; 35 dots = 2.96 mm [D] | Agrees, given a 35-dot margin at both ends [M] |
+| `62x29`: die-cut, printable height 271, feed 0 | die-cut [M]; printable 696 × 271 [M]; margin command value 0 [M]; physical length offset 35 dots per end [M] | Agrees. Note that "feed 0" is the command value: there are still 35 blank dots at each end of the label |
+| `29`: printable width 306 | 306 [M] | Agrees |
+| `62red`: two-colour | No two-colour media documented [U] | **Not confirmable**: a documentation gap, not a contradiction (BR-Q04) |
+| `62`, `29`: `tape_mm` 62, 29 | nominal widths [M] | Agrees |
+| Minimum endless length QL-820NWB 150 dots, QL-500 295 dots | 150 (QL800 p.21) and 295 (V6 p.10) [M] | Agrees |
+| Layout reference width 696 dots ("62 mm tape at 300 dpi") | 696 at 300 dpi [M] | Agrees |
+
+**No numeric conflict** with Tusj's regression observations was found. Consequences for
+TC-MD-05 and TC-MD-07:
+
+- The 62 mm media, which Tusj uses by default, have consistent documented geometry on the
+  720-pin families (QL-700, QL-820NWB). Only the QL-1100 family is affected by BR-C02.
+- Tusj's fixed 300 dpi (R-04) agrees with the documented base resolution of every model. 600 dpi
+  is an optional mode that Tusj does not use.
+- `QL-820NWB` + `102` and `QL-700` + `102` are not documented and excluded respectively
+  (models-and-media §4). Tusj's `test_layout.py` renders `102` only as an endless *width*, with
+  no model, so no existing assertion conflicts. A stored configuration with that pair would be
+  rejected (R-03).
+
+## 5. Tusj open questions (Q-02–Q-15)
+
+| Q | Outcome | Where |
+|---|---|---|
+| Q-02 | **Largely answered** [M]: 300 dpi base for every documented model; head 720 or 1296 pins; per-media printable width and pin offsets per family; dimensions are per *model family and media*. Blocked by BR-C03 (orientation), BR-C02 (QL-1100 62 mm), BR-C01 (QL-600 family) | models-and-media §2, §6 |
+| Q-03 | **Answered** [M]: minimum and maximum per model; die-cut lengths fixed. Open: BR-Q07, rounding BR-C20 | models-and-media §2, §6.5 |
+| Q-04 | **Partly answered**: two-colour protocol only in the QL-800 series (all three models, per `BRO-WEB-FAQ-2COLOUR`). DK-22251 is 62 mm black/red continuous (`BRO-WEB-QL800-SUPPLIES`). Raster geometry and black-only printing on `62red` still unresolved (BR-Q04, BR-HW04) | raster-protocol §5, models-and-media §3.1 |
+| Q-06 | **Partly answered** [M]: auto cut, cut every *n* and cut at end are documented, with per-model V6 restrictions; QL-500 has no auto cut. Cutter presence is otherwise only implied; BR-Q10, BR-C14 | raster-protocol §6 |
+| Q-07 | **Answered** [M] per model, with conflicts BR-C13; semantics decided (D4-CMP) | raster-protocol §4.3 |
+| Q-08 | **Answered (negative)** [M]: the documented network flow has no status; outcome stays `sent` (D4-SENT). Port 9100 is a configurable default (D4-9100) | status-and-transports §4 |
+| Q-09 | **Not documented; optional** (D4-DEV): device-file outcome is `sent`; status reading is a future option (BR-HW09) | status-and-transports §5 |
+| Q-10 | **Layout answered** [M]; principle for `printed` decided (D4-PRT); exact evidence rule from BR-HW06 | status-and-transports §1, §2 |
+| Q-11 | **Partly answered** [M]: VID/PID for every documented model, endpoints, serial descriptor, QL-700 mass-storage PID; Editor Lite lamp and button on QL-700 and QL-1110NWB (`BRO-WEB-FAQ-EDLITE`). QL-800-series Editor Lite still undocumented (BR-HW07) | status-and-transports §3 |
+| Q-12 | **Answered** [M] and decided (D4-FEED): continuous margin 35–1500 dots, set by command; die-cut margin 0 with fixed length offsets | models-and-media §6.4 |
+| Q-13 | **Answered** [M] for every documented die-cut media (length, printable height, offsets). Gap sensing is not described. Exceptions BR-C05, BR-C20 | models-and-media §6.3 |
+| Q-14 | **Partly answered**: reference media found for 25 of 28 identifiers by name correspondence (BR-Q02); DK product codes are absent from the raster references; DK-22251 identified as the 62 mm black/red roll (supplementary); `18` and `39x90` undocumented; `62red` geometry undocumented | models-and-media §3 |
+| Q-15 | **Answered** [M]: job structure, per-page control codes and multi-page sequence per family. Command order is not stated as mandatory; editorial defects BR-C08 to BR-C11 | raster-protocol §1, §9 |
+
+## 6. Coverage summary
+
+### 6.1 Models (19)
+
+| Coverage | Identifiers | Notes |
+|---|---|---|
+| **Fully documented** (10) | `QL-500`, `QL-550`, `QL-580N`, `QL-650TD`, `QL-700`, `QL-1050`, `QL-1060N`, `QL-800`, `QL-810W`, `QL-820NWB` | Every area is documented. BR-C03 (orientation) applies to all models. V6-model findings BR-C07, BR-C11, BR-C15 and BR-C19 still need hardware |
+| **Partially documented** (8) | `QL-560` (BR-C14), `QL-570` (BR-C13), `QL-600`, `QL-710W`, `QL-720NW` (BR-C01), `QL-1100`, `QL-1110NWB`, `QL-1115NWB` (BR-C02, BR-C06, BR-Q03) | Usable once the named conflicts are resolved |
+| **Undocumented / ambiguous** (1) | `QL-1100NWB` | BR-Q01 |
+
+### 6.2 Media (28)
+
+| Coverage | Identifiers | Notes |
+|---|---|---|
+| **Fully documented** for every family that lists them (17) | `12`, `29`, `38`, `50`, `54`, `102`, `103`, `17x54`, `17x87`, `29x42`, `29x90`, `39x48`, `52x29`, `54x29`, `d12`, `d24`, `d58` | Per-model availability varies (models-and-media §4) |
+| **Partially documented** (8) | `62`, `62x29`, `62x100` (consistent on all 720-pin families and V6-1296; inconsistent on QL-1100, BR-C02); `23x23` (BR-C04); `60x86` (BR-C18); `102x51` (BR-C05); `102x152` (BR-C17); `103x164` (BR-C20, BR-Q03) | Tusj-relevant `62` and `62x29` are fully documented for QL-700 and QL-820NWB |
+| **Undocumented / ambiguous** (3) | `18`, `39x90`, `62red` | BR-Q02, BR-Q04 |
+
+### 6.3 Remaining blockers
+
+See §7. **No core SDK blocker remains.**
+
+## 7. Gap classification
+
+Unresolved model-specific questions do not block the protocol-independent core SDK: driver and
+transport contracts, the registry, the media and capability model, connection parsing, print
+options, outcomes and exceptions.
+
+### 7.1 Core SDK implementation blockers
+
+**None.** Every decision the core needs from #4 has been made: the three compression settings
+(D4-CMP), the outcome semantics (D4-PRT, D4-SENT), the configurable port default (D4-9100),
+the optional device-file status (D4-DEV) and provenance (D4-PV). The core must still represent
+*supported / unsupported / unknown* (AGENTS.md §9), which the conflicts below depend on.
+
+### 7.2 Individual model or media implementation blockers
+
+These block only the named model or media in the Brother driver. Until each is resolved, the
+item is reported as unsupported or unknown (D4-CONF).
+
+| Gap | Blocks | Unblocked by |
+|---|---|---|
+| BR-C01 | Raster encoding for QL-600, QL-710W, QL-720NW | BR-HW01 on one of those models |
+| BR-C02 | `62`, `62x29`, `62x100` on QL-1100, QL-1110NWB, QL-1115NWB | Hardware on a QL-1100-family unit, or a corrected Brother document |
+| BR-Q03 | `103x164` disposition on QL-1115NWB | Maintainer visual check of QL1100 p.20/p.24 |
+| BR-C14 | Cut every *n* and cut at end on QL-560 | Hardware, or treat as unsupported |
+| BR-C13 | Compression on QL-570 (and the serial/LAN wording for QL-580N/1060N) | Not blocking under *preferred* (falls back to uncompressed); *required* is rejected while unknown |
+| BR-C07 | Die-cut margin value on V6 models, **including QL-700 with `62x29`** (a Tusj target) | BR-HW10 |
+| BR-C15 | Wrong-media detection on V6 models (QL-700) | BR-HW03 |
+| BR-C05, BR-C17, BR-C18, BR-C20 | Preview feed or media-match check for `102x51`, `102x152`, `60x86`, `103x164` on the families named | Hardware, or keep the documented value per family |
+| BR-Q01 | `QL-1100NWB` (D4-1100NWB) | New evidence only |
+| BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence | Maintainer decision or new evidence |
+| BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
+| BR-Q05 | Disposition rule for undocumented model + media pairs | Maintainer decision (needed before the Brother media registry) |
+
+### 7.3 Hardware verification requirements
+
+BR-HW01 to BR-HW11 (§3), all retained. **BR-HW01** gates the Brother raster encoder fixtures for
+every model (D4-ORI). **BR-HW06** sets the exact `printed` rule (D4-PRT). Without it, USB jobs
+report `sent` or `unknown`. The others confirm individual behaviours.
+
+### 7.4 Optional future improvements
+
+| Item | Notes |
+|---|---|
+| Device-file status (Q-09, BR-HW09) | Optional (D4-DEV) |
+| Network status query (TC-ST-10, BR-HW08) | Undocumented; optional |
+| 600 dpi high-resolution mode (BR-Q06, BR-C06) | Tusj does not use it |
+| Two-colour black/red output (TC-IM-09) | QL-800 series only. Black-only printing on `62red` is a separate requirement (BR-Q04) |
+| Model check through status bytes 3–4 (BR-Q16) | Optional safety check |
+| Non-blocking implementation defaults: never emit PackBits `80h` (BR-Q08); tolerant status decoding (BR-Q15); automatic notification left on (BR-Q17); cut-at-end semantics (BR-Q10); multi-page USB pacing (BR-Q11); minimum length vs feed (BR-Q07) | The proposals in this document are the defaults. Hardware results (BR-HW05, BR-HW06, BR-HW10) refine them |
+| ESC/P, P-touch Template, TD-4 references | Registered only |
+| Serial transport | Out of scope for v0.1.0 |
