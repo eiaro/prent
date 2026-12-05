@@ -139,7 +139,7 @@ prepare_image(image, resolve(model, media), threshold=...)
   ├─ check_image(image)            prent.imaging: type, mode, frames, not empty
   ├─ _target_length(...)           Brother geometry: width, die-cut length, continuous max/min
   ├─ to_monochrome(image, τ)       prent.imaging: alpha over white → "L" → lookup table → "1"
-  ├─ pad_bottom(..., minimum)      prent.imaging: white rows at the bottom, if short
+  ├─ pad_centred(..., minimum)     prent.imaging: centred in white rows, if short
   └─ PreparedImage                 own copy of the pixels; geometry; to_image() for previews
 ```
 
@@ -255,8 +255,8 @@ and compatibility review before it is added (AGENTS.md §16).
 | 45 | Brother QL raster package (below): `prent.drivers.brother_ql_raster` holds factual model and media data, separate from future encoding and execution; no `Driver` is implemented or registered until printing works. The package name follows the driver identifier (decision 31) instead of the `drivers/brother/` path first suggested in AGENTS.md §5 (now aligned) | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-SCOPE and D19-GEO |
 | 46 | Identifier dispositions (below): the complete inventory with `IMPLEMENTED`, `DOCUMENTED` and `UNDOCUMENTED` statuses; known identifiers never raise `UnknownModelError` or `UnknownMediaError`; a media listed but not implemented is an `UNKNOWN` combination | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-IDS and D7-Q05 |
 | 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-GEO |
-| 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21) |
-| 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum padded with white at the bottom; the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21) |
+| 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21); implementation approved in the PR #22 review |
+| 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
 
 ### Print execution contract (decision 20)
 
@@ -711,10 +711,15 @@ Approved by the maintainer before implementation as normative requirements (2026
   and checks the input's size before converting any pixel: width equal to the documented
   printable width; die-cut length equal to the printable length; continuous length at most the
   model's `max_length_dots`. Nothing is resized, rotated or cropped (TC-IM-02, TC-IM-03).
-- **Padding.** A continuous image shorter than the model's `min_length_dots` is extended with
-  white rows at the bottom of the logical image, up to the minimum. `padding_dots` reports it
-  (TC-IM-05; the bottom position is the maintainer's decision, and differs from Tusj's current
-  centring). Whether the minimum includes the feed is BR-Q07, verified by BR-HW10.
+- **Padding.** A continuous image shorter than the model's `min_length_dots` is centred in
+  white rows up to the minimum: `missing = minimum - length`, `top = missing // 2`,
+  `bottom = missing - top`, so an odd extra row goes at the bottom. This preserves Tusj's
+  existing behaviour (TC-IM-05). An image at or above the minimum keeps its size and placement,
+  so an image Tusj has already padded is not moved. There is no padding option or strategy.
+  `padding_dots`, `top_padding_dots` and `bottom_padding_dots` report it. Amendment
+  (maintainer, 2026-12-05, #21): the first #21 specification put all padding at the bottom;
+  the maintainer withdrew that as a specification error. Whether the minimum includes the
+  feed is BR-Q07, verified by BR-HW10.
 - **Authoritative content.** `PreparedImage` copies the pixels it is given, exposes them only
   as new copies (`to_image()`) and cannot be reassigned, so the original input and any preview
   copy can change without affecting it. It reports the effective raster size as a core

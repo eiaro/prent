@@ -49,8 +49,9 @@ __all__ = [
     "DEFAULT_THRESHOLD",
     "SUPPORTED_MODES",
     "WHITE",
+    "centred_padding",
     "check_image",
-    "pad_bottom",
+    "pad_centred",
     "threshold_table",
     "to_monochrome",
 ]
@@ -149,11 +150,35 @@ def to_monochrome(image: Image.Image, threshold: Threshold = DEFAULT_THRESHOLD) 
     return result
 
 
-def pad_bottom(image: Image.Image, length: int) -> Image.Image:
-    """A new mode ``"1"`` image: *image* at the top, extended with white rows to *length*.
+def centred_padding(content_length: int, length: int) -> tuple[int, int]:
+    """The white rows ``(top, bottom)`` that centre *content_length* rows in *length* rows.
 
-    The width is unchanged. Pixel rows of *image* keep their position, so the first row stays
-    the first row.
+    ``top = (length - content_length) // 2`` and ``bottom`` is the rest, so an odd extra row
+    goes at the bottom (TC-IM-05, Tusj's existing behaviour).
+
+    Raises:
+        ConfigurationError: if either value is not an integer, *content_length* is below 1, or
+            *length* is shorter than *content_length*.
+    """
+    if type(content_length) is not int or content_length < 1:
+        raise ConfigurationError(
+            f"content length must be a positive integer, got {content_length!r}"
+        )
+    if type(length) is not int or length < content_length:
+        raise ConfigurationError(
+            f"padded length must be an integer of at least {content_length} dots, got {length!r}"
+        )
+    missing = length - content_length
+    top = missing // 2
+    return top, missing - top
+
+
+def pad_centred(image: Image.Image, length: int) -> Image.Image:
+    """A new mode ``"1"`` image: *image* centred along its length in *length* white rows.
+
+    The width is unchanged. The white rows above and below are :func:`centred_padding`: for an
+    odd number of missing rows, the extra row is at the bottom. With *length* equal to the
+    image's length, the result is an unchanged copy.
 
     Raises:
         ConfigurationError: if Pillow is not installed, or *length* is not an integer at least
@@ -165,12 +190,9 @@ def pad_bottom(image: Image.Image, length: int) -> Image.Image:
     if source.mode != "1":
         raise ImageValidationError(f"only mode '1' images can be padded, got {source.mode!r}")
     width, height = source.size
-    if type(length) is not int or length < height:
-        raise ConfigurationError(
-            f"padded length must be an integer of at least {height} dots, got {length!r}"
-        )
+    top, _ = centred_padding(height, length)
     padded: Image.Image = pil.new("1", (width, length), WHITE)
-    padded.paste(source, (0, 0))
+    padded.paste(source, (0, top))
     return padded
 
 

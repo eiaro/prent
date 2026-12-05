@@ -163,6 +163,7 @@ jobs:
           )
           assert prepared.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
           assert prepared.padding_dots == 140
+          assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (70, 70)
           print("with image extra:", prent.__version__)
           EOF
       - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)

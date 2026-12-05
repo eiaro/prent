@@ -27,8 +27,9 @@ from prent.imaging import (
     DEFAULT_THRESHOLD,
     SUPPORTED_MODES,
     WHITE,
+    centred_padding,
     check_image,
-    pad_bottom,
+    pad_centred,
     threshold_table,
     to_monochrome,
 )
@@ -362,32 +363,66 @@ def test_check_image_returns_the_same_object() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_pad_bottom_extends_with_white_rows_and_keeps_the_top() -> None:
-    image = Image.new("1", (3, 2), BLACK)
-    padded = pad_bottom(image, 5)
+# (content rows, padded length, top, bottom), worked out by hand: top = missing // 2, the odd
+# row at the bottom (TC-IM-05).
+CENTRED = [
+    pytest.param(2, 6, 2, 2, id="even: 4 missing"),
+    pytest.param(2, 5, 1, 2, id="odd: 3 missing, extra row at the bottom"),
+    pytest.param(2, 3, 0, 1, id="odd: 1 missing goes to the bottom"),
+    pytest.param(2, 2, 0, 0, id="none missing"),
+    pytest.param(1, 150, 74, 75, id="1 in 150"),
+    pytest.param(149, 150, 0, 1, id="149 in 150"),
+    pytest.param(50, 150, 50, 50, id="50 in 150"),
+]
+
+
+@pytest.mark.parametrize(("content", "length", "top", "bottom"), CENTRED)
+def test_centred_padding_split(content: int, length: int, top: int, bottom: int) -> None:
+    assert centred_padding(content, length) == (top, bottom)
+
+
+@pytest.mark.parametrize(("content", "length", "top", "bottom"), CENTRED)
+def test_pad_centred_places_the_content_between_white_rows(
+    content: int, length: int, top: int, bottom: int
+) -> None:
+    image = Image.new("1", (3, content), BLACK)
+    padded = pad_centred(image, length)
     assert padded is not image
     assert padded.mode == "1"
-    assert padded.size == (3, 5)
-    assert pixels(padded) == bytes([BLACK] * 6 + [WHITE] * 9)
-    assert image.size == (3, 2)
+    assert padded.size == (3, length)
+    assert pixels(padded) == bytes([WHITE] * 3 * top + [BLACK] * 3 * content + [WHITE] * 3 * bottom)
+    assert image.size == (3, content)
+    assert set(pixels(image)) == {BLACK}
 
 
-def test_pad_bottom_to_the_same_length_returns_a_copy() -> None:
-    image = Image.new("1", (3, 2), BLACK)
-    padded = pad_bottom(image, 2)
+def test_pad_centred_keeps_row_order() -> None:
+    rows = bytes([0, 255, 255, 0])  # a 1 x 4 column: black, white, white, black
+    image = Image.frombytes("L", (1, 4), rows).convert("1", dither=None)
+    assert pixels(pad_centred(image, 7)) == bytes([255, 0, 255, 255, 0, 255, 255])
+
+
+def test_pad_centred_to_the_same_length_returns_an_unchanged_copy() -> None:
+    image = Image.frombytes("L", (2, 2), bytes([0, 255, 255, 0])).convert("1", dither=None)
+    padded = pad_centred(image, 2)
     assert padded is not image
     assert padded.tobytes() == image.tobytes()
 
 
 @pytest.mark.parametrize("length", [1, -1, 2.5, "4", True])
-def test_pad_bottom_rejects_invalid_lengths(length: object) -> None:
+def test_pad_centred_rejects_invalid_lengths(length: object) -> None:
     with pytest.raises(ConfigurationError, match="padded length"):
-        pad_bottom(Image.new("1", (3, 2)), length)  # type: ignore[arg-type]
+        pad_centred(Image.new("1", (3, 2)), length)  # type: ignore[arg-type]
 
 
-def test_pad_bottom_needs_a_monochrome_image() -> None:
+@pytest.mark.parametrize("content", [0, -1, 1.0, True])
+def test_centred_padding_rejects_invalid_content_lengths(content: object) -> None:
+    with pytest.raises(ConfigurationError, match="content length"):
+        centred_padding(content, 5)  # type: ignore[arg-type]
+
+
+def test_pad_centred_needs_a_monochrome_image() -> None:
     with pytest.raises(ImageValidationError, match="mode '1'"):
-        pad_bottom(Image.new("L", (3, 2)), 4)
+        pad_centred(Image.new("L", (3, 2)), 4)
 
 
 # ---------------------------------------------------------------------------

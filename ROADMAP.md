@@ -104,8 +104,8 @@ yet.
 - Image validation, padding, alignment, monochrome conversion (threshold, optional dither).
   *(Done, #21, except alignment and dithering: optional Pillow extra `prent[image]`;
   transparency over white, Pillow `"L"` luminance, exact threshold, no dithering; width,
-  die-cut length and maximum length validated; short continuous labels padded with white at
-  the bottom. Print-head alignment waits for BR-HW01 and belongs to encoding; dithering is
+  die-cut length and maximum length validated; short continuous labels centred in white
+  padding, as Tusj does. Print-head alignment waits for BR-HW01 and belongs to encoding; dithering is
   deferred.)*
 - Raster command encoding, compression where supported, two-colour where supported.
 - Cut, feed, multi-page and multi-copy jobs.

@@ -172,7 +172,8 @@ A driver that prints thresholded monochrome raster data can reuse `prent.imaging
 - `check_image(image)` validates a Pillow input (supported modes, one frame, not empty);
 - `to_monochrome(image, threshold)` composites transparency over white, takes Pillow's `"L"`
   luminance and applies the exact `Threshold` rule, returning a new mode `"1"` image;
-- `pad_bottom(image, length)` extends a mode `"1"` image with white rows.
+- `pad_centred(image, length)` centres a mode `"1"` image in white rows (`centred_padding`
+  gives the split; an odd extra row goes at the bottom).
 
 Keep your geometry rules (printable width, length limits, where padding goes) in your driver,
 and check the image's size before converting it. Import Pillow lazily, as `prent.imaging` does,

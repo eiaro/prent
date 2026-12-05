@@ -587,7 +587,7 @@ from prent.drivers.brother_ql_raster import prepare_image, resolve
 label = Image.new("RGB", (696, 100), "white")  # 696 dots: the printable width of 62 mm tape
 prepared = prepare_image(label, resolve("QL-820NWB", "62"), threshold=Threshold.from_luminance(180))
 prepared.geometry  # JobGeometry(width_dots=696, length_dots=150): padded to the minimum
-prepared.padding_dots  # 50 white rows added at the bottom
+prepared.padding_dots  # 50 white rows: 25 above (top_padding_dots), 25 below (bottom_padding_dots)
 preview = prepared.to_image()  # a new mode "1" Pillow image, for previews
 ```
 
@@ -599,7 +599,8 @@ Printer-independent; drivers reuse it.
 |---|---|---|
 | `to_monochrome(image, threshold=DEFAULT_THRESHOLD)` | function | A new mode `"1"` image of the same size |
 | `check_image(image)` | function | Validates an input and returns it unchanged |
-| `pad_bottom(image, length)` | function | A new mode `"1"` image extended with white rows at the bottom |
+| `pad_centred(image, length)` | function | A new mode `"1"` image with *image* centred in white rows up to *length*; an odd extra row goes at the bottom |
+| `centred_padding(content_length, length)` | function | The `(top, bottom)` white rows of that layout: `top = missing // 2`, `bottom = missing - top` |
 | `threshold_table(threshold)` | function | The 256-entry lookup table of a threshold (`BLACK` or `WHITE` per luminance) |
 | `SUPPORTED_MODES` | constant | `("1", "L", "LA", "RGB", "RGBA", "P")` |
 | `DEFAULT_THRESHOLD` | constant | τ = 1/2 exactly, equal to `PrintOptions().threshold` |
@@ -629,13 +630,13 @@ pixels with it. Nothing is resized, rotated or cropped.
 | Name | Kind | Purpose |
 |---|---|---|
 | `prepare_image(image, combination, *, threshold=DEFAULT_THRESHOLD)` | function | Validates the image against a `ResolvedCombination` from `resolve`, converts it and pads it; returns a `PreparedImage` |
-| `PreparedImage` | read-only | `combination`, `model`, `media`, `threshold`, `width_dots`, `length_dots`, `content_length_dots`, `padding_dots`, `geometry` (a core `JobGeometry`), `to_image()` |
+| `PreparedImage` | read-only | `combination`, `model`, `media`, `threshold`, `width_dots`, `length_dots`, `content_length_dots`, `padding_dots`, `top_padding_dots`, `bottom_padding_dots`, `geometry` (a core `JobGeometry`), `to_image()` |
 
 Geometry rules, checked on the input's size before any pixel is converted (TC-IM-03):
 
 | Media | Width | Length |
 |---|---|---|
-| Continuous (`12` to `62`) | Must equal the documented printable width (106, 306, 413, 554, 590, 696 dots) | Above the model's maximum (11811 dots): rejected. Below the minimum (150 dots): padded with white rows **at the bottom** up to the minimum. Otherwise kept |
+| Continuous (`12` to `62`) | Must equal the documented printable width (106, 306, 413, 554, 590, 696 dots) | Above the model's maximum (11811 dots): rejected. Below the minimum (150 dots): centred: `top = missing // 2`, `bottom = missing - top`, so an odd extra row goes at the bottom (TC-IM-05, as Tusj does today). At or above the minimum: unchanged in size and placement |
 | Die-cut (`62x29`) | Must equal 696 dots | Must equal the printable length, 271 dots (not the 341-dot label) |
 
 A wrong size raises `ImageValidationError` naming the expected dots. The head width (720) and
@@ -724,8 +725,7 @@ PrentError                        .submission is always NOT_STARTED for the clas
   than `1`, `L`, `LA`, `RGB`, `RGBA` and `P` are rejected.
 - **Minimum-length padding is unverified.** Short continuous labels are padded to the model's
   documented minimum of 150 dots. Whether that minimum includes the feed margins is not
-  documented (BR-Q07) and needs BR-HW10. Padding is at the bottom (issue #21 decision), whereas
-  Tusj currently centres its content (TC-IM-05, see tusj-compatibility.md).
+  documented (BR-Q07) and needs BR-HW10. Padding is centred, as Tusj does today (TC-IM-05).
 - **Programming exceptions say nothing about the outcome.** An exception other than a
   `PrentError` raised during `print` does not establish that nothing printed.
 - **No per-copy outcomes.** A failed multi-copy job may have printed some labels.
@@ -806,7 +806,7 @@ with a printer or the `usblp` driver.
 | TC-IM-02 | Nothing is rotated; wrongly oriented images are rejected | Implemented and tested | Brother driver |
 | TC-IM-03 | Width, die-cut length and continuous maximum validated with `ImageValidationError`; never resized or cropped | Implemented; tested on both models and all seven media | Brother driver |
 | TC-IM-04 | `Threshold` semantics (*L*/255 < τ, exact); `to_monochrome` applies them with Pillow's `"L"` conversion and a lookup table, without dithering | Implemented; every grey level 0 to 255 tested against hand-derived boundaries | Brother driver |
-| TC-IM-05 | `prepare_image` pads continuous labels shorter than the model's minimum with white rows at the bottom; `PreparedImage.padding_dots` shows it | Implemented and tested. Bottom padding is the issue #21 decision, not Tusj's centring | BR-Q07 / BR-HW10 (does the minimum include feed?); Tusj adapts its preview to bottom padding |
+| TC-IM-05 | `prepare_image` centres continuous labels shorter than the model's minimum in white rows (odd extra row at the bottom); `PreparedImage.padding_dots`, `top_padding_dots` and `bottom_padding_dots` show it; labels already at the minimum, including ones Tusj has padded, are unchanged | Implemented; even and odd splits tested on both models and all six continuous media | BR-Q07 / BR-HW10 (does the minimum include feed?) |
 | TC-IM-06 | `to_monochrome` and `prepare_image` are deterministic; `Driver.prepare` must be | Implemented and tested; contract tested with a fake driver | Brother driver encoding |
 | TC-IM-08 | `PreparedImage.to_image()` returns the exact prepared content (after padding and thresholding) as a new image; `Printer.prepare` returns `PreparedJob.image` and `geometry` | Implemented and tested; contract tested | Brother driver puts it in `PreparedJob`; alignment (TC-IM-13) is not part of it |
 | TC-IM-11 | Transparency composited over opaque white with `Image.alpha_composite` | Implemented; tested for all 256 alpha levels and palette, `LA`, `RGBA` and transparency-key inputs | — |

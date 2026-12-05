@@ -249,14 +249,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (with or without transparency) to a new mode `"1"` image: transparency composited over
     white, Pillow's `"L"` luminance, black when *L* / 255 < τ exactly as `Threshold`, applied
     with a lookup table, no dithering. Other modes, multi-frame and empty images are rejected
-    with `ImageValidationError`. Also `check_image`, `pad_bottom`, `threshold_table`,
+    with `ImageValidationError`. Also `check_image`, `pad_centred`, `centred_padding`, `threshold_table`,
     `SUPPORTED_MODES`, `DEFAULT_THRESHOLD` (τ = 1/2), `BLACK` and `WHITE`. Pillow is imported
     lazily; without it, conversion raises `ConfigurationError` naming `prent[image]`.
   - `prent.drivers.brother_ql_raster.prepare_image` and `PreparedImage`: the image width must
     equal the documented printable width; die-cut images must match the printable length;
     continuous images over the model's maximum are rejected and those under the minimum are
-    padded with white rows at the bottom. `PreparedImage` owns its pixels, reports the
-    effective `JobGeometry` and the padding, and returns new copies for previews. No head
+    centred in white padding as Tusj does (`top = missing // 2`, odd extra row at the bottom);
+    images already at the minimum are unchanged. `PreparedImage` owns its pixels, reports the
+    effective `JobGeometry` and the top and bottom padding, and returns new copies for previews. No head
     alignment, byte order, encoding or driver registration.
   - Tests cover every grey level 0 to 255 against hand-derived boundaries, every alpha level,
     the supported and rejected modes, immutability, both models and all seven media.
@@ -304,7 +305,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `prent.drivers.brother_ql_raster`, `prent.imaging` is listed, the device-file module is
   `device_file`, and the USB transport selects interfaces from descriptors (decision 44).
 - Pillow is added to the `dev` dependency group so that tests use the real Pillow API.
-- `docs/tusj-compatibility.md`: TC-IM-05 records that Prent pads short continuous labels at the
-  bottom (issue #21 decision), not centred as Tusj does today.
+- `docs/tusj-compatibility.md`: TC-IM-05 keeps Tusj's centred minimum-length padding and records
+  the split of an odd extra row (bottom); risk R-21, raised against a withdrawn bottom-padding
+  specification, is resolved. D21-GEO and architecture decision 49 are amended accordingly.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

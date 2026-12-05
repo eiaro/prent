@@ -5,7 +5,8 @@ Input images are synthetic. Expected sizes are the documented dot values typed f
 docs/protocols/brother/models-and-media.md and docs/api.md, not read from the implementation:
 printable widths 106, 306, 413, 554, 590, 696 and 696 dots, the 62x29 printable length of 271
 dots, and continuous lengths of 150 to 11811 dots on both models. Nothing here touches
-hardware; padding position (bottom) is the maintainer's normative decision for issue #21.
+hardware. Padding is centred as Tusj does today (TC-IM-05): top = missing // 2, the odd row at
+the bottom; the expected splits below are worked out by hand.
 """
 
 from __future__ import annotations
@@ -130,33 +131,86 @@ def test_ql_700_die_cut_is_prepared_despite_br_c07() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Minimum-length padding (TC-IM-05, issue #21: white rows added at the bottom)
+# Minimum-length padding (TC-IM-05): centred, the odd row at the bottom
 # ---------------------------------------------------------------------------
+
+# (input length, top rows, bottom rows) for the 150-dot minimum, worked out by hand.
+SHORT = [
+    pytest.param(1, 74, 75, id="1: 149 missing, odd"),
+    pytest.param(2, 74, 74, id="2: 148 missing, even"),
+    pytest.param(75, 37, 38, id="75: 75 missing, odd"),
+    pytest.param(100, 25, 25, id="100: 50 missing, even"),
+    pytest.param(MIN_LENGTH - 1, 0, 1, id="149: 1 missing, to the bottom"),
+    pytest.param(MIN_LENGTH - 2, 1, 1, id="148: 2 missing, even"),
+]
 
 
 @pytest.mark.parametrize(("model", "media"), CONTINUOUS_COMBINATIONS)
-@pytest.mark.parametrize("length", [1, 2, 75, MIN_LENGTH - 1])
-def test_short_continuous_labels_are_padded_at_the_bottom(
-    model: str, media: str, length: int
+@pytest.mark.parametrize(("length", "top", "bottom"), SHORT)
+def test_short_continuous_labels_are_centred_in_white_padding(
+    model: str, media: str, length: int, top: int, bottom: int
 ) -> None:
     width = CONTINUOUS[media]
     prepared = prepare_image(Image.new("L", (width, length), 0), resolve(model, media))
     assert prepared.length_dots == MIN_LENGTH
     assert prepared.content_length_dots == length
-    assert prepared.padding_dots == MIN_LENGTH - length
+    assert prepared.padding_dots == top + bottom == MIN_LENGTH - length
+    assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (top, bottom)
     assert prepared.geometry == JobGeometry(width_dots=width, length_dots=MIN_LENGTH)
-    # The caller's rows stay at the top; every added row is white.
     assert pixels(prepared.to_image()) == bytes(
-        [BLACK] * (width * length) + [WHITE] * (width * (MIN_LENGTH - length))
+        [WHITE] * (width * top) + [BLACK] * (width * length) + [WHITE] * (width * bottom)
     )
 
 
 def test_padding_keeps_row_order_and_content() -> None:
-    size = (106, 10)
-    image = striped(size)
-    prepared = prepare_image(image, resolve("QL-700", "12"))
-    content = striped_expected(size, 128)
-    assert pixels(prepared.to_image()) == content + bytes([WHITE] * 106 * (MIN_LENGTH - 10))
+    size = (106, 10)  # 140 rows missing: 70 above, 70 below
+    prepared = prepare_image(striped(size), resolve("QL-700", "12"))
+    white_rows = bytes([WHITE] * 106 * 70)
+    assert pixels(prepared.to_image()) == white_rows + striped_expected(size, 128) + white_rows
+
+
+def test_odd_padding_puts_the_extra_row_at_the_bottom() -> None:
+    size = (306, 149 - 2 * 30)  # 89 rows; 61 missing: 30 above, 31 below
+    prepared = prepare_image(striped(size), resolve("QL-820NWB", "29"))
+    assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (30, 31)
+    above, below = bytes([WHITE] * 306 * 30), bytes([WHITE] * 306 * 31)
+    assert pixels(prepared.to_image()) == above + striped_expected(size, 128) + below
+
+
+@pytest.mark.parametrize(("model", "media"), CONTINUOUS_COMBINATIONS)
+def test_input_already_padded_by_tusj_is_unchanged(model: str, media: str) -> None:
+    """Tusj today centres a short label in 150 rows itself; Prent must not move it again."""
+    width = CONTINUOUS[media]
+    content = Image.new("L", (width, 20), 0)
+    tusj_padded = Image.new("L", (width, MIN_LENGTH), 255)
+    tusj_padded.paste(content, (0, 65))  # 130 missing: 65 above, 65 below
+    before = tusj_padded.tobytes()
+    prepared = prepare_image(tusj_padded, resolve(model, media))
+    assert prepared.length_dots == MIN_LENGTH
+    assert prepared.padding_dots == prepared.top_padding_dots == 0
+    assert prepared.bottom_padding_dots == 0
+    assert pixels(prepared.to_image()) == bytes(
+        [WHITE] * (width * 65) + [BLACK] * (width * 20) + [WHITE] * (width * 65)
+    )
+    assert tusj_padded.tobytes() == before
+
+
+def test_padded_preview_is_consistent_and_independent_of_the_input() -> None:
+    """TC-IM-06, TC-IM-08: every preview equals the prepared content; the input never changes."""
+    image = striped((696, 31))  # 119 missing: 59 above, 60 below
+    before = (image.mode, image.size, image.tobytes())
+    prepared = prepare_image(image, resolve("QL-820NWB", "62"))
+    assert (image.mode, image.size, image.tobytes()) == before
+    expected = (
+        bytes([WHITE] * 696 * 59) + striped_expected((696, 31), 128) + bytes([WHITE] * 696 * 60)
+    )
+    first = prepared.to_image()
+    assert pixels(first) == expected
+    first.paste(0, (0, 0, 696, 150))  # draw over a preview copy
+    image.paste((255, 255, 255), (0, 0, 696, 31))  # and over the original input
+    assert pixels(prepared.to_image()) == expected
+    again = prepare_image(striped((696, 31)), resolve("QL-820NWB", "62"))
+    assert again.to_image().tobytes() == prepared.to_image().tobytes()
 
 
 def test_padding_follows_the_model_minimum() -> None:
@@ -287,7 +341,7 @@ def test_prepared_image_is_read_only() -> None:
     with pytest.raises(AttributeError):
         del prepared._image
     assert "QL-700" in repr(prepared)
-    assert "padding_dots=0" in repr(prepared)
+    assert "padding_dots=0 (top 0, bottom 0)" in repr(prepared)
 
 
 def test_prepared_image_combination_is_the_resolved_one() -> None:

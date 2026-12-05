@@ -11,7 +11,8 @@ Media form          Rule on the image (width across the head, length along the f
 ==================  ===========================================================================
 both                The width must equal the media's documented printable width
 continuous          A length above the model's maximum is rejected. A length below the model's
-                    minimum is padded with white rows at the bottom, up to the minimum
+                    minimum is centred in white rows up to the minimum; an odd extra row
+                    goes at the bottom (TC-IM-05)
 die-cut             The length must equal the label's documented printable length
 ==================  ===========================================================================
 
@@ -37,7 +38,13 @@ from prent.core.driver import JobGeometry
 from prent.core.exceptions import ConfigurationError, ImageValidationError
 from prent.core.jobs import Threshold
 from prent.drivers.brother_ql_raster.catalog import ResolvedCombination
-from prent.imaging import DEFAULT_THRESHOLD, check_image, pad_bottom, to_monochrome
+from prent.imaging import (
+    DEFAULT_THRESHOLD,
+    centred_padding,
+    check_image,
+    pad_centred,
+    to_monochrome,
+)
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -55,8 +62,11 @@ class PreparedImage:
     - ``threshold``: the threshold that was applied.
     - ``width_dots`` and ``length_dots``: the effective raster size, after padding.
     - ``content_length_dots``: the length of the caller's image.
-    - ``padding_dots``: white rows added at the bottom (``length_dots - content_length_dots``);
-      0 unless a continuous label was shorter than the model's minimum length.
+    - ``padding_dots``: white rows added (``length_dots - content_length_dots``); 0 unless a
+      continuous label was shorter than the model's minimum length.
+    - ``top_padding_dots`` and ``bottom_padding_dots``: how those rows are split. The content
+      is centred: ``top = padding // 2``, the bottom gets the rest (TC-IM-05). The pixels given
+      to the constructor must follow this layout; :func:`prepare_image` produces it.
 
     Instances compare by identity.
 
@@ -116,7 +126,8 @@ class PreparedImage:
         return (
             f"{type(self).__name__}(model={self.model!r}, media={self.media!r}, "
             f"width_dots={self.width_dots}, length_dots={self.length_dots}, "
-            f"padding_dots={self.padding_dots}, threshold={self._threshold.value})"
+            f"padding_dots={self.padding_dots} (top {self.top_padding_dots}, bottom "
+            f"{self.bottom_padding_dots}), threshold={self._threshold.value})"
         )
 
     @property
@@ -156,8 +167,18 @@ class PreparedImage:
 
     @property
     def padding_dots(self) -> int:
-        """White rows added at the bottom to reach the model's minimum continuous length."""
+        """White rows added to reach the model's minimum continuous length, top and bottom."""
         return self.length_dots - self._content_length_dots
+
+    @property
+    def top_padding_dots(self) -> int:
+        """White rows above the content: ``padding_dots // 2``."""
+        return centred_padding(self._content_length_dots, self.length_dots)[0]
+
+    @property
+    def bottom_padding_dots(self) -> int:
+        """White rows below the content: the rest of ``padding_dots`` (the odd row, if any)."""
+        return centred_padding(self._content_length_dots, self.length_dots)[1]
 
     @property
     def geometry(self) -> JobGeometry:
@@ -184,7 +205,8 @@ def prepare_image(
     size is checked before any pixel is converted. The conversion is
     :func:`prent.imaging.to_monochrome` with *threshold* (default τ = 1/2;
     ``Threshold.from_luminance(180)`` for Tusj compatibility, D-T180). A continuous label
-    shorter than the model's minimum length is then extended with white rows at the bottom.
+    shorter than the model's minimum length is then centred in white rows up to the minimum,
+    with an odd extra row at the bottom. An image already at least as long is not moved.
 
     Deterministic: identical inputs give identical pixels. *image* is never modified.
 
@@ -206,7 +228,7 @@ def prepare_image(
     target_length = _target_length(combination, width, length)
     monochrome = to_monochrome(source, threshold)
     if target_length != length:
-        monochrome = pad_bottom(monochrome, target_length)
+        monochrome = pad_centred(monochrome, target_length)
     return PreparedImage(
         combination=combination,
         threshold=threshold,
