@@ -80,6 +80,22 @@ and *P-touch Template Command Reference* 1.00 (URLs in the README).
 | QL-800-series USB behaviour, Editor Lite, status differences | status-and-transports §1, §3.3 (Editor Lite undocumented) |
 | USB vendor/product identifiers | status-and-transports §3.1 |
 
+## USB
+
+Standards used by the USB transport (`src/prent/transports/usb.py`, issue #17). The transport
+uses only the interface class, subclass and protocol codes and the bulk-endpoint requirements
+below; it implements no printer command.
+
+| ID | Title | Publisher | Revision / date | Obtained from | SHA-256 | Terms | Reviewed for |
+|---|---|---|---|---|---|---|---|
+| `USBIF-PRINT-11` | Universal Serial Bus Device Class Definition for Printing Devices | USB Implementers Forum | Version 1.1, January 2000 | <https://www.usb.org/sites/default/files/usbprint11a021811.pdf>, 2026-12-05 | `d7c52da77bebf66c6f7888b5f3b5f297d631e399cab3f032e7c300e1d2eeb13f` | USB-IF document; not committed | §3.2 (interfaces: unidirectional with bulk OUT, bidirectional with bulk OUT and bulk IN, IEEE 1284.4; several printer interfaces as alternate settings), §5.3 (interface descriptor: class 07h, subclass 01h, protocol 01h/02h/03h, FFh vendor-specific), §5.4 (endpoints) |
+
+Values used: `bInterfaceClass` 07h, `bInterfaceSubClass` 01h, `bInterfaceProtocol` 01h
+(unidirectional) and 02h (bidirectional); protocol 03h (IEEE 1284.4) is deliberately not used
+because its data is framed by IEEE 1284.4, and other values are not defined for raw printing in
+this revision. The transfer-type and direction bits of endpoint descriptors are read as PyUSB
+defines them (`usb.util.ENDPOINT_TYPE_BULK`, `usb.util.ENDPOINT_IN`).
+
 ## Captured traffic
 
 Captured protocol traffic may confirm or supplement documented behaviour, under the fixture

@@ -11,8 +11,8 @@ Prent is MIT-licensed and independently maintained.
 > [!WARNING]
 > **Pre-release.** Prent `0.1.0.dev0` contains the protocol-independent core (the domain
 > model, the driver contract, the driver registry, the `Printer` facade, the transport contract
-> and a mock transport), a raw TCP transport and a Linux device-file transport. It ships no
-> printer drivers and no USB transport, and it cannot print anything on its own yet. Do not
+> and a mock transport), a raw TCP transport, a Linux device-file transport and a USB
+> transport. It ships no printer drivers and cannot print anything on its own yet. Do not
 > depend on it in production. See [ROADMAP.md](ROADMAP.md) for the planned milestones.
 
 ## Status
@@ -25,7 +25,7 @@ Prent is MIT-licensed and independently maintained.
 | Transport contract, connection parsing, mock transport | Implemented, tested in simulation ([transport development](docs/transport-development.md)) |
 | TCP transport | Implemented, tested with socket doubles and loopback servers, not with a printer ([TCP transport](docs/transport-development.md#tcp-transport)) |
 | Linux device-file transport | Implemented, tested with operating-system doubles and a local named pipe, not with a printer ([device-file transport](docs/transport-development.md#device-file-transport)) |
-| USB transport | Planned |
+| USB transport (optional, `prent[usb]`) | Implemented, tested with a fake PyUSB, not with a USB device or printer ([USB transport](docs/transport-development.md#usb-transport)) |
 | Brother QL raster driver | Planned |
 | Physical hardware verification | Not started |
 | Zebra, Intermec/Honeywell drivers | Future |
@@ -36,7 +36,9 @@ Status terms follow [AGENTS.md §21](AGENTS.md): *implemented*, *tested in simul
 ## Requirements
 
 - Python 3.11 or newer.
-- No runtime dependencies yet.
+- No mandatory runtime dependencies yet.
+- Optional: PyUSB for the USB transport (`prent[usb]`), plus a native USB backend such as
+  libusb 1.0 installed by the operator.
 
 ## Installation
 
@@ -45,6 +47,7 @@ no uv requirement:
 
 ```shell
 python -m pip install prent
+python -m pip install "prent[usb]"  # with the optional USB transport (PyUSB)
 ```
 
 ## Development
@@ -74,6 +77,7 @@ translated or used as a template.
 - [Architecture](docs/architecture.md)
 - [Public API: core SDK](docs/api.md)
 - [Driver development](docs/driver-development.md)
+- [Transport development](docs/transport-development.md)
 - [Protocol references](docs/protocol-references.md)
 - [Source provenance](docs/provenance.md)
 - [Hardware verification](docs/hardware-verification.md)

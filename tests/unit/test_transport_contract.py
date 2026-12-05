@@ -1,7 +1,8 @@
 """Transport contract types: capabilities, timeouts, readability and the factory protocol.
 
 TC-CN-08 (the architectural part: validated, documented timeouts with bounded defaults) and
-TC-ST-08 (per-transport reading capability). Enforcement by concrete transports belongs to
+TC-ST-08 (per-transport reading capability, and its one-way refinement by ``open()``,
+decision 43). Enforcement by concrete transports belongs to
 their own issues.
 """
 
@@ -16,6 +17,7 @@ from prent.transports import (
     DEFAULT_READ_TIMEOUT,
     DEFAULT_WRITE_TIMEOUT,
     ReadableTransport,
+    Transmission,
     Transport,
     TransportCapabilities,
     TransportFactory,
@@ -143,3 +145,64 @@ def test_mock_satisfies_the_protocols() -> None:
     assert isinstance(transport, Transport)
     assert isinstance(transport, ReadableTransport)
     assert callable(factory)
+
+
+# --- One-way refinement of reading (decision 43) ----------------------------------------------
+
+
+class RefinedOnOpen:
+    """A minimal transport that learns ``reading`` only in ``open()`` (as USB does)."""
+
+    def __init__(self, reading: Support) -> None:
+        self._established = reading
+        self.capabilities = TransportCapabilities(timeouts=Support.UNSUPPORTED)
+        self.data = b"\x80"
+
+    def open(self) -> None:
+        # A new immutable snapshot replaces the old one; timeouts are unchanged.
+        self.capabilities = TransportCapabilities(
+            reading=self._established, timeouts=self.capabilities.timeouts
+        )
+
+    def write(self, data: bytes | memoryview) -> int:
+        return len(data)
+
+    def read(self, max_bytes: int) -> bytes:
+        return self.data[:max_bytes]
+
+    def close(self) -> None:
+        return None
+
+    def __enter__(self) -> "RefinedOnOpen":
+        self.open()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+def test_readability_is_checked_at_call_time_after_open() -> None:
+    """Decision 43: require_readable and Transmission.read see the refined capability."""
+    transport = RefinedOnOpen(Support.SUPPORTED)
+    assert isinstance(transport, ReadableTransport)
+    with pytest.raises(UnsupportedCapabilityError):
+        require_readable(transport)  # UNKNOWN before open
+    with transport:
+        assert require_readable(transport) is transport
+        transmission = Transmission(transport, b"job")
+        transmission.send()
+        assert transmission.read(8) == b"\x80"
+    assert transport.capabilities.timeouts is Support.UNSUPPORTED
+
+
+def test_refinement_to_unsupported_rejects_reading_before_job_data() -> None:
+    with RefinedOnOpen(Support.UNSUPPORTED) as transport:
+        transmission = Transmission(transport, b"job")
+        with pytest.raises(UnsupportedCapabilityError) as caught:
+            transmission.read(8)
+        assert caught.value.submission is SubmissionState.NOT_STARTED

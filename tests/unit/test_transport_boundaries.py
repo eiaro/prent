@@ -12,6 +12,7 @@ STANDARD_LIBRARY = {
     "dataclasses",
     "enum",
     "errno",
+    "importlib",
     "ipaddress",
     "math",
     "os",
@@ -57,6 +58,14 @@ def test_transports_import_only_the_standard_library_core_and_themselves() -> No
                 assert imported.startswith(("prent.core", "prent.transports")), (name, imported)
             else:
                 assert top in STANDARD_LIBRARY, (name, imported)
+
+
+def test_only_the_usb_transport_loads_pyusb_and_only_lazily() -> None:
+    """PyUSB is optional (TC-CN-07): no module imports it at import time (checked above), and
+    only the USB transport names it, for the import made when a transport is constructed."""
+    for name, source in _modules():
+        mentions = "usb.core" in source or "usb.util" in source
+        assert mentions == (name == "usb.py"), name
 
 
 def test_transports_name_no_manufacturer() -> None:

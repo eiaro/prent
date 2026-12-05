@@ -191,6 +191,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeouts, error mapping, submission state and limitations. Architecture decision 42, approved
   before implementation. `docs/hardware-verification.md` lists what remains to verify with
   `usblp`.
+- USB transport (issue #17), in `prent.transports`: `UsbTransport` and `usb_transport_factory`
+  (and `prent.transports.usb.MAX_TRANSFER_SIZE`). Tested with a fake PyUSB only; not verified
+  with libusb, a USB device or a printer.
+  - Optional dependency: `pip install "prent[usb]"` installs PyUSB (`pyusb>=1.2.1`). PyUSB is
+    imported only when a transport is constructed; without it construction raises
+    `ConfigurationError`. A missing native backend is a `TransportConnectionError` from
+    `open()`.
+  - `open()` enumerates by vendor and product ID, matches serials exactly (an unreadable serial
+    never matches) and rejects several candidates with `ConfigurationError`.
+  - Interface and endpoints come from USB Printer Class descriptors of the active configuration
+    (class 07h, subclass 01h, protocol 01h or 02h; exactly one bulk OUT, plus one bulk IN for
+    bidirectional). Ambiguous, inconsistent or missing printer interfaces are rejected;
+    vendor-specific and IEEE 1284.4 interfaces are never selected; no manufacturer rules.
+  - Claims only the selected interface; detaches a kernel driver only when one is active and
+    the platform supports it, and reattaches only what it detached; releases and disposes on
+    success and failure, keeping the original error. Never resets, reconfigures, reconnects or
+    retransmits.
+  - Bulk transfers of at most 16384 bytes with confirmed partial counts; reads skip zero-length
+    packets within one deadline. Timeouts in whole milliseconds rounded up, never 0;
+    `capabilities.timeouts` is `UNSUPPORTED`.
+  - Errors are `NOT_STARTED` until the first bulk OUT transfer and `INTERRUPTED` from then on,
+    because a failed PyUSB transfer reports no count (D11-CERT).
+- `docs/transport-development.md`: a USB transport section. Architecture decisions 43 and 44.
+  `docs/protocol-references.md` registers the USB-IF Printer Class definition 1.1;
+  `docs/provenance.md` records it and the PyUSB dependency review.
+- CI installs the wheel in clean environments both without and with the `usb` extra.
 
 ### Changed
 
@@ -212,5 +238,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/architecture.md`, `docs/api.md`, `docs/driver-development.md`, README, ROADMAP and
   `docs/provenance.md` describe the transport layer; the open question on timeouts is replaced
   by decision 37 and a narrower question on per-printer timeouts.
+- Transport contract (decision 43, amending decision 33): `TransportCapabilities.reading` may
+  change once, from `UNKNOWN` to `SUPPORTED` or `UNSUPPORTED`, when `open()` succeeds; a failed
+  `open()` publishes nothing, the value is kept after `close()`, `timeouts` never changes and
+  capability objects stay immutable. `reading` describes byte reception only. Drivers check
+  readability after `open()`. Driver contract version 1 is unchanged.
+- USB interface and endpoint selection is made by the transport from standard descriptors
+  (decision 44), instead of being supplied by the driver as previously planned.
+- PyUSB is added to the `dev` dependency group so that tests check the real PyUSB API.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

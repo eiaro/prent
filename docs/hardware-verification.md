@@ -21,7 +21,8 @@ verify.
 - Captures promoted to committed test fixtures must meet the fixture rules in
   [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures).
 - How hardware tests are enabled (environment variables, command-line options) will be
-  defined together with the first concrete transport. The mock transport (issue #11) is
+  defined together with the first driver: no transport issue (TCP, device file, USB) added a
+  hardware test. The mock transport (issue #11) is
   simulation only: tests that use it are *tested in simulation*, never physical verification.
 
 ## Support levels
@@ -55,6 +56,27 @@ verify on hardware, recording kernel version, model and firmware:
 - whether `EAGAIN` and `poll()` readiness behave as expected while the printer is slow;
 - whether closing the descriptor right after a non-blocking write completes or discards the
   transfer still in progress (the last part of a job).
+
+## USB transport
+
+The USB transport (issue #17, decisions 43 and 44) is tested with a fake PyUSB only: fake
+devices, descriptors, configurations, interfaces, endpoints and backend. Never verified with
+libusb, the USB stack of any operating system, or a printer. To verify on hardware, recording
+operating system and version, libusb and PyUSB versions, model, firmware, and the descriptors
+the transport selected (interface, alternate setting, endpoints):
+
+- that enumeration, exact serial selection and the rejection of two identical printers without
+  a serial behave as documented;
+- which interface and endpoints are selected, and whether `reading` becomes `SUPPORTED`;
+- on Linux with `usblp` bound: that the kernel driver is detached and reattached afterwards,
+  and that `/dev/usb/lpN` returns; without permissions: that the error is actionable;
+- on Windows and macOS: which driver binding (for example WinUSB) works, and that no detach is
+  attempted;
+- partial counts, write timeouts (for example with the cover open or while the printer is
+  busy), disconnection during a job, and zero-length packets while reading status;
+- how long enumeration, claiming and cleanup take in practice, including with an
+  unresponsive device;
+- whether closing right after the last transfer can lose data.
 
 ## Planned for v0.1.0
 

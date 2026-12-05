@@ -51,7 +51,9 @@ Dependency rules:
 
 `import prent` must succeed with no hardware, no privileges and no optional dependencies
 installed. Unit tests enforce that `usb`, `PIL` and `serial` are not imported, and that
-`prent.core` imports only the standard library and other `prent.core` modules.
+`prent.core` imports only the standard library and other `prent.core` modules. The USB
+transport imports the optional PyUSB package only when a USB transport is constructed
+(decision 44).
 
 ## Responsibilities
 
@@ -116,21 +118,25 @@ shows exactly what will be printed.
 Implemented (issue #11): the contract, connection parsing, job transmission tracking and a mock
 transport. Implemented (issue #13): the TCP transport, module `tcp` (decision 41).
 Implemented (issue #15): the Linux device-file transport, module `device_file` (decision 42).
-Not implemented: the USB transport (M3 issue).
+Implemented (issue #17): the USB transport over optional PyUSB, module `usb` (decisions 43
+and 44).
 The contract is in [transport-development.md](transport-development.md).
 
 Byte pipes with an explicit, single-use lifecycle and per-operation timeouts. They report what
 they can do (`reading`, `timeouts`), report partial writes and partial reads, and never
-reconnect or resend. They know no manufacturer, model, media or command language; USB
-interface and endpoint selection is supplied by the driver, not hard-coded in the transport.
+reconnect or resend. They know no manufacturer, model, media or command language. The USB
+transport selects its interface and endpoints from standard USB Printer Class descriptors, with
+no manufacturer rules (decision 44; this replaces the earlier plan of driver-supplied
+selection).
 
 Modules: `base` (the `Transport` and `ReadableTransport` protocols, `TransportCapabilities`,
 `TransportTimeouts`, the `TransportFactory` protocol, `require_readable`), `connection`
 (`parse_connection` and the typed addresses), `transmission` (`Transmission`, the job-level
 tracker), `tcp` (`TcpTransport`, `tcp_transport_factory`), `device_file`
-(`DeviceFileTransport`, `device_file_transport_factory`) and `mock` (the scriptable mock
-transport and factory). `prent.transports` imports only
-the standard library and `prent.core`; the core never imports it.
+(`DeviceFileTransport`, `device_file_transport_factory`), `usb` (`UsbTransport`,
+`usb_transport_factory`) and `mock` (the scriptable mock transport and factory).
+`prent.transports` imports only the standard library and `prent.core`, apart from the lazy
+import of the optional PyUSB package in `usb`; the core never imports it.
 
 ```text
 Printer.print(job)                      prent.core: hands the job to the driver once
@@ -163,7 +169,7 @@ scaffold deliberately contains only `prent/__init__.py` and `prent/py.typed`.
 | Dependency | Use | Kind | Status |
 |---|---|---|---|
 | Pillow | image input and conversion | runtime | planned for M4 (or M2 if the job model needs it) |
-| PyUSB | USB transport | optional extra `usb` | planned for M3 |
+| PyUSB (`pyusb>=1.2.1`, BSD-3-Clause) | USB transport | optional extra `usb` | added in #17 (decision 44); also in the `dev` group so tests check the real API |
 
 Each new dependency needs a technical justification, licence review, maintenance assessment
 and compatibility review before it is added (AGENTS.md §16).
@@ -204,7 +210,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 30 | `PrintResult` keeps storing the exception object for now; its shallow immutability is a documented known API limitation (below) | Adopted (maintainer decision, 2026-12-05, #9) |
 | 31 | Driver identifiers are protocol-oriented (below). The Brother QL raster driver will be `brother_ql_raster` | Adopted (maintainer decision, 2026-12-05, #9) |
 | 32 | Prepared-job integrity: the payload is exactly `bytes` and is the only input to submission; the preview image is a new object (below) | Adopted (maintainer decision, 2026-12-05, #9) |
-| 33 | The transport contract is two structural protocols, `Transport` (write) and `ReadableTransport` (adds `read`), in `prent.transports`, which depends only on the core. Reading is optional; `TransportCapabilities.reading` says whether it may be used. Transport names are imported from `prent.transports`, not re-exported from `prent` | Adopted (maintainer decision, 2026-12-05, #11) |
+| 33 | The transport contract is two structural protocols, `Transport` (write) and `ReadableTransport` (adds `read`), in `prent.transports`, which depends only on the core. Reading is optional; `TransportCapabilities.reading` says whether it may be used. Transport names are imported from `prent.transports`, not re-exported from `prent`. Capabilities are constant for a transport's lifetime, except as amended by decision 43 | Adopted (maintainer decision, 2026-12-05, #11); amended by decision 43 (#17) |
 | 34 | Transports are single-use: open once, close once, never reopen. `close` is idempotent; `__exit__` never replaces a propagating exception with a close error, it adds a note (below) | Adopted (maintainer decision, 2026-12-05, #11) |
 | 35 | Transport errors state the **connection's** submission state: `NOT_STARTED` only when zero transfer on the connection is established, otherwise `INTERRUPTED`, never `COMPLETED` (below) | Adopted (maintainer decision, 2026-12-05, #11) |
 | 36 | Job-level submission state is kept by `Transmission`, a driver-side helper: partial writes are continued, a failed transmission is never resumed, reads never change the job state, transport contract violations raise `TransportContractError` and count as ambiguous (below) | Adopted (maintainer decision, 2026-12-05, #11) |
@@ -214,6 +220,8 @@ and compatibility review before it is added (AGENTS.md §16).
 | 40 | The driver, not the `Printer` facade, parses the connection string, because the core must not import transports and a future driver may accept other schemes. An invalid connection string is therefore detected at the first hardware operation, still before anything is sent | Adopted (maintainer decision, 2026-12-05, #11) |
 | 41 | TCP transport (below): standard-library sockets, one `send()` per `write()`, a shared connect deadline across resolved addresses, unbounded name resolution for host names reported as `timeouts=UNSUPPORTED`, `NOT_STARTED` only before the first `send()` call | Adopted (issue #13, 2026-12-05) |
 | 42 | Linux device-file transport (below): Linux only, rejected elsewhere at construction; one non-blocking write-only descriptor from `os.open()`; `os.write()` with `poll()` readiness waits inside one deadline per `write()`; `EAGAIN` keeps the connection's state; `reading` and `timeouts` `UNSUPPORTED` | Adopted (maintainer decision before implementation, 2026-12-05, #15) |
+| 43 | One-way refinement of `TransportCapabilities.reading` (below): `UNKNOWN` may become `SUPPORTED` or `UNSUPPORTED` exactly once, when `open()` succeeds; a new immutable snapshot replaces the old one; a failed `open()` publishes nothing; the value is kept after `close()`; `timeouts` never changes. Driver contract version 1 unchanged | Adopted (maintainer decision, 2026-12-05, #17) |
+| 44 | USB transport over optional PyUSB (below): `prent[usb]`, lazy import, enumeration and exact serial selection in `open()`, ambiguity rejected, raw USB Printer Class interface chosen from descriptors, only the selected interface claimed, kernel driver restored only if this transport detached it, bounded bulk transfers, `timeouts=UNSUPPORTED`, `INTERRUPTED` from the first bulk OUT transfer | Adopted (maintainer decision before implementation, 2026-12-05, #17) |
 
 ### Print execution contract (decision 20)
 
@@ -528,6 +536,72 @@ Approved by the maintainer before implementation as normative requirements (2026
   transfer still in progress at close is unverified (see
   [transport-development.md](transport-development.md#device-file-transport)).
 
+### Capability refinement (decision 43)
+
+Approved by the maintainer on 2026-12-05 for issue #17, amending decision 33.
+
+The conflict: decision 33 and `Transport.capabilities` required capabilities to be constant for
+a transport's lifetime, and construction may not perform I/O. A USB transport knows whether it
+can read (a bulk IN endpoint on the selected printer interface) only from the device's
+descriptors, which it reads in `open()`.
+
+- `reading` may change from `UNKNOWN` to `SUPPORTED` or `UNSUPPORTED` exactly once, when
+  `open()` succeeds. It never changes in any other way.
+- A failed `open()` does not publish partially established capabilities: the transport keeps
+  the object it had.
+- Once established, `reading` keeps its value, including after `close()`.
+- `timeouts` stays constant for the whole lifetime.
+- `TransportCapabilities` stays immutable: the transport replaces its snapshot, never mutates
+  it.
+- `reading` describes transport-level byte reception, not printer protocol or status support.
+- Drivers check readability after `open()` (`require_readable`); `Transmission.read` already
+  reads the capability at call time. The `Transport` protocol, `TransportCapabilities` and
+  driver contract version 1 are unchanged; only the documented rule changes.
+
+Rejected: reporting `UNKNOWN` permanently (status over USB would be impossible), and a
+caller-declared `reading` argument (new API and a default to choose).
+
+### USB transport (decision 44)
+
+Approved by the maintainer before implementation as normative requirements (2026-12-05).
+
+- **Public API and packaging.** `UsbTransport(address, timeouts=None)` and
+  `usb_transport_factory(address, timeouts)` in `prent.transports.usb`, exported from
+  `prent.transports`, using the existing `UsbAddress` and `TransportTimeouts`. PyUSB is the
+  optional extra `prent[usb]`; the base installation has no mandatory runtime dependency.
+  PyUSB is imported only when a transport is constructed. `Printer` and driver contract
+  version 1 are unchanged.
+- **Device selection.** No I/O at construction. `open()` enumerates by vendor and product ID.
+  A serial must match exactly; an unreadable serial never matches. Several candidates are a
+  `ConfigurationError`, never an arbitrary choice. Missing PyUSB (`ConfigurationError`),
+  missing native backend, missing or inaccessible devices (`TransportConnectionError`) and
+  ambiguity (`ConfigurationError`) are distinct, all `NOT_STARTED`.
+- **Interface and endpoint selection.** From descriptors of the active configuration only: USB
+  Printer Class (07h/01h) with protocol 01h or 02h; exactly one bulk OUT, and for 02h exactly
+  one bulk IN. Ambiguous or inconsistent printer interfaces, several printer interfaces, and the
+  absence of one are rejected. Bidirectional preferred, then the lowest alternate setting;
+  `SET_INTERFACE` only when the interface has several alternate settings. No vendor-specific
+  interface is selected and there is no mechanism to select one. No manufacturer rules. The
+  configuration is never changed and the device never reset.
+- **Resources.** Single use. Only the selected interface is claimed. A kernel driver is detached
+  only when one is active and the platform supports it, and reattached only if this transport
+  detached it. Cleanup releases what was acquired, in reverse order, on success and failure,
+  attempts every step, and keeps the original error (cleanup failures become notes). No reset,
+  reconnect or retransmission.
+- **Transfers.** PyUSB bulk transfers of at most 16384 bytes (`MAX_TRANSFER_SIZE`), returning
+  confirmed partial counts; reads return the first non-empty transfer within one deadline,
+  skipping zero-length packets. No printer command or status is interpreted.
+- **Timeouts.** Seconds become whole milliseconds rounded up, never 0 (PyUSB's "forever").
+  Applied to transfers and to PyUSB's requests in `open()`; the `connect` limit is checked
+  after `open()`'s steps. `timeouts=UNSUPPORTED`: enumeration, descriptor access, claiming
+  and cleanup are not claimed to be bounded. No threads or processes.
+- **Classification (D11-CERT).** As listed in the maintainer's requirements: timeout during a
+  write `TransportTimeoutError`, disconnection `TransportConnectionError`, other failures
+  `TransportError`, zero bytes `TransportConnectionError`, impossible counts
+  `TransportContractError`, all `INTERRUPTED` once a bulk OUT transfer was invoked, because a
+  failed PyUSB transfer reports no count. Read and cleanup failures keep the connection's
+  state. `COMPLETED` is never reported.
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
@@ -553,3 +627,7 @@ Resolved in #11 (maintainer approval, 2026-12-05): the transport contract and ti
 three lenient Tusj forms are rejected as approved exceptions to TC-CN-04; connection-scoped
 errors stay, with no per-call transfer metadata unless a concrete driver needs it; the timeout
 defaults are provisional; no driver contract version 2.
+
+Resolved in #17 (maintainer approval, 2026-12-05): how a transport reports `reading` when it is
+known only after `open()` (decision 43), and USB interface and endpoint selection from
+descriptors rather than from the driver (decision 44).

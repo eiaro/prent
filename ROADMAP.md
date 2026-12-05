@@ -70,8 +70,8 @@ The transport contract, connection-identifier parsing, job transmission tracking
 transport are implemented and tested in simulation (issue #11). See
 [docs/transport-development.md](docs/transport-development.md). The TCP transport is
 implemented and loopback-tested (issue #13). The Linux device-file transport is implemented and
-tested with operating-system doubles and a local named pipe (issue #15). The USB transport is not
-implemented yet.
+tested with operating-system doubles and a local named pipe (issue #15). The USB transport is
+implemented and tested with a fake PyUSB (issue #17).
 
 - Transport contract: single-use lifecycle, partial writes and reads, read-capable versus
   write-only transports, connection-scoped errors, job-level submission state, factories for
@@ -84,7 +84,10 @@ implemented yet.
   resolution of host names is not bounded, decision 41.)*
 - Linux device-file transport. *(Done, #15; Linux only, write-only, system calls not bounded,
   not verified with `usblp`, decision 42.)*
-- USB transport via optional PyUSB extra; driver-supplied interface/endpoint selection.
+- USB transport via optional PyUSB extra (`prent[usb]`). *(Done, #17; interface and endpoints
+  selected from USB Printer Class descriptors, not supplied by the driver; `reading` refined
+  once by `open()`; enumeration and claiming not bounded; not verified on hardware, decisions
+  43 and 44.)*
 - No automatic reconnect or retransmission after submission may have begun.
 
 ### M4 — Brother QL driver

@@ -85,6 +85,16 @@ class TransportCapabilities:
         every blocking operation. A transport that cannot bound an operation reports
         ``UNSUPPORTED`` or ``UNKNOWN`` and documents which operation can block.
 
+    ``reading`` describes transport-level byte reception only: it says nothing about whether
+    the printer's protocol offers status or what the bytes mean.
+
+    The object is immutable. A transport's ``capabilities`` are constant for its lifetime, with
+    one exception (decision 43): ``reading`` may change **once**, from ``UNKNOWN`` to
+    ``SUPPORTED`` or ``UNSUPPORTED``, when :meth:`Transport.open` succeeds, for a transport that
+    can only establish it from the connection (for example from USB descriptors). The
+    transport then replaces its snapshot with a new object. A failed ``open`` publishes
+    nothing, the established value is kept after ``close``, and ``timeouts`` never changes.
+
     Discovery, persistent connections and per-transport status availability are not modelled:
     capabilities are added when a real transport or driver needs them (AGENTS.md §9).
 
@@ -182,7 +192,12 @@ class Transport(Protocol):
 
     @property
     def capabilities(self) -> TransportCapabilities:
-        """What this transport can do. Constant for the transport's lifetime."""
+        """What this transport can do.
+
+        Constant for the transport's lifetime, except that ``reading`` may change once, from
+        ``UNKNOWN`` to ``SUPPORTED`` or ``UNSUPPORTED``, when :meth:`open` succeeds
+        (decision 43). Check readability after ``open`` for such a transport.
+        """
         ...
 
     def open(self) -> None:
