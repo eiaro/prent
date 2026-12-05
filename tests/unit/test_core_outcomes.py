@@ -25,6 +25,7 @@ from prent import (
     SubmissionState,
     Support,
     TransportConnectionError,
+    TransportContractError,
     TransportError,
     TransportTimeoutError,
     UnknownMediaError,
@@ -160,6 +161,7 @@ ALL_ERRORS = [
     TransportError,
     TransportConnectionError,
     TransportTimeoutError,
+    TransportContractError,
     ProtocolError,
     PrinterError,
 ]
@@ -216,7 +218,9 @@ def test_pre_submission_errors_report_not_started(error: PrentError) -> None:
     assert error.submission is SubmissionState.NOT_STARTED
 
 
-@pytest.mark.parametrize("error_type", [TransportError, ProtocolError, PrinterError])
+@pytest.mark.parametrize(
+    "error_type", [TransportError, TransportContractError, ProtocolError, PrinterError]
+)
 def test_submission_aware_errors_require_explicit_state(error_type: type[TransportError]) -> None:
     """TC-ST-04: transport, protocol and printer errors state how far submission got."""
     with pytest.raises(TypeError):

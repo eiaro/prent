@@ -21,7 +21,8 @@ verify.
 - Captures promoted to committed test fixtures must meet the fixture rules in
   [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures).
 - How hardware tests are enabled (environment variables, command-line options) will be
-  defined together with the first transport.
+  defined together with the first concrete transport. The mock transport (issue #11) is
+  simulation only: tests that use it are *tested in simulation*, never physical verification.
 
 ## Support levels
 

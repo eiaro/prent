@@ -1,0 +1,321 @@
+# Transport development
+
+Status: **transport contract, connection parsing, job transmission tracking and a mock
+transport implemented, tested in simulation** (issue
+[#11](https://github.com/eiaro/prent/issues/11)). Prent ships **no concrete transport** yet: TCP,
+USB and Linux device-file transports are separate M3 issues ([ROADMAP](../ROADMAP.md)). The
+contract is pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
+The maintainer approved the contract (decisions 33 to 40) on 2026-12-05.
+
+This guide is for authors of transports and for driver authors who use them. The public names
+are in [api.md](api.md#transports). The reasons behind the rules are in
+[architecture.md](architecture.md) (decisions 33 to 40).
+
+## What a transport is
+
+A transport moves **bytes** between Prent and one printer connection. It knows no manufacturer,
+model, media or command language. Everything that gives the bytes meaning belongs to the
+driver:
+
+| Transport | Driver |
+|---|---|
+| Connection lifecycle, resource ownership, cleanup | Which transport to use, and when to open and close it |
+| Writing bytes, reporting partial writes | Encoding the job; which bytes form the job |
+| Reading bytes, reporting partial reads | Assembling and interpreting status packets |
+| Enforcing per-operation timeouts | Deadlines across several operations (for example waiting for a status reply) |
+| Reporting transport failures with the connection's state | Classifying the *job's* outcome; page boundaries; print-completion evidence |
+| — | USB interface and endpoint selection, passed to the transport (USB issue) |
+
+Transports live in `prent.transports`, which imports only the standard library and
+`prent.core`. A test enforces this, and that the core never imports transports.
+
+## Connection identifiers
+
+`parse_connection(identifier)` turns a connection string into a typed address without any I/O:
+no name resolution, USB enumeration, device access or network communication. Each address keeps
+the original string verbatim as `identifier`; nothing is normalised. Malformed identifiers raise
+`ConfigurationError` (`submission=NOT_STARTED`).
+
+| Form | Address | Rules |
+|---|---|---|
+| `tcp://HOST` | `TcpAddress(host, port=9100)` | `HOST` is dotted-decimal IPv4 or an RFC 1123 host name (ASCII letters, digits, hyphens; labels 1–63; at most 253 characters). Names of only digits and dots must be valid IPv4 |
+| `tcp://HOST:PORT` | `TcpAddress(host, port)` | `PORT` is 1–65535 in ASCII digits; leading zeros are accepted |
+| `tcp://HOST:` | `TcpAddress(host, port=9100)` | An empty port means the default port, as in Tusj |
+| `usb://0xVVVV:0xPPPP` | `UsbAddress(vendor_id, product_id, serial=None)` | Exactly four hex digits after each lowercase `0x`, either case |
+| `usb://0xVVVV:0xPPPP/SERIAL` | `UsbAddress(..., serial)` | `SERIAL` is Python `[\w.-]+`, kept exactly |
+| `file:///dev/usb/lpN` | `DeviceFileAddress(path)` | `N` is ASCII digits; no other path. `path` is a `PurePosixPath` |
+
+Schemes are lowercase and exact. IPv6, user information, paths after the host, queries,
+fragments and other schemes are rejected. IPv6 is out of scope for now; `host` is a plain
+string, so a bracketed IPv6 form can be added later without changing `TcpAddress`. `DEFAULT_TCP_PORT` (9100) is a compatibility default
+(D4-9100), not a manufacturer value. Addresses compare by identifier: `tcp://h` and
+`tcp://h:9100` (and `tcp://h:`) name the same endpoint but are different identifiers.
+
+These rules accept every connection string Tusj v0.4.0 accepts (TC-CN-04), including
+`tcp://HOST:`, with three exceptions that Tusj accepts only through lenient checks
+([MG-07](tusj-compatibility.md#14-maintainer-decisions-2026-12-04)). The maintainer approved
+them on 2026-12-05 as intentional validation improvements (decision 38, D11-STRICT):
+
+| Tusj accepts | Prent | Reason |
+|---|---|---|
+| Non-ASCII digits in the port (for example Arabic-Indic or full-width) | rejected | Malformed port; some such values crash Tusj's own check |
+| Host name labels longer than 63 characters | rejected | Not an RFC 1123 host name (§3.4 says RFC 1123) |
+| Non-ASCII digits in `file:///dev/usb/lpN` | rejected | No such device name exists |
+
+**USB selection** (TC-CN-05), applied by the USB transport, not by parsing: with a serial, only
+a device whose vendor ID, product ID and serial all match is used. Without a serial, the device
+is used only when exactly one device matches the IDs; several matches are an error, never an
+arbitrary choice.
+
+## The contract
+
+`Transport` and `ReadableTransport` are structural `typing.Protocol`s, checked by mypy and, for
+member presence, by `isinstance`.
+
+```python
+class Transport(Protocol):
+    @property
+    def capabilities(self) -> TransportCapabilities: ...
+    def open(self) -> None: ...
+    def write(self, data: bytes | memoryview) -> int: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type, exc, traceback) -> None: ...
+
+
+class ReadableTransport(Transport, Protocol):
+    def read(self, max_bytes: int) -> bytes: ...
+```
+
+### Lifecycle
+
+- **Construction performs no I/O.** A `TransportFactory` builds the transport; it is not open.
+- **Single use.** `open()` once, then I/O, then `close()`. Opening twice, or after `close()`,
+  raises `RuntimeError`. A transport never reconnects; a new connection is a new transport,
+  created by the driver (decision 26).
+- **`open()`** establishes the connection within the `connect` timeout. On failure it raises
+  `TransportConnectionError` or `TransportTimeoutError` with `NOT_STARTED`, holds no resources
+  and counts as closed.
+- **`close()`** is idempotent, releases every resource, never transmits buffered data (writes
+  are not buffered in user space) and never blocks indefinitely. A failure is raised once, as a
+  `TransportError`, after releasing what it can.
+- **Context manager.** `__enter__` opens and returns the transport; `__exit__` closes it and
+  never suppresses an exception. If an exception is already propagating and `close()` fails
+  with a `TransportError`, the close error is added to the propagating exception as a note
+  instead of replacing it, so the original error and its submission state survive.
+- **Threads.** A transport is used by one thread. Different printers use different transports
+  (TC-CN-10).
+
+### Writing and partial writes
+
+`write(data)` returns how many bytes from the start of `data` the transport accepted: from 1 to
+`len(data)`, or it raises. Fewer than `len(data)` is a **partial write**; the caller continues
+with `data[count:]`. That is not a retransmission: those bytes were not accepted. An empty
+`data` raises `ValueError`.
+
+*Accepted* means handed to the operating system or device driver. Prent counts accepted bytes as
+**transmitted**. That is never evidence that the printer received, let alone printed, them
+(D4-PRT, MG-05).
+
+A transport never silently drops part of `data` and never reports bytes it did not accept.
+
+### Reading
+
+Only a transport whose `capabilities.reading` is `SUPPORTED` may be read. `read(max_bytes)`
+waits at most the `read` timeout for the first byte, then returns 1 to `max_bytes` bytes
+(possibly fewer: a **partial read**). It never returns `b""`: no data in time raises
+`TransportTimeoutError`, and a connection closed by the printer raises
+`TransportConnectionError`. Reading never transmits job data. A transport that receives
+zero-length packets meaning "no data yet" (documented for Brother QL USB during cooling) keeps
+waiting within the timeout instead of returning them.
+
+Write-only transports need not implement `read` at all. A transport whose `reading` is not
+`UNSUPPORTED` must implement it. `require_readable(transport)` returns the transport as a
+`ReadableTransport` or raises `UnsupportedCapabilityError` (`NOT_STARTED`) when reading is
+`UNSUPPORTED` or `UNKNOWN`.
+
+### Capabilities
+
+`TransportCapabilities(reading, timeouts)`, each a three-state `Support` defaulting to
+`UNKNOWN`:
+
+- `reading`: bidirectional communication is available (`SUPPORTED`), not available
+  (`UNSUPPORTED`), or not established (`UNKNOWN`, for example where reading is undocumented).
+- `timeouts`: the transport enforces its `TransportTimeouts` for every blocking operation. A
+  transport that cannot bound an operation says so and documents which one.
+
+Discovery, persistent connections and status availability per transport and model are not
+modelled; they are added when a transport or driver needs them.
+
+### Timeouts (TC-CN-08)
+
+`TransportTimeouts(connect=5.0, write=10.0, read=5.0)`, in seconds. Each value must be a finite,
+positive `int` or `float` (stored as `float`); zero, negatives, infinity, NaN and `bool` raise
+`ConfigurationError`. There is **no "wait forever"**.
+
+Each limit applies to **one call** of one operation:
+
+| Limit | Bounds |
+|---|---|
+| `connect` | One `open()` call as a whole, including any name resolution the transport performs |
+| `write` | How long one `write()` call may wait without accepting any byte. A call that makes progress returns a partial write, so this bounds a stall, not a whole job |
+| `read` | How long one `read()` call may wait for its first byte |
+
+There is no whole-job deadline in the transport contract. A job written in many calls may take
+longer than `write` in total; that is intended, because a large job on a slow printer is not a
+failure while it makes progress. A driver that needs a deadline across operations keeps its own
+with `time.monotonic()` and treats its expiry like any other failure, classified by job state.
+
+The defaults are **provisional, general-purpose** values that suit a blocking web request
+(TC-CN-08; approved 2026-12-05). They are not printer-specific and not verified on hardware; a
+printer that pauses (for example while cooling) may need longer values (BR-HW). Concrete
+transports enforce them in their own issues.
+
+Transport I/O timeouts are not printer processing deadlines. How long a printer may take to
+finish a job or report completion is a driver concern, kept separate from these limits.
+
+### Errors and submission state
+
+Operational failures raise `TransportError`, `TransportConnectionError` or
+`TransportTimeoutError`, with the underlying exception chained (`raise ... from exc`).
+
+A transport cannot know which of its bytes form a job, so the `submission` of its errors
+describes **the connection** (decision 35):
+
+| `submission` | Meaning |
+|---|---|
+| `NOT_STARTED` | The transport establishes that no byte written on this connection, including by the failing call, can have been transferred |
+| `INTERRUPTED` | Anything else: bytes were accepted earlier on this connection, or the failing call may have transferred some or all of its data |
+| `COMPLETED` | Never used by transports |
+
+A write failure is `INTERRUPTED` unless zero-byte transfer is **established**, for example
+because the failure happened before any data was handed to the operating system. When in doubt,
+report `INTERRUPTED`. This rule is conservative: an error that escapes a driver unclassified can
+never make a job that may have printed look as if it did not.
+
+Programming errors (writing before `open`, opening twice, reading a write-only transport, an
+empty write, a bad `max_bytes`) raise `RuntimeError`, `TypeError` or `ValueError`, never a
+`PrentError`: they say nothing about what reached the printer.
+
+### Factories and dependency injection
+
+```python
+class TransportFactory(Protocol):
+    def __call__(self, address: ConnectionAddress, timeouts: TransportTimeouts) -> Transport: ...
+```
+
+A factory selects and constructs a transport for a parsed address, with no I/O. If it cannot
+serve the address (unsupported scheme, missing optional dependency) it raises a `PrentError`
+with `NOT_STARTED`. Drivers receive their factory and timeouts at construction, so tests inject
+`MockTransportFactory` (decision 37). Prent has no default factory yet: there is no concrete
+transport for it to return.
+
+## Job transmission and submission certainty
+
+A transport's state is about one connection; a job's state is about one payload. A successful
+write does not complete a job that needs several writes, and a failed read must not erase what
+was sent. `Transmission(transport, payload)` keeps the job's state for the driver
+(decision 36):
+
+| Member | Purpose |
+|---|---|
+| `send(size=None)` | Write the next `size` payload bytes (all remaining by default), continuing partial writes until they are accepted |
+| `read(max_bytes)` | Read from the printer; failures carry the job's state |
+| `classify(error)` | Give any transport error raised during the submission (from `open`, `close`, ...) the job's state |
+| `state` | `NOT_STARTED`, `INTERRUPTED` or `COMPLETED` for the job |
+| `bytes_sent`, `remaining_bytes`, `total_bytes`, `failed` | Progress |
+
+Job state:
+
+| `state` | When |
+|---|---|
+| `NOT_STARTED` | No payload byte accepted, and no payload write failed ambiguously: **failure before any job data could have been transmitted** |
+| `INTERRUPTED` | Some payload bytes accepted, or a payload write failed without establishing zero transfer, and not all bytes confirmed: **none, some or all of the job may have been transmitted** |
+| `COMPLETED` | Every payload byte accepted: **transmission completed**. Not evidence of printing |
+
+Errors raised by `send` and `read` already carry the job's state. When it differs from the
+transport's, a new error of the same kind is raised with the transport's error as `__cause__`
+and the byte counts in its message. For example, a status read that times out after the whole
+job was sent is a `TransportTimeoutError` with `COMPLETED`, even though the transport reported
+`INTERRUPTED` for its connection.
+
+Rules that keep a submission from being repeated (TC-CN-09, MG-06):
+
+- After any failed write, `send` raises `RuntimeError` and writes nothing: **a transmission is
+  never resumed after a failure**, even one that established zero transfer.
+- Continuing a partial write is not retransmission: only bytes the transport did not accept are
+  offered again.
+- The transport is single-use, so it cannot be reopened, and nothing in Prent reconnects.
+- A transport that returns an impossible count from `write` (0 for non-empty data, negative,
+  more than offered, or not an `int`, `bool` included) raises `TransportContractError`, a
+  `TransportError` subclass that distinguishes a transport defect from expected operational
+  failures. The job is at least `INTERRUPTED`; the bad count is never added, so it cannot loop
+  or report completion, and nothing is written again. A `read` that returns anything other than
+  1 to `max_bytes` bytes raises it too, with the job's state unchanged. An unexpected exception
+  from `write` (for example `OSError` or `KeyboardInterrupt`) propagates unchanged and leaves
+  the job `INTERRUPTED`.
+- Cleanup cannot erase or downgrade certainty: `classify` never lowers a job state the
+  `Transmission` already established, and a close failure while another error propagates is a
+  note on that error, not a replacement.
+- Reading a transport that cannot be read raises `UnsupportedCapabilityError` before any job
+  data is sent, and `DriverContractError` with the job's state afterwards, so that the defect
+  cannot look like a failure before submission.
+
+Known limitation: bytes that a driver writes on the same connection *outside* the
+`Transmission` (for example a status request before the job) make the transport report
+`INTERRUPTED` for later failures. If the job's first write then fails with zero transfer
+established, the job is still reported `INTERRUPTED`: conservative, but less precise than it
+could be. See decision 35.
+
+How a driver uses this is in
+[driver-development.md](driver-development.md#using-transports-in-submit).
+
+## Mock transport
+
+`prent.transports.mock` provides a deterministic, in-memory transport for driver tests
+(TC-PK-06). It never sleeps, touches no network or device and interprets no printer command.
+
+```python
+from prent import TransportTimeoutError
+from prent.transports.mock import MockFailure, MockTransport, MockTransportFactory
+
+transport = MockTransport(
+    writes=[512, MockFailure(error=TransportTimeoutError, ambiguous=True, delivered=100)],
+    reads=[b"\x80\x20", b"rest of a reply"],
+)
+factory = MockTransportFactory(transport)  # inject into the driver under test
+```
+
+| Feature | How |
+|---|---|
+| Record transmitted bytes | `written` (accepted), `received` (accepted plus ambiguous deliveries), `offered` (each `write` call's data) |
+| Partial writes | An `int` write step accepts at most that many bytes |
+| Scripted and partial reads | `bytes` read steps, returned at most `max_bytes` at a time; an exhausted script times out |
+| Connection failures | `open_failure=MockFailure(error=TransportConnectionError, cause=OSError(...))` |
+| Read and write timeouts | `MockFailure(error=TransportTimeoutError)` as a read or write step |
+| Confirmed pre-transmission failure | `MockFailure(...)` as a write step (`ambiguous=False`, the default) |
+| Ambiguous transmission failure | `MockFailure(..., ambiguous=True, delivered=0 \| n \| None)`: none, some or all of the call reached the simulated printer |
+| Close failures | `close_failure=MockFailure(...)` |
+| Write-only transports | `reading=Support.UNSUPPORTED` (or `UNKNOWN`) |
+| Cleanup verification | `calls`, `is_open`, `closed`, `unused_writes`, `unused_reads` |
+| Factory injection | `MockTransportFactory(*transports)` hands them out in order, records `requests` (address and timeouts) and raises `RuntimeError` on an unexpected extra connection |
+
+The mock follows the connection rule above for the `submission` of the errors it raises. It
+is not thread-safe.
+
+## Writing a concrete transport
+
+When the TCP, USB and device-file issues implement transports:
+
+- Implement the protocol; do not inherit from a Prent class.
+- Construct without I/O. Import optional dependencies (PyUSB) lazily, so that `import prent`
+  and `import prent.transports` never need them (TC-CN-07, TC-PK-05).
+- Enforce every timeout, or report `timeouts` as not `SUPPORTED` and document the gap.
+- Do not buffer writes in user space. Report partial writes honestly.
+- Wrap `OSError` and library exceptions in `TransportError` subclasses with the cause chained.
+- Report `NOT_STARTED` only when zero transfer on the connection is established.
+- Never retry a write, reconnect or resend. Bounded retries of `open()` before any byte is
+  written may be added only by an approved, explicit policy.
+- Keep no printer-specific logic. Device-specific USB interface and endpoint choices are
+  supplied by the driver.
+- Test with local test servers and fakes; never with real printers by default.

@@ -625,6 +625,7 @@ Potential categories:
 - `TransportError`
 - `TransportConnectionError` (not `ConnectionError`, which would shadow the Python built-in)
 - `TransportTimeoutError`
+- `TransportContractError` (a transport broke the transport contract; distinct from operational transport failures)
 - `ProtocolError`
 - `PrinterError`
 - `InvalidPrintResultError` (also a `ValueError`; invalid or inconsistent `PrintResult` construction)

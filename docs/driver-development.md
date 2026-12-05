@@ -1,7 +1,9 @@
 # Driver development
 
 Status: **driver contract version 1, implemented and tested in simulation with fake drivers**
-(issue [#9](https://github.com/eiaro/prent/issues/9)). Prent ships no driver yet. The contract is
+(issue [#9](https://github.com/eiaro/prent/issues/9)). The transport contract that drivers use
+is from issue [#11](https://github.com/eiaro/prent/issues/11) and leaves contract version 1
+unchanged. Prent ships no driver and no concrete transport yet. The contract is
 pre-1.0 and may change; every change increments `DRIVER_CONTRACT_VERSION` and is recorded in
 [CHANGELOG.md](../CHANGELOG.md).
 
@@ -173,7 +175,7 @@ Transmit the job **once**. Never reconnect and resend after transmission may hav
 |---|---|
 | Could not connect; nothing sent | Raise `TransportConnectionError(..., submission=NOT_STARTED)` |
 | Other known failure before the first byte | Raise the matching `PrentError` (`NOT_STARTED`) |
-| Failure during the first write | `INTERRUPTED`, unless the transport establishes that no job data was transmitted |
+| Failure during the first write | `INTERRUPTED`, unless the transport establishes that no job data was transmitted (then raise it: `NOT_STARTED`) |
 | Failure after part of the job was written | Return `PrintResult(UNKNOWN, INTERRUPTED, error)` |
 | Printer reported an error during or after the job | Return `PrintResult(FAILED, submission, PrinterError(..., conditions=...))`; partial output is possible |
 | Everything written; no completion evidence | Return `PrintResult(SENT, COMPLETED)` |
@@ -203,16 +205,87 @@ Prent also normalises what you raise, as a safety net:
 Copies are part of the job and are transmitted as one submission (TC-PJ-01). Per-copy outcome
 reporting is not part of contract version 1.
 
+## Using transports in submit
+
+Drivers talk to printers only through the transport contract
+([transport-development.md](transport-development.md)). Take a `TransportFactory` and
+`TransportTimeouts` as constructor arguments, so that tests can inject
+`MockTransportFactory` (dependency injection). Keep no transport on the driver object: create
+one per hardware operation (decision 26) and use it once.
+
+```python
+from prent import PreparedJob, PrintOutcome, PrintResult, SubmissionState, TransportError
+from prent.transports import (
+    Transmission,
+    TransportFactory,
+    TransportTimeouts,
+    parse_connection,
+)
+
+
+class ExampleDriver:
+    def __init__(
+        self,
+        transport_factory: TransportFactory,  # in a real driver, default to Prent's factory
+        timeouts: TransportTimeouts | None = None,
+    ) -> None:
+        self._factory = transport_factory
+        self._timeouts = timeouts or TransportTimeouts()
+
+    def submit(self, job: PreparedJob, connection: str) -> PrintResult:
+        address = parse_connection(connection)  # ConfigurationError: nothing was sent
+        transport = self._factory(address, self._timeouts)  # no I/O yet
+        transmission = Transmission(transport, job.payload)
+        try:
+            with transport:  # open: TransportConnectionError, NOT_STARTED
+                transmission.send()  # the whole payload, continuing partial writes
+        except TransportError as exc:
+            error = transmission.classify(exc)  # the job's state, not the connection's
+            if error.submission.may_have_reached_printer:
+                return PrintResult(PrintOutcome.UNKNOWN, error.submission, error)
+            if error is exc:
+                raise
+            raise error from exc
+        return PrintResult(PrintOutcome.SENT, SubmissionState.COMPLETED)
+```
+
+Rules:
+
+- **Parse in the driver.** `Printer` passes the connection string verbatim and does not parse
+  it (decision 40). Accept only the schemes your driver can serve; reject others with
+  `ConfigurationError` before creating a transport.
+- **One `Transmission` per submission, for every write and read of the job.** It continues
+  partial writes, never resumes after a failed write, and gives each error the job's
+  submission state. A successful write does not complete a job that needs more writes; a failed
+  read does not erase what was sent.
+- **Classify every `TransportError`**, including those from `open` and `close`, with
+  `transmission.classify`. Raise it when it is `NOT_STARTED`; otherwise return a result.
+  Returning `UNKNOWN` with `COMPLETED` after a failed status read is correct: everything was
+  sent, completion is unknown.
+- **Read only when it is supported.** Check `transport.capabilities.reading` (or the model's
+  `status_reporting`) *before* sending. A write-only transport gives `SENT` (D4-SENT).
+  `transmission.read` on a transport that cannot be read raises `DriverContractError` once job
+  data may have been sent.
+- **Assemble messages from partial reads.** `read(n)` may return fewer than `n` bytes. Keep a
+  monotonic deadline of your own if a reply may take longer than one `read` timeout.
+- **Never reconnect, rewrite or resend.** Not after a timeout, not after a zero-transfer
+  failure. Retrying is the application's decision.
+- **Prefer writing control bytes through the job payload.** Bytes written on the same
+  connection outside the `Transmission` make a later zero-transfer failure count as
+  `INTERRUPTED` (a conservative, documented limitation).
+
 ## Connection tests and status
 
 `test_connection` returns `None` when the printer is reachable and raises `TransportError`
-(`NOT_STARTED`) when it is not. It must not print.
+(`NOT_STARTED`) when it is not. It must not print. With transports: parse the connection,
+create a transport, open and close it (`with transport: pass`), and transmit no job data.
 
 `query_status` returns `PrinterStatus(errors=(PrinterCondition(code, description), ...))`.
 Condition codes are stable, machine-readable identifiers that you define and document. Prent
 calls `query_status` only when the model's `status_reporting` is `SUPPORTED`. Raise
 `UnsupportedCapabilityError` when status cannot be read over the given connection (for example
-over a write-only transport; TC-ST-08).
+over a write-only transport; TC-ST-08). Use `require_readable(transport)`, which raises that
+error for a transport whose `reading` is not `SUPPORTED`.
 
 ## Registering a driver
 
@@ -279,8 +352,14 @@ deprecation policy for third-party drivers is planned for v1.0.0 (ROADMAP).
 - Unit-test `models`, `media`, `resolve` and `prepare` without hardware. Assert exact error
   types for unknown, unsupported and incompatible identifiers.
 - Test encoding byte for byte against fixtures with documented provenance (AGENTS.md §17).
-- Test `submit` with a fake or mock transport for every row of the submission table above,
-  including failures during the first write.
+- Test `submit` with `prent.transports.mock` for every row of the submission table above:
+  connection refused (`open_failure`), a confirmed first-write failure (`MockFailure()`), an
+  ambiguous first-write failure delivering none, some and all of the call
+  (`MockFailure(ambiguous=True, delivered=...)`), a failure after a partial write, partial
+  writes and reads, read timeouts after complete transmission, and close failures. Assert
+  `written`, `received` and `calls`, and that the factory was called once (no reconnect).
+  `tests/support/transport_drivers.py` and `tests/integration/test_transport_submission.py`
+  show the pattern with a fictional protocol.
 - Hardware tests are opt-in (`-m hardware`), need explicit printer selection and are recorded in
   [hardware-verification.md](hardware-verification.md).
 

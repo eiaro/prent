@@ -3,10 +3,14 @@
 Status: **partly implemented**. The protocol-independent core domain model (issue
 [#7](https://github.com/eiaro/prent/issues/7)) and the driver contract, driver registry and
 `Printer` facade (issue [#9](https://github.com/eiaro/prent/issues/9)) are implemented and
-tested in simulation with fake drivers. Their public API is documented in [api.md](api.md), the
-driver contract in [driver-development.md](driver-development.md). Transports and drivers are
-still **proposed**: they are named here to show responsibilities and boundaries, not to fix
-signatures, and each will be decided in its own issue with tests.
+tested in simulation with fake drivers. The transport contract, connection parsing, job
+transmission tracking and the mock transport (issue
+[#11](https://github.com/eiaro/prent/issues/11)) are implemented and tested in simulation. Their
+public API is documented in [api.md](api.md), the driver contract in
+[driver-development.md](driver-development.md) and the transport contract in
+[transport-development.md](transport-development.md). Concrete transports (TCP, USB, device
+file) and drivers are still **proposed**: they are named here to show responsibilities and
+boundaries, and each will be decided in its own issue with tests.
 
 ## Goals
 
@@ -109,15 +113,37 @@ shows exactly what will be printed.
 
 ### Transports (`prent.transports`)
 
-Byte pipes with explicit lifecycle and timeouts. They report what they can do (write-only vs
-bidirectional, timeouts, discovery, persistence, status availability), detect and report
-partial writes, and never reconnect-and-resend after a submission may have started. USB
-interface/endpoint selection is supplied by the driver, not hard-coded in the transport.
+Implemented (issue #11): the contract, connection parsing, job transmission tracking and a mock
+transport. Not implemented: the concrete TCP, USB and Linux device-file transports (M3 issues).
+The contract is in [transport-development.md](transport-development.md).
+
+Byte pipes with an explicit, single-use lifecycle and per-operation timeouts. They report what
+they can do (`reading`, `timeouts`), report partial writes and partial reads, and never
+reconnect or resend. They know no manufacturer, model, media or command language; USB
+interface and endpoint selection is supplied by the driver, not hard-coded in the transport.
+
+Modules: `base` (the `Transport` and `ReadableTransport` protocols, `TransportCapabilities`,
+`TransportTimeouts`, the `TransportFactory` protocol, `require_readable`), `connection`
+(`parse_connection` and the typed addresses), `transmission` (`Transmission`, the job-level
+tracker) and `mock` (the scriptable mock transport and factory). `prent.transports` imports only
+the standard library and `prent.core`; the core never imports it.
+
+```text
+Printer.print(job)                      prent.core: hands the job to the driver once
+  └─ driver.submit(job, connection)     the driver owns the connection lifecycle
+       ├─ parse_connection(connection)  pure; ConfigurationError, NOT_STARTED
+       ├─ factory(address, timeouts)    no I/O; injected into the driver
+       ├─ Transmission(transport, payload)
+       └─ with transport:               open → send / read → close (single use)
+            transmission.send()         job state: NOT_STARTED / INTERRUPTED / COMPLETED
+            transmission.read(n)        read failures keep the job state
+```
 
 Connection identifiers keep the conventions Tusj already uses:
 
 ```text
 tcp://192.168.1.100:9100
+tcp://printer.example.local          (port 9100)
 usb://0x04f9:0x209d
 usb://0x04f9:0x209d/SERIALNUMBER
 file:///dev/usb/lp0
@@ -174,6 +200,14 @@ and compatibility review before it is added (AGENTS.md §16).
 | 30 | `PrintResult` keeps storing the exception object for now; its shallow immutability is a documented known API limitation (below) | Adopted (maintainer decision, 2026-12-05, #9) |
 | 31 | Driver identifiers are protocol-oriented (below). The Brother QL raster driver will be `brother_ql_raster` | Adopted (maintainer decision, 2026-12-05, #9) |
 | 32 | Prepared-job integrity: the payload is exactly `bytes` and is the only input to submission; the preview image is a new object (below) | Adopted (maintainer decision, 2026-12-05, #9) |
+| 33 | The transport contract is two structural protocols, `Transport` (write) and `ReadableTransport` (adds `read`), in `prent.transports`, which depends only on the core. Reading is optional; `TransportCapabilities.reading` says whether it may be used. Transport names are imported from `prent.transports`, not re-exported from `prent` | Adopted (maintainer decision, 2026-12-05, #11) |
+| 34 | Transports are single-use: open once, close once, never reopen. `close` is idempotent; `__exit__` never replaces a propagating exception with a close error, it adds a note (below) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 35 | Transport errors state the **connection's** submission state: `NOT_STARTED` only when zero transfer on the connection is established, otherwise `INTERRUPTED`, never `COMPLETED` (below) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 36 | Job-level submission state is kept by `Transmission`, a driver-side helper: partial writes are continued, a failed transmission is never resumed, reads never change the job state, transport contract violations raise `TransportContractError` and count as ambiguous (below) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 37 | Timeouts are per operation (`connect`, `write` as a stall limit, `read`), finite and positive, defaulting to 5 s, 10 s and 5 s. Drivers receive a transport factory and timeouts at construction (dependency injection); driver contract version 1 is unchanged (below) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 38 | Connection parsing accepts Tusj's forms, verbatim, including `tcp://HOST:` as the default port; three lenient Tusj cases are rejected as approved exceptions to TC-CN-04 (below) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 39 | The mock transport ships in the wheel as `prent.transports.mock`, a public test helper (TC-PK-06) | Adopted (maintainer decision, 2026-12-05, #11) |
+| 40 | The driver, not the `Printer` facade, parses the connection string, because the core must not import transports and a future driver may accept other schemes. An invalid connection string is therefore detected at the first hardware operation, still before anything is sent | Adopted (maintainer decision, 2026-12-05, #11) |
 
 ### Print execution contract (decision 20)
 
@@ -320,6 +354,108 @@ keeps its traceback (and the frames it references) alive as long as the result; 
 updates its traceback. No refactoring is planned. A serialisable error summary can be added
 later if an application needs one.
 
+### Transport lifecycle (decision 34)
+
+- A transport object serves one connection. Construction (by a `TransportFactory`) performs no
+  I/O. `open()` establishes the connection; if it fails, the transport holds nothing and counts
+  as closed.
+- `open()` a second time, or after `close()`, raises `RuntimeError`. A closed transport cannot
+  reconnect, so a reconnect-and-resend cannot happen by accident inside a transport (TC-CN-09).
+  Each hardware operation creates a new transport (decision 26).
+- `close()` is idempotent and does not transmit: writes are not buffered in user space.
+- `with transport:` opens and closes. If an exception is propagating and closing also fails, the
+  close error is added as a note to the propagating exception. Replacing it would lose the
+  original error's type and submission state.
+
+### Connection-scoped transport errors (decision 35)
+
+A transport cannot tell job bytes from other bytes, and an error that escapes a driver
+unclassified is handled by the facade as it stands. Transport errors therefore describe the
+connection: `NOT_STARTED` only when the transport establishes that no byte written on this
+connection, including by the failing call, can have been transferred; otherwise `INTERRUPTED`.
+A transport never reports `COMPLETED`.
+
+The alternative, errors that describe only the failing call, is more precise but unsafe by
+default: a driver that writes a job in two calls and lets a "nothing sent by this call" error
+escape would make a half-sent job look `NOT_STARTED`, and an application might print it again.
+
+Cost: if a driver writes other bytes before the job on the same connection (for example a status
+request), and the job's first write then fails with zero transfer established, the job is
+reported `INTERRUPTED` although it cannot have printed. This is conservative and documented as a
+known limitation. A precise per-call indicator can be added if the Brother driver needs it.
+
+### Job transmission (decision 36)
+
+`Transmission(transport, payload)` records which payload bytes the transport accepted and
+classifies every failure during a submission by the **job's** state:
+
+| Job state | When |
+|---|---|
+| `NOT_STARTED` | No payload byte accepted and no ambiguous payload write |
+| `INTERRUPTED` | Some payload bytes accepted, or a payload write failed without establishing zero transfer, and not all confirmed |
+| `COMPLETED` | All payload bytes accepted; not evidence of printing |
+
+- A partial write is continued with the bytes not accepted: that is not a retransmission.
+- After any failed write the transmission never writes again (`RuntimeError`), even when the
+  failure established zero transfer. Retrying is the application's decision, through a new
+  `print` call.
+- A read never changes the job state: a status read that fails after the whole job was sent is
+  `COMPLETED`, not `NOT_STARTED` or `INTERRUPTED`.
+- An error whose state differs from the job's is re-raised as a new error of the same kind
+  (`TransportTimeoutError`, `TransportConnectionError`, `TransportError`) with the transport's
+  error as `__cause__`; otherwise the same object is raised.
+- A transport that breaks the contract during a write leaves the job `INTERRUPTED` and the
+  transmission finished. An impossible byte count (zero for non-empty data, negative, more than
+  offered, or not an `int`, `bool` included) raises `TransportContractError`, a
+  `TransportError` subclass that tells a transport defect apart from expected operational
+  failures; it is never looped on, never counted towards completion and never followed by
+  another write. An unexpected exception from `write` propagates unchanged. Reading a
+  transport that cannot be read after job data was sent raises `DriverContractError` with the
+  job's state.
+
+`Transmission` is a helper, not a requirement of driver contract version 1; drivers are
+documented to use it ([driver-development.md](driver-development.md#using-transports-in-submit)).
+
+### Timeouts (decision 37, TC-CN-08)
+
+- `TransportTimeouts(connect, write, read)` in seconds; each must be finite and positive. There
+  is no "wait forever".
+- Each limit bounds **one call**: `connect` bounds one `open()`; `write` bounds how long one
+  `write()` may wait without accepting a byte (a stall limit, since progress returns a partial
+  write); `read` bounds how long one `read()` waits for its first byte.
+- There is no whole-job deadline in the transport contract. A long job that keeps making
+  progress is not a failure. A driver that needs a limit across operations keeps its own
+  monotonic deadline.
+- Defaults are 5 s, 10 s and 5 s: **provisional, general-purpose** values chosen to fit a
+  blocking web request (approved 2026-12-05). They are not printer-specific and not verified on
+  hardware.
+- Transport I/O timeouts are separate from printer processing deadlines (for example how long a
+  printer may take to report completion). Those belong to the driver.
+- Timeouts reach the transport through the driver: a driver is constructed with a
+  `TransportFactory` and `TransportTimeouts`, and passes both on each hardware operation. This
+  keeps driver contract version 1 unchanged. Installed plugins are constructed without
+  arguments and therefore use the defaults; an application that needs other values registers a
+  configured driver object explicitly. Per-printer or per-call timeouts through `Printer` would
+  change the driver contract; the maintainer decided not to introduce them in #11.
+- Enforcement belongs to the concrete transports' issues. A transport that cannot enforce a
+  limit reports `timeouts` as not `SUPPORTED`.
+
+### Connection identifiers (decision 38)
+
+- Accepted: `tcp://HOST[:PORT]` (IPv4 or RFC 1123 host name; port 1–65535, default 9100;
+  an empty port, `tcp://HOST:`, also means 9100, as in Tusj),
+  `usb://0xVVVV:0xPPPP[/SERIAL]` (serial `[\w.-]+`), `file:///dev/usb/lpN`. These are Tusj's
+  forms (tusj-compatibility.md §3.4), checked against Tusj `release/v0.4.0`.
+- The identifier is kept verbatim in the parsed address; nothing is normalised and no default
+  port is written into it. `PrinterConfig.connection` is unchanged.
+- Parsing performs no I/O.
+- Approved exceptions to "anything Tusj accepts still parses" (TC-CN-04), recorded as
+  intentional validation improvements (MG-07): non-ASCII digits in the TCP port, non-ASCII
+  digits in `lpN`, and host name labels longer than 63 characters. They are rejected.
+- IPv6 is not accepted in #11. `TcpAddress.host` is a plain string, so a bracketed form can be
+  added later without changing the type. No other scheme (serial, `socket://`, ...) is accepted
+  until the roadmap needs it.
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
@@ -328,9 +464,20 @@ later if an application needs one.
 - How TC-MD-02 (feed before and after an endless label) is exposed: per decision 21 it must not
   be a universal field. It may become driver-specific information on the target or the prepared
   job when the Brother driver needs it.
-- Connection and operation timeouts (TC-CN-08) are not part of driver contract version 1. They
-  belong to the transport contract (M3) and may add an argument to the hardware operations.
+- Per-printer or per-call timeouts through `Printer` (TC-CN-08). Not introduced in #11
+  (maintainer decision): decision 37 gives timeouts to the driver at construction, so an
+  installed plugin uses the defaults unless the application registers a configured driver.
+  Passing them through `Printer` would need driver contract version 2; revisit only with a
+  concrete requirement.
+- Whether `Printer` should validate the connection string at construction (decision 40). That
+  would need a driver hook (contract version 2), because the core must not import transports.
 
 Resolved in #9: the driver contract is a protocol class (decision 22), `Printer` validates the
 media at construction (decision 26), and the Brother QL raster driver identifier is
 `brother_ql_raster` (decision 31).
+
+Resolved in #11 (maintainer approval, 2026-12-05): the transport contract and timeouts
+(decisions 33 to 40), with these qualifications: `tcp://HOST:` is accepted as the default port;
+three lenient Tusj forms are rejected as approved exceptions to TC-CN-04; connection-scoped
+errors stay, with no per-call transfer metadata unless a concrete driver needs it; the timeout
+defaults are provisional; no driver contract version 2.
