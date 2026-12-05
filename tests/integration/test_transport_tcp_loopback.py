@@ -97,16 +97,16 @@ class Reader(threading.Thread):
 
     def __init__(self, server: socket.socket, handle: Callable[[socket.socket], bytes]) -> None:
         super().__init__(daemon=True)
-        self._server = server
-        self._handle = handle
+        self._listener = server
+        self._serve = handle
         self.received = b""
         self.error: BaseException | None = None
 
     def run(self) -> None:
         try:
-            conn = accept(self._server)
+            conn = accept(self._listener)
             try:
-                self.received = self._handle(conn)
+                self.received = self._serve(conn)
             finally:
                 conn.close()
         except BaseException as exc:  # noqa: BLE001 - reported to the test thread
