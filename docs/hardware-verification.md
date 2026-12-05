@@ -42,6 +42,20 @@ One row per physical test session.
 |---|---|---|---|---|---|---|---|---|---|
 | — | — | — | — | — | — | — | — | — | — |
 
+## Device-file transport
+
+The Linux device-file transport (issue #15, decision 42) is tested with operating-system doubles
+and a local named pipe only. Never verified with the `usblp` kernel driver or a printer. To
+verify on hardware, recording kernel version, model and firmware:
+
+- whether `open`, `write` and `close` on `/dev/usb/lpN` with `O_NONBLOCK` can block, for example
+  while another process holds the device or the printer is busy or cooling;
+- which errors a busy device, a disconnection during a job and printer faults (cover open,
+  media empty) produce, and whether they fit the documented classification;
+- whether `EAGAIN` and `poll()` readiness behave as expected while the printer is slow;
+- whether closing the descriptor right after a non-blocking write completes or discards the
+  transfer still in progress (the last part of a job).
+
 ## Planned for v0.1.0
 
 From [eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14), if hardware is available:

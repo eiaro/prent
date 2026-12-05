@@ -181,6 +181,14 @@ Prent's parser is written independently and deliberately rejects three lenient c
 `tests/support/transport_drivers.py` uses a fictional four-byte reply and encodes no printer
 protocol.
 
+Since issue #15, `src/prent/transports/device_file.py` contains the Linux device-file transport.
+It is original code written for Prent from AGENTS.md, the issue, the approved decision 42 and
+the documented behaviour of Python's `os` and `select` modules and of POSIX `open`, `write`,
+`poll` and `close` (non-blocking writes, `EAGAIN`, partial counts). No kernel driver source and no
+third-party printing library was consulted or copied, and it contains no protocol code and no
+manufacturer values. Claims about the `usblp` driver are stated as unverified. Its Linux tests use
+a local named pipe, not captured printer traffic.
+
 ## Records
 
 Add one row per external source that influenced code, data or fixtures.

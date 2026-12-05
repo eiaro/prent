@@ -4,8 +4,10 @@ Status: **transport contract, connection parsing, job transmission tracking and 
 transport implemented, tested in simulation** (issue
 [#11](https://github.com/eiaro/prent/issues/11)). The **TCP transport** is implemented and tested
 with socket doubles and loopback servers (issue [#13](https://github.com/eiaro/prent/issues/13),
-[below](#tcp-transport)). USB and Linux device-file transports are separate M3 issues
-([ROADMAP](../ROADMAP.md)), not implemented. The
+[below](#tcp-transport)). The **Linux device-file transport** is implemented and tested with
+operating-system doubles and a local named pipe (issue
+[#15](https://github.com/eiaro/prent/issues/15), [below](#device-file-transport)). The USB
+transport is a separate M3 issue ([ROADMAP](../ROADMAP.md)), not implemented. The
 contract is pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
 The maintainer approved the contract (decisions 33 to 40) on 2026-12-05.
 
@@ -209,8 +211,9 @@ class TransportFactory(Protocol):
 A factory selects and constructs a transport for a parsed address, with no I/O. If it cannot
 serve the address (unsupported scheme, missing optional dependency) it raises a `PrentError`
 with `NOT_STARTED`. Drivers receive their factory and timeouts at construction, so tests inject
-`MockTransportFactory` (decision 37). `tcp_transport_factory` serves `tcp://` addresses. Prent
-has no default factory covering every scheme yet: USB and device-file transports do not exist.
+`MockTransportFactory` (decision 37). `tcp_transport_factory` serves `tcp://` addresses and
+`device_file_transport_factory` serves `file://` addresses. Prent has no default factory covering
+every scheme yet: the USB transport does not exist.
 
 ## Job transmission and submission certainty
 
@@ -397,9 +400,111 @@ with a connection reset instead of returning its partial count. The transport ne
 - Raw TCP has no authentication or encryption (AGENTS.md §20): anyone on the network path can
   read or alter the bytes.
 
+## Device-file transport
+
+Status: **implemented, tested with operating-system doubles on every platform and with a local
+named pipe on Linux** (issue [#15](https://github.com/eiaro/prent/issues/15)). Not verified with
+any printer or `usblp` device: a FIFO establishes the transport's behaviour on Linux
+descriptors, not the behaviour of the kernel printer driver, and transmitted bytes are never
+evidence of printing (D4-PRT). Decision 42 records the choices below; the maintainer approved
+them before implementation (2026-12-05).
+
+```python
+from prent.transports import TransportTimeouts, device_file_transport_factory, parse_connection
+
+transport = device_file_transport_factory(
+    parse_connection("file:///dev/usb/lp0"), TransportTimeouts()
+)
+with transport:  # opens the device here, not before
+    accepted = transport.write(b"...")  # 1 to len(data) bytes, or raises
+```
+
+| Name | Purpose |
+|---|---|
+| `DeviceFileTransport(address, timeouts=None)` | Write-only `Transport` for one `DeviceFileAddress`; no I/O at construction. Also `address`, `timeouts`, `is_open`, `closed`. No `read` method |
+| `device_file_transport_factory(address, timeouts)` | `TransportFactory` for `file://` addresses. Other schemes raise `ConfigurationError` (`NOT_STARTED`) |
+
+**Platform.** Linux only. `prent.transports.device_file` imports on every platform (it needs
+only the standard library, and looks up Linux-only names such as `O_NONBLOCK` and
+`select.poll` defensively), but constructing a transport, directly or through the factory, raises `ConfigurationError` (`NOT_STARTED`) anywhere else, before any device
+I/O. The transport never changes device permissions, installs udev rules, detaches kernel
+drivers or enumerates USB devices: the operator grants write access to `/dev/usb/lpN` (on many
+distributions, membership of the `lp` group).
+
+**Lifecycle.** `open()` calls `os.open()` once on the validated `/dev/usb/lpN` path with
+`O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: write-only, non-blocking, never a controlling
+terminal, never created or truncated. One file descriptor serves the transport until `close()`,
+which calls `os.close()` once and never retries it (on Linux the descriptor is released even
+when `close` reports an error). The transport counts as closed from the start of `open()` until
+it succeeds, so a failure leaves no descriptor and nothing to reopen. There is no reopen,
+reconnect, retry or user-space buffering.
+
+**Writing.** `write()` calls `os.write()` and returns the count the device driver accepted,
+as soon as it accepts any byte: a partial count is returned at once. *Accepted* means handed to
+the kernel device driver, never that the printer received it. `EAGAIN` and `EWOULDBLOCK` (and
+`EINTR`, which Python normally retries itself) mean that the call accepted nothing: the
+transport waits with `select.poll()` for the descriptor to become writable and calls
+`os.write()` again. Continuing after such a documented zero-transfer failure is not a
+retransmission. An ambiguous write is never repeated.
+
+**Timeouts.**
+
+| Limit | Enforcement |
+|---|---|
+| `connect` | Checked after `os.open()` returns. An open that took longer is closed and fails as `TransportTimeoutError` (`NOT_STARTED`). `os.open()` itself is not interrupted |
+| `write` | One monotonic deadline per `write()` call, shared by every wait in it and never restarted after a temporary unavailability or interruption. Each `poll()` gets the time left, rounded up to whole milliseconds |
+| `read` | Not used: the transport cannot read |
+
+`capabilities.timeouts` is **`UNSUPPORTED`**. The transport bounds every wait it controls,
+without threads or processes, but Linux leaves the behaviour of `open`, `write` and `close` on
+a character device to its driver, and a driver may block in them even with `O_NONBLOCK`, for
+example while another process holds the device. How `usblp` behaves has not been verified on
+hardware. `capabilities.reading` is `UNSUPPORTED`: the device is opened write-only, and reading
+status through it is undocumented (D4-DEV), so a driver reports `SENT` (TC-ST-09, D4-SENT).
+
+**Errors.** Every error chains the underlying exception.
+
+| Situation | Error | `submission` |
+|---|---|---|
+| Not Linux (construction or factory) | `ConfigurationError` | `NOT_STARTED` |
+| `os.open()` fails: device missing, access denied, busy, no such device, other `OSError` | `TransportConnectionError` | `NOT_STARTED` |
+| `os.open()` reports `ETIMEDOUT`, or returns after the `connect` limit | `TransportTimeoutError` | `NOT_STARTED` |
+| No byte accepted before the `write` deadline | `TransportTimeoutError` | `NOT_STARTED` if nothing can have been transferred on the descriptor yet, otherwise `INTERRUPTED` |
+| `poll()` fails while waiting | `TransportError` | The connection's state, unchanged |
+| Device disconnected while writing (`ENODEV`, `ENXIO`, `EPIPE`, `ESHUTDOWN`) | `TransportConnectionError` | `INTERRUPTED` |
+| `os.write()` reports `ETIMEDOUT` | `TransportTimeoutError` | `INTERRUPTED` |
+| Any other `os.write()` failure (`EIO`, ...) | `TransportError` | `INTERRUPTED` |
+| `os.write()` returns 0 | `TransportConnectionError` | `INTERRUPTED` |
+| `os.write()` returns an impossible value (`bool`, negative, more than offered, not an `int`) | `TransportContractError` | `INTERRUPTED` |
+| `os.close()` fails | `TransportError`, on the first `close()` only | The connection's state |
+
+**Submission state** follows decision 35 (D11-CERT). A temporary unavailability transfers
+nothing and keeps the connection's state; anything else inside `os.write()`, including a
+non-`OSError` exception such as `KeyboardInterrupt`, may follow a transfer and makes every later
+error on the descriptor `INTERRUPTED`. Certainty is never downgraded afterwards. If closing the
+descriptor fails after `open()` exceeded its limit, the timeout is raised with the close failure
+as a note. Misuse (writing before `open()`, an empty or non-byte buffer) raises `RuntimeError`,
+`ValueError` or `TypeError`. The transport never reports `COMPLETED`.
+
+**Limitations.**
+
+- Linux only; not verified with `usblp` or any printer (BR-HW,
+  [hardware-verification.md](hardware-verification.md#device-file-transport)).
+- System calls are not bounded (`timeouts=UNSUPPORTED`, above). The `connect` limit is checked
+  only after `os.open()` returns.
+- **Closing is not a delivery guarantee.** A non-blocking `write()` can return while the kernel
+  driver is still transferring the accepted bytes to the device. Whether closing the descriptor
+  then completes or discards that transfer is decided by the device driver; it is not
+  documented in Prent's references and not verified for `usblp`.
+- If `poll()` reports the descriptor ready (or in error) while `os.write()` keeps returning
+  `EAGAIN`, the transport retries until the deadline; the wait stays bounded but may use CPU.
+- No status reading through the device file (D4-DEV).
+- Only `/dev/usb/lpN` paths are accepted (decision 38). Device-file access is controlled only by
+  file permissions.
+
 ## Writing a concrete transport
 
-For the USB and device-file issues (the TCP transport follows these rules):
+For the USB issue (the TCP and device-file transports follow these rules):
 
 - Implement the protocol; do not inherit from a Prent class.
 - Construct without I/O. Import optional dependencies (PyUSB) lazily, so that `import prent`

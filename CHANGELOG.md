@@ -170,6 +170,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the connection, `INTERRUPTED` afterwards (D11-CERT).
 - `docs/transport-development.md`: a TCP transport section with lifecycle, timeouts, error
   mapping, submission state and limitations. Architecture decision 41.
+- Linux device-file transport (issue #15), in `prent.transports`: `DeviceFileTransport` and
+  `device_file_transport_factory`, using only the standard library. Tested with
+  operating-system doubles on every platform and with a local named pipe on Linux; not verified
+  with the `usblp` driver or any printer.
+  - Linux only: importing works everywhere; constructing a transport on another operating system
+    raises `ConfigurationError` (`NOT_STARTED`) before any device I/O.
+  - One write-only, non-blocking descriptor per transport (`os.open()` with
+    `O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`, never creating the path), released with
+    `os.close()`; single use, no reopen, reconnect, retry or user-space buffering.
+  - `write()` calls `os.write()` and returns the accepted count at once, partial counts included.
+    `EAGAIN`/`EWOULDBLOCK` wait for readiness with `poll()` within one monotonic deadline per
+    `write()` call, never restarted, and keep the connection's submission state.
+  - `capabilities.reading` and `capabilities.timeouts` are `UNSUPPORTED`: there is no `read()`,
+    and the `open`, `write` and `close` system calls are not bounded.
+  - Open failures are `TransportConnectionError` (`NOT_STARTED`); a timeout before any possible
+    transfer is `NOT_STARTED`; disconnection, other `os.write()` failures, zero returned and
+    impossible return values (`TransportContractError`) are `INTERRUPTED` (D11-CERT).
+- `docs/transport-development.md`: a device-file transport section with platform, lifecycle,
+  timeouts, error mapping, submission state and limitations. Architecture decision 42, approved
+  before implementation. `docs/hardware-verification.md` lists what remains to verify with
+  `usblp`.
 
 ### Changed
 

@@ -69,8 +69,9 @@ implemented and tested with fake drivers (issue #9). See [docs/api.md](docs/api.
 The transport contract, connection-identifier parsing, job transmission tracking and the mock
 transport are implemented and tested in simulation (issue #11). See
 [docs/transport-development.md](docs/transport-development.md). The TCP transport is
-implemented and loopback-tested (issue #13); USB and device-file transports are not implemented
-yet.
+implemented and loopback-tested (issue #13). The Linux device-file transport is implemented and
+tested with operating-system doubles and a local named pipe (issue #15). The USB transport is not
+implemented yet.
 
 - Transport contract: single-use lifecycle, partial writes and reads, read-capable versus
   write-only transports, connection-scoped errors, job-level submission state, factories for
@@ -81,7 +82,8 @@ yet.
 - Mock transport for deterministic tests. *(Done, #11.)*
 - TCP transport with explicit timeouts and partial-write handling. *(Done, #13; name
   resolution of host names is not bounded, decision 41.)*
-- Linux device-file transport.
+- Linux device-file transport. *(Done, #15; Linux only, write-only, system calls not bounded,
+  not verified with `usblp`, decision 42.)*
 - USB transport via optional PyUSB extra; driver-supplied interface/endpoint selection.
 - No automatic reconnect or retransmission after submission may have begun.
 
