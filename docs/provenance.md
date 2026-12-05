@@ -169,6 +169,18 @@ fictional capabilities. Their media identifiers and dot counts reuse a few illus
 from the Brother summaries (for example `62`, 696, 271) as test inputs only, under decision 5.
 They encode no printer protocol and make no claim about any real printer.
 
+Since issue #11, `src/prent/transports/` contains the transport contract, connection parsing,
+job transmission tracking and the mock transport. They are original code written for Prent from
+AGENTS.md, the issue and architecture decisions 33 to 40. They contain no protocol code and no
+manufacturer values. The accepted connection forms come from the requirements in
+`docs/tusj-compatibility.md` §3.4 (TC-CN-01 to TC-CN-04, TC-CN-14), checked against Tusj's own
+MIT-licensed validation at the approved revision `release/v0.4.0` `8c04d1f`
+(`backend/printers.py`), which is covered by the existing Tusj record below. No code was copied:
+Prent's parser is written independently and deliberately rejects three lenient cases
+(decision 38, D11-STRICT). Port 9100 is a compatibility default (D4-9100). The fake submission in
+`tests/support/transport_drivers.py` uses a fictional four-byte reply and encodes no printer
+protocol.
+
 ## Records
 
 Add one row per external source that influenced code, data or fixtures.

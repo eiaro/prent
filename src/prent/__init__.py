@@ -1,7 +1,8 @@
 """Prent: an extensible, vendor-independent Python SDK for thermal label printers.
 
 This pre-release contains the protocol-independent core: the domain model, the driver
-contract, the driver registry and the ``Printer`` facade. No printer drivers or transports are
+contract, the driver registry and the ``Printer`` facade, plus the transport contract and a
+mock transport in :mod:`prent.transports`. No printer drivers or concrete transports are
 included yet, so nothing can be printed without a third-party or test driver; see ROADMAP.md.
 """
 
@@ -30,6 +31,7 @@ from prent.core.exceptions import (
     PrinterError,
     ProtocolError,
     TransportConnectionError,
+    TransportContractError,
     TransportError,
     TransportTimeoutError,
     UnknownMediaError,
@@ -105,6 +107,7 @@ __all__ = [
     "Support",
     "Threshold",
     "TransportConnectionError",
+    "TransportContractError",
     "TransportError",
     "TransportTimeoutError",
     "UnknownMediaError",

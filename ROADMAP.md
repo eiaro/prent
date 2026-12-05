@@ -66,8 +66,18 @@ implemented and tested with fake drivers (issue #9). See [docs/api.md](docs/api.
 
 ### M3 — Transports
 
-- Connection-identifier parsing (`tcp://`, `usb://vid:pid[/serial]`, `file://`).
-- Mock transport for deterministic tests.
+The transport contract, connection-identifier parsing, job transmission tracking and the mock
+transport are implemented and tested in simulation (issue #11). See
+[docs/transport-development.md](docs/transport-development.md). The concrete transports are
+not implemented yet.
+
+- Transport contract: single-use lifecycle, partial writes and reads, read-capable versus
+  write-only transports, connection-scoped errors, job-level submission state, factories for
+  dependency injection. *(Done, #11.)*
+- Timeout settings: per-operation `connect`, `write` and `read` limits, validated, with finite
+  defaults (TC-CN-08, architectural part). *(Done, #11; enforcement per transport below.)*
+- Connection-identifier parsing (`tcp://`, `usb://vid:pid[/serial]`, `file://`). *(Done, #11.)*
+- Mock transport for deterministic tests. *(Done, #11.)*
 - TCP transport with explicit timeouts and partial-write handling.
 - Linux device-file transport.
 - USB transport via optional PyUSB extra; driver-supplied interface/endpoint selection.

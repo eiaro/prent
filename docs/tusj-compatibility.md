@@ -16,6 +16,10 @@ D7-DEF, D7-EXEC and D7-FEED in §1.4. The core types that serve these requiremen
 [api.md](api.md#requirement-traceability). The domain types alone do not satisfy any
 requirement end to end.
 
+Issue [#11](https://github.com/eiaro/prent/issues/11) (2026-12-05) recorded decisions D11-PORT,
+D11-STRICT, D11-CERT and D11-TMO in §1.4 and updated the wording of TC-CN-04. Connection
+parsing is implemented; the concrete transports are not.
+
 The requirements are numbered so that later Prent issues and tests can refer to them. Each one
 traces to the Tusj source that creates the need for it.
 
@@ -137,6 +141,17 @@ the others in [architecture.md](architecture.md#architectural-decisions) (decisi
 | D7-DEF | Prent's default threshold is exactly τ = 1/2 and its default cut mode is `NONE`. Tusj passes τ = 180/255 (D-T180) and `EACH_LABEL` explicitly. |
 | D7-EXEC | Print execution contract direction for the driver contract issue: failures known to occur before submission may raise; operational failures after submission may have begun normally return a `PrintResult` (TC-ST-04, R-05, R-06). See [architecture.md](architecture.md#print-execution-contract-decision-20). |
 | D7-FEED | Feed and margin are resolved by the driver from media, model and options, with no universal feed-margin field. TC-MD-02 stays open. See [architecture.md](architecture.md#feed-and-margin-decision-21). |
+
+**Issue #11 decisions (2026-12-05).** Architecture decisions 33 to 40 are approved; details in
+[architecture.md](architecture.md#architectural-decisions) and
+[transport-development.md](transport-development.md).
+
+| Ref | Decision |
+|---|---|
+| D11-PORT | `tcp://host:` (empty port) is accepted and means the default port 9100, as in Tusj. The identifier is kept unchanged. |
+| D11-STRICT | Approved exceptions to TC-CN-04, recorded as intentional validation improvements: non-ASCII digits in TCP ports, non-ASCII digits in `file:///dev/usb/lpN` identifiers, and host name labels longer than 63 characters are rejected. IPv6 is not implemented in #11 and the design does not preclude it. |
+| D11-CERT | Transport errors use conservative, connection-scoped submission states. No per-call transfer metadata is added unless a concrete driver needs it. Transport contract violations are distinct from operational errors and never weaken submission certainty. |
+| D11-TMO | Timeout defaults connect 5 s, write 10 s, read 5 s are provisional, general-purpose values, not hardware-verified printer values. Printer processing deadlines stay separate from transport I/O timeouts. Timeouts are set at driver construction; no driver contract version 2 and no per-printer timeouts in #11. |
 
 ## 2. How Tusj uses the printer library today
 
@@ -469,7 +484,7 @@ them; add new IDs at the end of a section.
 | TC-CN-01 | M | Parse `tcp://host` and `tcp://host:port`, with a default port of 9100, for IPv4 addresses and hostnames. | §3.4 | unit |
 | TC-CN-02 | M | Parse `usb://0xVVVV:0xPPPP` and `usb://0xVVVV:0xPPPP/SERIAL` (serial `[\w.-]+`). | §3.4, `test_printers.py:77-83` | unit |
 | TC-CN-03 | M | Parse `file:///dev/usb/lpN` and write to the Linux printer device. | §3.4 | unit + transport |
-| TC-CN-04 | M | Accept the same string Tusj stores, without reformatting, so that existing `config.yaml` files keep working. Prent may accept more forms than Tusj. Anything Tusj accepts today must still parse. | `printers.py:223`, tusj#14 | unit |
+| TC-CN-04 | M | Accept the same string Tusj stores, without reformatting, so that existing `config.yaml` files keep working. Prent may accept more forms than Tusj. Anything Tusj accepts today must still parse, including `tcp://host:` (default port, D11-PORT), with the approved exceptions in D11-STRICT: non-ASCII digits in a TCP port or in `lpN`, and host name labels longer than 63 characters, are rejected. | `printers.py:223`, tusj#14, D11-PORT, D11-STRICT | unit |
 | TC-CN-05 | M | When several devices match a USB vendor/product, select by serial if one is given. If none is given and several match, fail clearly instead of picking one arbitrarily. | tusj#14 ("USB (including serial selection)") | transport (mock) |
 | TC-CN-06 | M | TCP raw-port printing for network models. | tusj#14 | transport (local server) + hardware |
 | TC-CN-07 | M | USB printing through PyUSB as an optional dependency; importing Prent must not require PyUSB or libusb. | `printers.py:251-252`, AGENTS.md §16 | unit + transport |

@@ -30,7 +30,8 @@ submission state explicitly (TC-ST-04).
     ├── DriverContractError
     ├── TransportError
     │   ├── TransportConnectionError
-    │   └── TransportTimeoutError
+    │   ├── TransportTimeoutError
+    │   └── TransportContractError
     ├── ProtocolError
     └── PrinterError
 """
@@ -63,6 +64,7 @@ __all__ = [
     "PrinterError",
     "ProtocolError",
     "TransportConnectionError",
+    "TransportContractError",
     "TransportError",
     "TransportTimeoutError",
     "UnknownMediaError",
@@ -269,6 +271,19 @@ class TransportConnectionError(TransportError):
 
 class TransportTimeoutError(TransportError):
     """A transport operation did not complete within its timeout."""
+
+
+class TransportContractError(TransportError):
+    """A transport broke the transport contract: a defect in the transport, not an operational
+    failure of the connection.
+
+    For example, ``write`` reported an impossible byte count (zero, negative, more than offered,
+    or not an ``int``), or ``read`` returned something other than 1 to ``max_bytes`` bytes. A
+    transport that breaks its contract during a write cannot be trusted about what it
+    transferred, so ``submission`` is at least ``INTERRUPTED`` once a write was attempted. It is a
+    :class:`TransportError`, so the facade reports it like any other transport failure after
+    submission may have begun; its type tells it apart from expected operational errors.
+    """
 
 
 class ProtocolError(_SubmissionAwareError):

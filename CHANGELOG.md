@@ -119,6 +119,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   will be `brother_ql_raster`; no other driver is registered or implemented) and prepared-job
   integrity.
 - `docs/api.md`: a known-limitations section.
+- Transport contract, connection parsing and mock transport (issue #11), in `prent.transports`.
+  Tested in simulation only; Prent still ships no TCP, USB or device-file transport.
+  - `Transport` and `ReadableTransport`, structural protocols: single-use lifecycle (`open`,
+    `write`, `close`, context manager), partial writes, optional reading with partial reads.
+    Transport errors state the connection's submission state, conservatively.
+  - `TransportCapabilities` (`reading`, `timeouts`, three-state) and `require_readable`.
+  - `TransportTimeouts`: per-operation `connect`, `write` and `read` limits in seconds, finite
+    and positive, with provisional, general-purpose defaults of 5, 10 and 5 that are not
+    hardware-verified (TC-CN-08, architectural part).
+  - `TransportFactory` for dependency injection into drivers.
+  - `Transmission`: sends one job's payload once over a transport and keeps the job's
+    `SubmissionState`. It continues partial writes, never resumes a failed transmission, keeps
+    the job state across read failures and classifies open and close failures. Cleanup
+    failures never erase or downgrade the job's state.
+  - `TransportContractError`, a `TransportError` subclass exported from `prent`, for a transport
+    that breaks its contract (for example `write` reporting zero, negative, too many or
+    non-integer bytes). It is never looped on, never counts towards completion and leaves the
+    job at least `INTERRUPTED`.
+  - `parse_connection`, `TcpAddress`, `UsbAddress`, `DeviceFileAddress`, `ConnectionScheme` and
+    `DEFAULT_TCP_PORT` (9100): Tusj-compatible `tcp://`, `usb://` and `file:///dev/usb/lpN`
+    identifiers, parsed without I/O and kept verbatim (TC-CN-01 to TC-CN-04, TC-CN-14).
+    `tcp://host:` means the default port, as in Tusj. Non-ASCII digits in ports and device
+    numbers, and host name labels over 63 characters, are rejected as approved exceptions to
+    TC-CN-04. IPv6 is not supported yet.
+  - `prent.transports.mock`: `MockTransport`, `MockFailure`, `MockTransportFactory` and
+    `TransportRequest`, a deterministic, scriptable transport for driver tests (TC-PK-06).
+- `docs/transport-development.md`: the transport contract, connection identifiers, timeouts,
+  submission certainty and the mock transport.
+- Maintainer-approved architecture decisions 33 to 40 (2026-12-05, issue #11): transport
+  protocols, single-use lifecycle, connection-scoped errors, job transmission, per-operation
+  timeouts set at driver construction, connection identifiers, the public mock in the wheel and
+  connection parsing in the driver. Driver contract version 1 is unchanged.
+- `docs/tusj-compatibility.md`: decisions D11-PORT, D11-STRICT, D11-CERT and D11-TMO, and the
+  wording of TC-CN-04 with its approved exceptions.
 
 ### Changed
 
@@ -134,7 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the driver opens its transport per operation. The open questions on the contract shape and on
   when media is validated are resolved.
 - pytest imports shared test helpers from `tests/support`.
+- AGENTS.md §15 lists `TransportContractError`.
 - AGENTS.md and `docs/tusj-compatibility.md`: the illustrative driver identifiers are now
   `brother_ql_raster` and `zpl`. Mapping Tusj's `brother_ql` configuration value stays in Tusj.
+- `docs/architecture.md`, `docs/api.md`, `docs/driver-development.md`, README, ROADMAP and
+  `docs/provenance.md` describe the transport layer; the open question on timeouts is replaced
+  by decision 37 and a narrower question on per-printer timeouts.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main
