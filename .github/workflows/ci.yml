@@ -82,6 +82,10 @@ jobs:
               "prent/drivers/__init__.py",
               "prent/drivers/brother_ql_raster/catalog.py",
               "prent/drivers/brother_ql_raster/preparation.py",
+              "prent/drivers/brother_ql_raster/commands.py",
+              "prent/drivers/brother_ql_raster/raster.py",
+              "prent/drivers/brother_ql_raster/job.py",
+              "prent/drivers/brother_ql_raster/diagnostics.py",
               "prent/imaging.py",
           ):
               assert required in names, f"{required} missing from {wheel.name}"
@@ -164,6 +168,14 @@ jobs:
           assert prepared.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
           assert prepared.padding_dots == 140
           assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (70, 70)
+          from prent.drivers.brother_ql_raster import (
+              CUT_EACH_LABEL, RasterJobSettings, encode_prepared_image, orientation_hypothesis,
+          )
+          job = encode_prepared_image(prepared, RasterJobSettings(
+              orientation=orientation_hypothesis("H-LFM"), cutter=CUT_EACH_LABEL,
+              printer_recovery=True,
+          ))
+          assert len(job) == 410 + 13 + 12 + 5 + 150 * 93 + 1, len(job)  # bytes only, no I/O
           print("with image extra:", prent.__version__)
           EOF
       - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)
@@ -178,6 +190,9 @@ jobs:
           "$python" -m pytest -p no:cacheprovider \
             tests/unit/test_imaging.py \
             tests/unit/test_brother_ql_raster_preparation.py \
+            tests/unit/test_brother_ql_raster_raster.py \
+            tests/unit/test_brother_ql_raster_job.py \
+            tests/unit/test_brother_ql_raster_diagnostics.py \
             tests/unit/test_brother_ql_raster_boundaries.py
       - uses: actions/upload-artifact@v7
         with:

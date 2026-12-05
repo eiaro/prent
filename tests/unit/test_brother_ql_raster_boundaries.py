@@ -1,5 +1,6 @@
-"""Brother QL raster package boundaries: catalogue and image preparation only, no hardware,
-Pillow only when an image is prepared, no registered driver (AGENTS.md §5, §16; TC-PK-05)."""
+"""Brother QL raster package boundaries: catalogue, image preparation and raster encoding
+only, no transports or hardware, Pillow only when an image is prepared, no registered driver
+(AGENTS.md §5, §16; TC-PK-05)."""
 
 import ast
 import json
@@ -11,7 +12,15 @@ import prent.drivers.brother_ql_raster as package
 from prent import Driver
 from prent.core.registry import ENTRY_POINT_GROUP
 
-STANDARD_LIBRARY = {"__future__", "collections", "dataclasses", "enum", "types", "typing"}
+STANDARD_LIBRARY = {
+    "__future__",
+    "collections",
+    "dataclasses",
+    "enum",
+    "hashlib",
+    "types",
+    "typing",
+}
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -42,7 +51,7 @@ def _imports(source: str) -> tuple[set[str], set[str]]:
 
 def test_package_imports_only_the_standard_library_core_imaging_and_itself() -> None:
     """No transports and no PyUSB; Pillow only for type checking (it is loaded lazily by
-    prent.imaging when an image is prepared)."""
+    prent.imaging when an image is prepared). The encoder and diagnostics never send."""
     modules = [
         entry
         for entry in resources.files("prent.drivers.brother_ql_raster").iterdir()
@@ -59,7 +68,10 @@ def test_package_imports_only_the_standard_library_core_imaging_and_itself() -> 
                 ), (module.name, name)
             else:
                 assert top in STANDARD_LIBRARY, (module.name, name)
-        assert {name.split(".")[0] for name in typing_only} <= {"PIL"}, (module.name, typing_only)
+        assert all(
+            name.split(".")[0] == "PIL" or name.startswith("prent.drivers.brother_ql_raster")
+            for name in typing_only
+        ), (module.name, typing_only)
 
 
 def test_imaging_imports_only_the_standard_library_and_core() -> None:
@@ -119,7 +131,7 @@ def test_importing_prent_does_not_import_drivers() -> None:
 
 
 def test_no_driver_is_implemented_or_registered() -> None:
-    """No incomplete driver claims printing support (issues #19 and #21 scope)."""
+    """No incomplete driver claims printing support (issues #19, #21 and #23 scope)."""
     assert not any(isinstance(value, Driver) for value in vars(package).values())
     names = {entry.name for entry in metadata.entry_points(group=ENTRY_POINT_GROUP)}
     assert package.DRIVER_IDENTIFIER not in names

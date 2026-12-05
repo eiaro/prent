@@ -157,6 +157,13 @@ position, is unresolved. **Decision D4-ORI:** it is settled with independently g
 asymmetric hardware test patterns (BR-HW01) before TC-IM-13 alignment is implemented. Neither
 direction is assumed here.
 
+**Implementation (issue #23).** The encoder does not pick a direction either: it packs lines
+only under an explicitly named hypothesis (`H-LFM` … `H-RLL`: margin at the first byte,
+column-0 end, bit order), and the BR-HW01 diagnostic payloads are designed so that one 62 mm
+label reveals the column-0 end and the bit order and one narrow-tape label the margin side
+([hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics)).
+Nothing has been printed yet.
+
 A related ambiguity (BR-C12 [U]): the compression explanation says that without compression the
 line data is "offset pins plus print-area pins", while the `g` definition fixes `n` at the full
 head width. Both cannot be literally true unless "offset" includes all margin pins.

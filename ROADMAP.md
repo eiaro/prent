@@ -94,8 +94,9 @@ implemented and tested with a fake PyUSB (issue #17).
 
 The model and media registry is implemented as data for QL-700 and QL-820NWB with the media
 `12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19). Monochrome image preparation and
-Brother geometry validation and padding are implemented (issue #21). No driver is registered
-yet.
+Brother geometry validation and padding are implemented (issue #21). Uncompressed single-page
+raster encoding for continuous media, with explicit orientation hypotheses and BR-HW01
+diagnostic payloads, is implemented (issue #23). No driver is registered yet.
 
 - Model profiles and media tables for the models confirmed in M1. *(Initial scope done, #19:
   two models, seven monochrome media, a status for all 47 compatibility identifiers and
@@ -108,13 +109,20 @@ yet.
   padding, as Tusj does. Print-head alignment waits for BR-HW01 and belongs to encoding; dithering is
   deferred.)*
 - Raster command encoding, compression where supported, two-colour where supported.
+  *(Started, #23: uncompressed, single-page, continuous media, QL-700 and QL-820NWB;
+  full-head lines under an explicit, unverified orientation hypothesis; BR-HW01 diagnostic
+  payloads and procedure prepared. Production orientation waits for BR-HW01. Compression,
+  two-colour, die-cut and multi-page framing are not started.)*
 - Cut, feed, multi-page and multi-copy jobs.
 - Status packet decoding and error translation.
 - Byte-level protocol tests with fixtures derived from the manufacturer documentation.
+  *(Started, #23: hand-derived bytes for commands, framing and lines under named hypotheses.)*
 
 ### M5 — Integration and hardware verification
 
 - End-to-end tests through mock transports and local test servers.
+- BR-HW01 orientation labels on QL-700 and QL-820NWB with the #23 payloads, then a maintainer
+  decision on the production orientation.
 - Opt-in hardware tests; physical verification of at least QL-700 (USB) and QL-820NWB
   (network) if available, with endless and die-cut media, copies, cutting and error cases.
 - Record results in `docs/hardware-verification.md`; list unverified models explicitly.

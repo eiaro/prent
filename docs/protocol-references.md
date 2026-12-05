@@ -12,8 +12,11 @@ Brother QL raster documentation was reviewed for issue #4 on 2026-12-05. The fin
 [provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces).
 Brother has not licensed or endorsed Prent. Implemented from these references so far (issue #19):
 the model and media values for QL-700 (`BRO-QL-V6`) and QL-820NWB (`BRO-QL800-R101`) with seven
-media, in `src/prent/drivers/brother_ql_raster/`, each citing its reference and page. No protocol
-behaviour (encoding, status decoding, execution) is implemented yet.
+media, in `src/prent/drivers/brother_ql_raster/`, each citing its reference and page. Issue #23
+adds uncompressed single-page raster encoding for continuous media on those two models
+(`commands.py`, `raster.py`, `job.py`), from the command values summarised in
+[raster-protocol.md](protocols/brother/raster-protocol.md); raster orientation is not
+established (BR-HW01). Status decoding and execution are not implemented yet.
 
 ## Entry format
 

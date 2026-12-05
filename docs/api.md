@@ -8,15 +8,19 @@ the mock transport are from issue [#11](https://github.com/eiaro/prent/issues/11
 protocol-independent types a driver, a transport and an application share. The Brother QL
 model and media catalogue is from issue [#19](https://github.com/eiaro/prent/issues/19), and
 monochrome image preparation with Brother geometry validation from issue
-[#21](https://github.com/eiaro/prent/issues/21). Prent ships **no driver** and no raster
-encoder yet, so **Prent cannot print on its own yet**. The API is pre-1.0 and may change; changes are recorded in
+[#21](https://github.com/eiaro/prent/issues/21), and the uncompressed Brother QL raster encoder
+with orientation diagnostics from issue [#23](https://github.com/eiaro/prent/issues/23). Prent
+ships **no driver**, and the raster orientation is an unverified hypothesis (BR-HW01), so
+**Prent cannot print on its own yet**. The API is pre-1.0 and may change; changes are recorded in
 [CHANGELOG.md](../CHANGELOG.md).
 
 Every name below is importable from `prent`, except those in [Transports](#transports), which
 are imported from `prent.transports` and `prent.transports.mock`, those in
 [Brother QL raster catalogue](#brother-ql-raster-catalogue), which are imported from
-`prent.drivers.brother_ql_raster`, and those in [Image preparation](#image-preparation), which
-are imported from `prent.imaging` and `prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
+`prent.drivers.brother_ql_raster`, those in [Image preparation](#image-preparation), which
+are imported from `prent.imaging` and `prent.drivers.brother_ql_raster`, and those in
+[Brother QL raster encoding](#brother-ql-raster-encoding), which are imported from
+`prent.drivers.brother_ql_raster` and its `commands`, `raster` and `diagnostics` modules. The core is in `prent.core`, which imports only the standard
 library ([architecture.md](architecture.md)).
 
 ```python
@@ -650,13 +654,154 @@ returns a new copy on every call. Its attributes cannot be reassigned. It is *lo
 column 0 is the first printable column as the caller drew it. It is **not** placed on the print
 head: the documented left and right pin margins are not applied and no raster byte or bit order
 is derived, because their orientation is unresolved (BR-C03, BR-HW01). That alignment
-(TC-IM-13) belongs to the raster encoder.
+(TC-IM-13) belongs to the raster encoder, which applies it only under an explicit hypothesis
+([Brother QL raster encoding](#brother-ql-raster-encoding)).
 
 `prepare_image` does not build a `PreparedJob`: that needs the encoded payload, which belongs
 to the encoder. Driver contract version 1 is unchanged, and no driver is registered.
 
 QL-700 with `62x29` is prepared normally: its unresolved die-cut margin (BR-C07) affects
 encoding and execution only.
+
+## Brother QL raster encoding
+
+Status: **implemented, unit-tested; not a driver, raster orientation not established, not
+verified on hardware** (issue [#23](https://github.com/eiaro/prent/issues/23), architecture
+decision 50). The encoder turns a `PreparedImage` into the complete bytes of one uncompressed,
+single-page raster job. It performs no I/O and opens no transport. Values come from
+[raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
+listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
+(issue #23 provisional choices).
+
+```python
+from PIL import Image
+
+from prent.drivers.brother_ql_raster import (
+    CUT_EACH_LABEL,
+    RasterJobSettings,
+    encode_prepared_image,
+    orientation_hypothesis,
+    prepare_image,
+    resolve,
+)
+
+prepared = prepare_image(Image.new("1", (696, 300), 1), resolve("QL-820NWB", "62"))
+settings = RasterJobSettings(
+    orientation=orientation_hypothesis("H-LFM"),  # a hypothesis, not established (BR-HW01)
+    cutter=CUT_EACH_LABEL,
+    printer_recovery=True,  # explicit provisional choice (BR-C11)
+)
+data = encode_prepared_image(prepared, settings)  # bytes; nothing is sent
+```
+
+### Orientation hypotheses (`raster`)
+
+How a logical image column reaches a head pin is unresolved (BR-C03, BR-C12) and is settled
+only by hardware test patterns (D4-ORI, BR-HW01). The encoder therefore never chooses an
+orientation: every packing function and `RasterJobSettings` require a `RasterOrientation`, and
+there is no default and no production orientation.
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `RasterOrientation` | frozen dataclass | `first_byte_margin` (`MarginSide.LEFT`/`RIGHT`: the documented margin at the first data byte), `column_zero` (`LineEnd.FIRST_BYTE`/`LAST_BYTE`: where logical column 0 lies in the print area), `bit_order` (`BitOrder.MSB_FIRST`/`LSB_FIRST`); `name` such as `H-LFM`; `description` |
+| `ORIENTATION_HYPOTHESES` | tuple | All eight hypotheses; none is established |
+| `orientation_hypothesis(name)` | function | The hypothesis named `H-` + margin (`L`/`R`) + column-0 end (`F`/`L`) + bits (`M`/`L`) |
+| `raster.pack_raster_line(row, *, layout, family, orientation)` | function | One full-head line: `family.raster_line_bytes` (90) bytes, print area placed under the hypothesis, every margin pin 0 |
+| `raster.raster_rows(prepared)` | function | The prepared image's logical rows in feed order, one byte per column, 1 black and 0 white; no thresholding or padding |
+| `raster.line_position`, `raster.logical_column`, `raster.position_mask`, `raster.print_area_start` | functions | The arithmetic of a hypothesis: column to line position and back, position to byte and bit mask |
+
+A line position is counted from the first data byte: position *p* is byte `p // 8`, bit
+`0x80 >> (p % 8)` (MSB first) or `1 << (p % 8)` (LSB first). A data bit of 1 prints [M].
+
+### Job framing (`job`)
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `encode_prepared_image(prepared, settings)` | function | The complete job for a `PreparedImage` |
+| `encode_raster_job(combination, rows, settings)` | function | The same for logical rows that already have the prepared geometry; the diagnostics use it. It never pads |
+| `RasterJobSettings` | frozen dataclass | `orientation`, `cutter`, `printer_recovery` (all required, no default) and `margin_dots` (`None`: the model's documented minimum, 35) |
+| `CutterSettings` | frozen dataclass | `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end` |
+| `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
+| `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode` |
+
+The job, per model ([raster-protocol.md §1, §9](protocols/brother/raster-protocol.md#9-reference-per-page-sequence-q-15)):
+
+| Part | QL-700 | QL-820NWB |
+|---|---|---|
+| Invalidate | 200 × `00` (V6 USB flow charts) | 400 × `00` (QL800 §2.1) |
+| Initialise | `1B 40` | `1B 40` |
+| Command mode | not defined for QL-700, not sent | `1B 69 61 01` (raster) |
+| Status notification | not defined, not sent | `1B 69 21 00` (on, BR-Q17 proposal) |
+| Print information | `1B 69 7A` flags, `0A`, width mm, `00`, line count (32-bit LE), `00`, `00` | same |
+| Various mode | `1B 69 4D 40` (auto cut) or `00` | same |
+| Cut every *n* | `1B 69 41 n`, only with auto cut | same |
+| Expanded mode | `1B 69 4B 08` (cut at end) or `00` | same |
+| Margin | `1B 69 64` + dots (16-bit LE), 35 by default | same |
+| Raster lines | `67 00 5A` + 90 bytes, one per row; blank lines too (no `Z`) | same |
+| End | `1A` | `1A` |
+
+Print-information flags: media type (`02h`) and width (`04h`); the length flag is not set
+because continuous tape has no length (n4 = 0) [D]; `80h` only when `printer_recovery` is true.
+No compression command is sent: compression is not selected (it is not implemented), and QL-700
+has none.
+
+Rejected before any byte is produced:
+
+| Case | Error |
+|---|---|
+| Die-cut media on QL-700 (die-cut margin unresolved, BR-C07, BR-HW10) | `UnsupportedCapabilityError`, `UNKNOWN` |
+| Die-cut media on QL-820NWB (outside issue #23) | `UnsupportedCapabilityError`, `UNKNOWN` |
+| Non-black media (two-colour) | `UnsupportedCapabilityError`, `UNKNOWN` |
+| Margin outside the model's documented 35–1500 dots | `InvalidPrintOptionsError` |
+| Rows not of the printable width, or fewer than the minimum / more than the maximum length | `ImageValidationError` (the encoder never pads) |
+| Missing or mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
+
+Not implemented, and not offered as options: PackBits compression, two-colour output, 600 dpi
+mode, multi-page jobs and copies, die-cut framing. Encoding is deterministic: identical inputs
+give identical bytes. No `PreparedJob` is built and no driver is registered.
+
+### Command primitives (`commands`)
+
+`invalidate(count)`, `initialize()`, `switch_to_raster_mode()`,
+`automatic_status_notification(*, enabled)`, `print_information(*, media_type, width_mm,
+length_mm, raster_lines, first_page, flags)`, `various_mode(*, auto_cut)`,
+`cut_every(labels)`, `expanded_mode(*, cut_at_end)`, `margin(dots)`, `raster_graphics(data)`
+and `print_with_feeding()` each return the exact bytes of one documented command, with
+`MediaTypeCode` and the `PRINT_INFORMATION_*` flag constants. They validate field ranges
+(`ConfigurationError`) and know no model or job.
+
+### Orientation diagnostics (`diagnostics`)
+
+Independently designed, asymmetric test patterns for BR-HW01, encoded with the production
+encoder under a named hypothesis. Generating a payload sends nothing; the maintainer's
+procedure is in [hardware-verification.md](hardware-verification.md#br-hw01-raster-orientation-diagnostics).
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `diagnostic_payload(model, media, pattern, *, orientation, cutter, printer_recovery, margin_dots=None)` | function | A `DiagnosticPayload`: `identifier`, `pattern`, `settings`, `data` (bytes), `sha256` |
+| `ORIENTATION_PATTERN` | constant | `"BR-HW01-ORI-1"`: frame, chiral "F", first/last-byte blocks, byte ruler, MSB and LSB combs, diagonal hatch. Only for media with equal pin margins (`62`) |
+| `ALIGNMENT_PATTERN` | constant | `"BR-HW01-ALN-1"`: frame and "F" for any continuous media; intended for narrow tape (`29`) |
+| `orientation_pattern(combination, orientation)`, `alignment_pattern(combination, orientation)` | functions | The `DiagnosticPattern` (logical rows) alone |
+
+```python
+from prent.drivers.brother_ql_raster import CUT_EACH_LABEL, orientation_hypothesis
+from prent.drivers.brother_ql_raster.diagnostics import ORIENTATION_PATTERN, diagnostic_payload
+
+payload = diagnostic_payload(
+    "QL-820NWB",
+    "62",
+    ORIENTATION_PATTERN,
+    orientation=orientation_hypothesis("H-LFM"),
+    cutter=CUT_EACH_LABEL,
+    printer_recovery=True,
+)
+payload.identifier  # 'BR-HW01-ORI-1/QL-820NWB/62/H-LFM/recovery-on/cut-auto1-end/margin-35'
+```
+
+Generating a payload needs no Pillow and imports no transport.
+
+Unit tests check the payloads' bytes under named hypotheses. Those are arithmetic
+expectations, **not** verified Brother physical orientation.
 
 ## Exceptions
 
@@ -708,7 +853,16 @@ PrentError                        .submission is always NOT_STARTED for the clas
 ## Known limitations
 
 - **No driver.** Prent ships no driver, so it cannot print on its own. The Brother QL model
-  and media catalogue (issue #19) is data only; no driver, encoder or print path uses it. The concrete
+  and media catalogue (issue #19), image preparation (#21) and the raster encoder (#23) are
+  not wired into a driver or print path.
+- **Raster orientation is a hypothesis.** The encoder places the image on the head, and packs
+  bits, only under an explicitly chosen `RasterOrientation`. Which of the eight hypotheses is
+  physically right is BR-HW01; until it is recorded, no production orientation exists. The
+  `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
+  and cutter commands are unverified (BR-HW10, BR-HW05).
+- **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only,
+  uncompressed. Die-cut jobs are rejected (QL-700: BR-C07). No PackBits, two-colour,
+  high-resolution or multi-page encoding. The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device
   file, tested with operating-system doubles and a local named pipe, and USB, tested with a
   fake PyUSB; none was tested with a printer. Everything else is tested with fake drivers and the mock transport.
@@ -721,7 +875,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
   preparation uses Pillow images (`prent[image]`); a Brother driver will fix the preview type
   when it is implemented.
 - **Image preparation is logical content only.** No print-head alignment, raster byte or bit
-  order (BR-C03, BR-HW01), rotation, dithering or two-colour separation. Inputs in modes other
+  order (those are the encoder's, under a hypothesis), rotation, dithering or two-colour
+  separation. Inputs in modes other
   than `1`, `L`, `LA`, `RGB`, `RGBA` and `P` are rejected.
 - **Minimum-length padding is unverified.** Short continuous labels are padded to the model's
   documented minimum of 150 dots. Whether that minimum includes the feed margins is not
@@ -797,7 +952,7 @@ with a printer or the `usblp` driver.
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
 | TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for the seven initial media | Types implemented; contract tested; Brother values tested | Brother driver; other media |
-| TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on QL-820NWB, unresolved on QL-700, BR-C07) and the die-cut length offset. Decision 21: no universal field | Brother values tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
+| TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on QL-820NWB, unresolved on QL-700, BR-C07) and the die-cut length offset. The #23 encoder sends a continuous margin of 35 dots by default (`RasterJobSettings.margin_dots`). Decision 21: no universal field | Brother values tested; margin command byte-tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
 | TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
 | TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; 150 and 11811 dots for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
 | TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the seven initial media; other media when implemented |
@@ -813,9 +968,12 @@ with a printer or the `usblp` driver.
 | TC-IM-12 | `Threshold.from_luminance(180)`: *L* ≤ 179 black, *L* ≥ 180 white | Implemented; tested on every grey level, a 696-dot gradient and colours | Tusj passes it |
 | TC-PK-03 | `prent[image]` requires `pillow>=10.4.0`; CI runs the image tests against the wheel with Pillow 10.4.0 | Implemented and tested | — |
 | TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |
-| TC-PJ-02 | `CutMode.EACH_LABEL` | Option implemented | Encoding and hardware (BR-HW05) |
+| TC-PJ-02 | `CutMode.EACH_LABEL`; Brother `CUT_EACH_LABEL` encodes auto cut, cut every 1 and cut at end (#23) | Option implemented; Brother cutter commands encoded and byte-tested for one page | Mapping `CutMode` in the driver; multi-copy jobs; hardware (BR-HW05) |
+| TC-PJ-05 | Brother `commands`, `raster` and `job` encode an uncompressed single-page job from the documented commands; tests use hand-derived bytes | Implemented and byte-tested under named orientation hypotheses only | BR-HW01 (orientation); compression, multi-page; Brother driver |
+| TC-PJ-07 | Brother `NO_CUT` and explicit `CutterSettings` (#23) | Encoded and byte-tested | BR-Q10 / BR-HW05; driver options |
+| TC-IM-13 | Brother `pack_raster_line` places the printable-width image between the documented pin margins, under an explicit `RasterOrientation` hypothesis; diagnostics for BR-HW01 (#23) | Implemented and tested as arithmetic; **orientation not established** | BR-HW01 hardware result and a maintainer decision on the production orientation |
 | TC-PJ-03 | `ModelCapabilities.automatic_cutting`, `require_supported`; rejection before submission | Building blocks tested; contract tested with a fake driver | Brother driver validation |
-| TC-PJ-04, TC-PJ-08 | `CompressionMode`, `resolve_compression` | Implemented and tested | Encoder |
+| TC-PJ-04, TC-PJ-08 | `CompressionMode`, `resolve_compression` | Implemented and tested | PackBits encoder (the #23 encoder is uncompressed only) |
 | TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED`; passed through by `Printer.print`; `Transmission` reports `COMPLETED` only when every byte was accepted | Contract tested; simulated | Concrete transports |
 | TC-ST-02 | `PRINTED` only with `COMPLETED`, no error, and a model with `status_reporting` (decision 29) | Invariants and contract tested | Evidence rule (BR-HW06) |
 | TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Status decoding |
