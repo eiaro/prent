@@ -164,6 +164,17 @@ the others in [architecture.md](architecture.md#architectural-decisions) (decisi
 | D19-Q02 | The name correspondence of the seven initial media is approved; no alias for `QL-1100NWB`, `18` or `39x90`; `62red` and two-colour output are deferred. |
 | D19-GEO | Physical media separate from model geometry; head width is not printable width; Brother parameters stay in the Brother package; BR-C07 stays unresolved for feed and encoding; orientation is not guessed (BR-HW01). |
 
+**Issue #21 decisions (2026-12-05).** Full text in
+[protocols/brother/findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
+and architecture decisions 48 and 49.
+
+| Ref | Decision |
+|---|---|
+| D21-PIL | Pillow `>=10.4.0` is the optional extra `prent[image]`, outside `prent.core`; `import prent` works without it. |
+| D21-MONO | Alpha composited over opaque white, Pillow's `"L"` conversion, the exact `Threshold` rule, mode `"1"` output, no dithering, no implicit resize, rotation or crop; unsupported inputs rejected. Default τ = 1/2; Tusj uses `Threshold.from_luminance(180)`. |
+| D21-GEO | Width must equal the printable width; continuous labels over the maximum are rejected and those under the minimum padded with white **at the bottom**; die-cut images must match the printable width and length. No head alignment or byte order (BR-HW01); BR-C07 does not block preparation. |
+| D21-INT | The prepared monochrome image is the authoritative logical content for preview and encoding and is independent of the input. No `PreparedJob` with placeholder payloads; no incomplete driver is registered. |
+
 ## 2. How Tusj uses the printer library today
 
 ```text
@@ -527,7 +538,7 @@ them; add new IDs at the end of a section.
 | TC-IM-02 | M | Do not rotate by default. Tusj supplies images already in feed orientation and relies on rotation "0". | `printers.py:220`, `design.py:372-374` | unit |
 | TC-IM-03 | M | Never crop, scale or stretch silently. Reject images whose width does not match, die-cut images whose height does not match the label's printable height, and endless images longer than the model's maximum length, with an image-validation error. | AGENTS.md §12, §5.1 | unit |
 | TC-IM-04 | M | Monochrome conversion takes a normalised luminance threshold τ in [0.0, 1.0]. Luminance *L* is the integer greyscale intensity (0–255) from Pillow's documented `"L"` mode conversion. A pixel becomes black when *L*/255 < τ, otherwise white. No dithering unless requested. The parameter, the luminance definition and the comparison are documented. | D-Q05, D-Q17, `printers.py:220` | unit |
-| TC-IM-05 | M | Prent owns minimum-length padding. Endless images shorter than the model's documented minimum length are padded with white to that minimum, content centred along the feed direction, as Tusj does today. Then Tusj can drop its own padding. Whether padding is automatic or an explicit option is an API decision, but it is never silent: the prepared image shows it. | D-Q16, `printers.py:202-210`, `test_printers.py:320-333` | unit, #4 |
+| TC-IM-05 | M | Prent owns minimum-length padding. Endless images shorter than the model's documented minimum length are padded with white to that minimum. Then Tusj can drop its own padding. Whether padding is automatic or an explicit option is an API decision, but it is never silent: the prepared image shows it. **Changed by D21-GEO (issue #21):** Prent pads at the bottom of the logical image, not centred along the feed direction as Tusj does today; see R-21. | D-Q16, D21-GEO, `printers.py:202-210`, `test_printers.py:320-333` | unit, #4 |
 | TC-IM-06 | M | Preparation is deterministic, and the transform used for the preview is the same one used for the print. | D-Q16, `test_printers.py:213-214`, AGENTS.md §12 | unit |
 | TC-IM-07 | M | Printing black-only content on two-colour media (`62red`) works on the models that accept that media, or is rejected clearly. Never print it wrongly or silently. | §5.1, Q-04 | protocol + hardware, #4 |
 | TC-IM-08 | M | Offer a public "prepare for print" step that returns the exact image to be printed (after padding, alignment and thresholding), so that Tusj's preview uses the same preparation logic as the print. | D-Q16, AGENTS.md §12, `ROADMAP.md:25` | unit |
@@ -603,6 +614,7 @@ the migration fixes or avoids them. They are **not** behaviour Prent must reprod
 | R-18 | Brother's flow charts show "printing completed" being sent before a page has physically finished, and a later error forcing a reprint of that page. *(Added by #4.)* | A naive mapping of that status to `printed` would claim physical completion without evidence (MG-05). | TC-ST-02; D4-PRT, BR-HW06. |
 | R-19 | `QL-700` + `102` is excluded by Brother. `QL-820NWB` + `102` and any model with `18`, `39x90` or `62red` (as media geometry) have no documented basis. *(Added by #4.)* | Stored configurations with these pairs would be rejected after migration. | TC-ID-07, TC-ID-08, TC-MD-06; Q-21. |
 | R-20 | Brother's raster references do not give the raw TCP port (9100) or any network status channel. *(Added by #4.)* | Network support rests on an established convention, not on these documents. Network outcomes stay `sent`. | TC-CN-06, TC-CN-14, TC-ST-01; D4-9100, D4-SENT, BR-HW08. |
+| R-21 | Tusj centres short endless labels in the padded image; Prent pads at the bottom (D21-GEO). *(Added by #21.)* | If Tusj drops its own padding and uses Prent's, the content of labels shorter than the minimum moves from the middle to the top of the printed and previewed label; Tusj's padding tests (`test_printers.py:320-333`) change. | TC-IM-05, TC-IM-08. Tusj either accepts top-aligned content, or keeps centring by padding to the minimum itself before calling Prent (then Prent adds nothing). Whether the minimum includes the feed is BR-Q07. |
 
 ## 9. Open questions
 

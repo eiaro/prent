@@ -43,6 +43,19 @@ registry, implemented in `prent.drivers.brother_ql_raster`
 | D19-GEO | Physical media properties stay separate from model-specific printable geometry; head width is not assumed to be printable width; Brother protocol parameters stay in the Brother package. BR-C07 stays unresolved where it affects the effective feed or encoding; the documented printable geometry may be implemented independently of it. Raster orientation is not guessed; BR-HW01 is kept | BR-C03, BR-C07, BR-HW01, BR-HW10, TC-MD-02 |
 | D19-PV | The USB-IF Printer Class 1.1 and PyUSB provenance records from issue #17 are approved | [provenance.md](../../provenance.md#records) |
 
+**Issue #21 decisions (2026-12-05).** Normative requirements for image preparation, implemented
+in `prent.imaging` and `prent.drivers.brother_ql_raster.preparation`
+([api.md](../../api.md#image-preparation), architecture decisions 48 and 49). The maintainer
+also approved architecture decisions 45 to 47 and the provenance record of the issue #19
+catalogue.
+
+| Ref | Decision | Resolves / affects |
+|---|---|---|
+| D21-PIL | Pillow `>=10.4.0` is an optional dependency, `prent[image]`. Pillow stays outside `prent.core`; importing Prent works without it. Reusable monochrome operations are kept separate from Brother geometry validation. Driver contract version 1 is preserved | TC-PK-01, TC-PK-03 |
+| D21-MONO | Accept `PIL.Image.Image`; never modify the caller's image; composite transparency against opaque white; Pillow's documented `"L"` conversion; the existing `Threshold` semantics exactly; output mode `"1"`; no dithering; no automatic resize, rotation or crop; common modes (`1`, `L`, `LA`, `RGB`, `RGBA`, palette with transparency) handled explicitly and unsupported inputs rejected. Default τ stays exactly 1/2; Tusj uses `Threshold.from_luminance(180)` | TC-IM-01, TC-IM-02, TC-IM-04, TC-IM-11, TC-IM-12, D-Q05, D-Q17, D-T180 |
+| D21-GEO | The input width must equal the documented printable width. Continuous labels above the model's maximum length are rejected; those below the minimum are padded with white, extending the **bottom** of the logical image. Die-cut images must match the documented printable width and length. Effective raster dimensions are preserved. No full-head alignment, and the left/right pin margins are not turned into byte order: orientation stays unresolved (BR-HW01). BR-C07 does not prevent preparation; it remains a blocker for the affected encoding or execution | TC-IM-03, TC-IM-05, TC-IM-13 (not yet), BR-C03, BR-C07, BR-Q07 |
+| D21-INT | The prepared monochrome image is the authoritative logical raster content for preview and encoding, with independent content: changing the original afterwards does not change it. `PreparedJob` is not built with placeholder payloads; no incomplete Brother driver is registered | TC-IM-06, TC-IM-08, TC-IM-10 |
+
 ## 1. Conflicts and defects in the references
 
 None of these was "fixed" by choosing a value. Each one blocks only the parts it names.

@@ -175,17 +175,20 @@ prent/
 │       │   ├── status.py
 │       │   ├── registry.py
 │       │   └── exceptions.py
+│       ├── imaging.py
 │       ├── transports/
 │       │   ├── base.py
 │       │   ├── tcp.py
 │       │   ├── usb.py
-│       │   ├── device.py
+│       │   ├── device_file.py
 │       │   └── mock.py
 │       └── drivers/
-│           └── brother/
+│           └── brother_ql_raster/
 │               ├── driver.py
 │               ├── models.py
 │               ├── media.py
+│               ├── geometry.py
+│               ├── preparation.py
 │               ├── raster.py
 │               ├── compression.py
 │               └── status.py
@@ -198,6 +201,9 @@ prent/
 ```
 
 This structure is a target architecture, not a requirement to create empty modules prematurely.
+Driver packages are named after the driver identifier, one package per command language
+(`docs/architecture.md`, decisions 31 and 45). Reusable, printer-independent image operations
+live in `prent.imaging`, outside `prent.core` (decision 48).
 
 ---
 
@@ -283,7 +289,7 @@ Proposed entry-point group:
 
 ```toml
 [project.entry-points."prent.drivers"]
-brother_ql_raster = "prent.drivers.brother:BrotherQLRasterDriver"
+brother_ql_raster = "prent.drivers.brother_ql_raster:BrotherQLRasterDriver"
 ```
 
 Future external packages may register additional drivers:
@@ -359,7 +365,7 @@ Transport capabilities must distinguish between:
 - Transport error reporting.
 - Resource cleanup.
 
-USB transports may require device-specific endpoint and interface selection supplied by the driver.
+The USB transport selects its interface and endpoints from standard USB Printer Class descriptors, not from driver-supplied, device-specific rules (`docs/architecture.md`, decision 44).
 
 Do not force printer-specific USB behavior into a generic transport.
 

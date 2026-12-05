@@ -93,13 +93,20 @@ implemented and tested with a fake PyUSB (issue #17).
 ### M4 — Brother QL driver
 
 The model and media registry is implemented as data for QL-700 and QL-820NWB with the media
-`12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19). No driver is registered yet.
+`12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19). Monochrome image preparation and
+Brother geometry validation and padding are implemented (issue #21). No driver is registered
+yet.
 
 - Model profiles and media tables for the models confirmed in M1. *(Initial scope done, #19:
   two models, seven monochrome media, a status for all 47 compatibility identifiers and
   dispositions of all 28 media on both models;
   `62red` and other models and media deferred.)*
 - Image validation, padding, alignment, monochrome conversion (threshold, optional dither).
+  *(Done, #21, except alignment and dithering: optional Pillow extra `prent[image]`;
+  transparency over white, Pillow `"L"` luminance, exact threshold, no dithering; width,
+  die-cut length and maximum length validated; short continuous labels padded with white at
+  the bottom. Print-head alignment waits for BR-HW01 and belongs to encoding; dithering is
+  deferred.)*
 - Raster command encoding, compression where supported, two-colour where supported.
 - Cut, feed, multi-page and multi-copy jobs.
 - Status packet decoding and error translation.

@@ -28,7 +28,8 @@ Prent is MIT-licensed and independently maintained.
 | Linux device-file transport | Implemented, tested with operating-system doubles and a local named pipe, not with a printer ([device-file transport](docs/transport-development.md#device-file-transport)) |
 | USB transport (optional, `prent[usb]`) | Implemented, tested with a fake PyUSB, not with a USB device or printer ([USB transport](docs/transport-development.md#usb-transport)) |
 | Brother QL model and media catalogue (QL-700, QL-820NWB; media `12`, `29`, `38`, `50`, `54`, `62`, `62x29`) | Implemented as data, unit-tested against the documented values, not verified on hardware ([API](docs/api.md#brother-ql-raster-catalogue)) |
-| Brother QL raster driver (image preparation, encoding, status, printing) | Planned |
+| Monochrome image preparation (optional, `prent[image]`) and Brother QL geometry validation and padding | Implemented, unit-tested with synthetic images, not verified on hardware ([API](docs/api.md#image-preparation)) |
+| Brother QL raster driver (encoding, status, printing) | Planned |
 | Physical hardware verification | Not started |
 | Zebra, Intermec/Honeywell drivers | Future |
 
@@ -39,6 +40,7 @@ Status terms follow [AGENTS.md §21](AGENTS.md): *implemented*, *tested in simul
 
 - Python 3.11 or newer.
 - No mandatory runtime dependencies yet.
+- Optional: Pillow 10.4.0 or newer for image preparation (`prent[image]`).
 - Optional: PyUSB for the USB transport (`prent[usb]`), plus a native USB backend such as
   libusb 1.0 installed by the operator.
 
@@ -49,6 +51,7 @@ no uv requirement:
 
 ```shell
 python -m pip install prent
+python -m pip install "prent[image]"  # with image preparation (Pillow)
 python -m pip install "prent[usb]"  # with the optional USB transport (PyUSB)
 ```
 
