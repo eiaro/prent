@@ -211,7 +211,7 @@ Illustrative usage:
 from prent import Printer
 
 with Printer(
-    driver="brother",
+    driver="brother_ql_raster",
     model="QL-820NWB",
     connection="tcp://192.168.1.100:9100",
     media="62",
@@ -219,11 +219,11 @@ with Printer(
     result = printer.print_image(image, copies=2)
 ```
 
-A future Zebra driver should use the same high-level interface:
+A future ZPL driver (for example for Zebra printers) should use the same high-level interface:
 
 ```python
 with Printer(
-    driver="zebra",
+    driver="zpl",
     model="ZD421",
     connection="tcp://192.168.1.101:9100",
     media="50x30",
@@ -283,14 +283,14 @@ Proposed entry-point group:
 
 ```toml
 [project.entry-points."prent.drivers"]
-brother = "prent.drivers.brother:BrotherDriver"
+brother_ql_raster = "prent.drivers.brother:BrotherQLRasterDriver"
 ```
 
 Future external packages may register additional drivers:
 
 ```toml
 [project.entry-points."prent.drivers"]
-zebra = "prent_zebra:ZebraDriver"
+zpl = "prent_zpl:ZplDriver"
 ```
 
 Requirements:

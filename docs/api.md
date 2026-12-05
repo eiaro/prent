@@ -1,10 +1,12 @@
-# Public API: core domain model
+# Public API: core SDK
 
-Status: **implemented, tested in simulation (unit tests only)**, issue
-[#7](https://github.com/eiaro/prent/issues/7). These are the protocol-independent types a
-driver, a transport and an application share. There is still no `Printer` facade, no driver,
-no transport and no image preparation, so **Prent cannot print yet**. The API is pre-1.0 and
-may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
+Status: **implemented, tested in simulation (unit tests with fake drivers only)**. The domain
+model is from issue [#7](https://github.com/eiaro/prent/issues/7); the driver contract, the
+driver registry and the `Printer` facade are from issue
+[#9](https://github.com/eiaro/prent/issues/9). These are the protocol-independent types a
+driver, a transport and an application share. Prent ships **no driver and no transport** yet,
+and image preparation is not implemented, so **Prent cannot print on its own yet**. The API is
+pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
 
 Every name below is importable from `prent`. The implementation is in `prent.core`, which
 imports only the standard library ([architecture.md](architecture.md)).
@@ -23,7 +25,10 @@ from prent import (
 )
 
 config = PrinterConfig(
-    driver="brother", model="QL-820NWB", media="62", connection="tcp://192.168.1.100:9100"
+    driver="brother_ql_raster",
+    model="QL-820NWB",
+    media="62",
+    connection="tcp://192.168.1.100:9100",
 )
 options = PrintOptions(
     copies=2,
@@ -37,6 +42,30 @@ resolve_compression(CompressionMode.PREFERRED, Support.UNKNOWN)  # False: uncomp
 
 The model, media and connection values above are examples of the identifier *forms* only.
 No driver exists yet that accepts them.
+
+With a driver installed or registered, the facade looks like this:
+
+```python
+from prent import Printer, PrintOptions, list_media, list_models
+
+list_models("example_raster")  # supported models, driver order; no hardware
+list_media("example_raster", "EX-1")  # media usable on EX-1; no hardware
+
+printer = Printer(  # validates driver, model and media; no hardware
+    driver="example_raster",
+    model="EX-1",
+    media="50x30",
+    connection="tcp://192.0.2.10:9100",
+)
+printer.printable_area  # PrintableArea in dots
+job = printer.prepare(image, PrintOptions(copies=2))  # no hardware; job.image for previews
+result = printer.print(job)  # transmits once; returns a PrintResult
+if result.may_have_printed:
+    ...  # never retry automatically
+```
+
+`example_raster`, `EX-1` and `image` stand for a third-party driver, one of its models and an
+image in the form that driver accepts.
 
 ## Conventions
 
@@ -197,9 +226,14 @@ was transmitted may still mean that some labels were printed.
 programming error in the code that builds the result, normally a driver. It is not an
 operational printer failure.
 
-The print execution contract (when a driver raises and when it returns a `PrintResult`) is a
-recorded direction for the driver contract issue, not an implemented API. See
-[architecture.md](architecture.md#print-execution-contract-decision-20).
+When the facade raises and when it returns a `PrintResult` is described under
+[Execution](#execution).
+
+**Stored errors are shared objects** (decision 30, a [known limitation](#known-limitations)).
+`PrintResult` is frozen, but `error` is an ordinary exception object: the freeze is shallow. Do
+not change its attributes. It keeps its traceback alive as long as the result exists, and
+raising it again updates its traceback. Two results compare equal only if they hold the same
+error object.
 
 ## Configuration
 
@@ -210,15 +244,165 @@ the form of each value:
 - The other values must be non-empty strings without whitespace.
 
 It keeps every value verbatim (TC-CN-04). The driver decides whether the model and media exist
-and whether they are compatible. The transport layer parses the connection string. Neither the
-driver nor the transport layer exists yet.
+and whether they are compatible; `Printer` asks it when it is constructed. The connection string
+is passed to the driver unchanged; parsing it belongs to the transport layer, which does not
+exist yet.
+
+## Printer facade
+
+`Printer(*, driver, model, media, connection, registry=None)` and
+`Printer.from_config(config, *, registry=None)`.
+
+Construction selects the driver from the registry (importing its plugin if needed) and asks it
+to resolve the model and media. It **never connects to the printer**. Errors are raised at once:
+`ConfigurationError` for an invalid form, the registry errors below, `UnknownModelError`,
+`UnsupportedModelError`, `UnknownMediaError` or `IncompatibleMediaError`. A `Printer` holds no
+connection and no mutable state, so it can be shared between threads (TC-CN-10).
+
+| Member | Hardware | Purpose |
+|---|---|---|
+| `config` | no | The validated `PrinterConfig` |
+| `target` | no | The `PrintTarget`: driver, model profile, media and printable area |
+| `model`, `media`, `capabilities`, `printable_area` | no | Shortcuts into `target` |
+| `prepare(image, options=None)` | no | Validate, prepare and encode; returns a `PreparedJob` |
+| `print(job)` | yes | Submit a prepared job once; returns a `PrintResult` |
+| `print_image(image, options=None)` | yes | `prepare` then `print` |
+| `test_connection()` | yes | Check reachability without printing; raises on failure |
+| `status()` | yes | Read the printer's status without printing; returns a `PrinterStatus` |
+
+Module functions for enumeration, none of which touch hardware:
+
+| Function | Returns |
+|---|---|
+| `list_drivers(*, registry=None)` | Driver identifiers, sorted. Imports no plugin |
+| `list_models(driver, *, registry=None)` | The driver's supported `ModelProfile`s, in the driver's order (TC-ID-06) |
+| `list_media(driver, model=None, *, registry=None)` | The driver's `Media`, in the driver's order. With `model`, only those the driver accepts for that model; known-but-incompatible media are left out (TC-ID-07) |
+
+`options=None` means `PrintOptions()` defaults. A driver that lists duplicate or wrongly typed
+models or media raises `DriverContractError`.
+
+### Preparation
+
+`prepare` does everything that needs no printer: option validation against the model, image
+validation, transformation and encoding. Its errors are raised before anything is sent
+(TC-ST-05). It returns a `PreparedJob`:
+
+| Field | Meaning |
+|---|---|
+| `target` | The `PrintTarget` it was prepared for |
+| `options` | The `PrintOptions` it was prepared with |
+| `geometry` | `JobGeometry(width_dots, length_dots)`: the effective raster size of one label, after padding, at the model's resolution |
+| `image` | The prepared image as it will be printed, for previews only (TC-IM-08). Its type is defined by the driver and may be mutable. Always a new object, never the image you passed in |
+| `payload` | The complete encoded job, exactly `bytes`. The only input to submission. Opaque to applications |
+
+A prepared job compares by identity. Its fields cannot be reassigned. Its geometry is checked against the
+target: not wider than the printable width, not longer than a fixed-length label, and within the
+model's minimum and maximum length on continuous media (`ImageValidationError` otherwise).
+
+Ownership rules (TC-IM-10):
+
+- `prepare(job)` with a `PreparedJob` raises `PreparedJobError`: no double preparation.
+- `print(job)` takes only a `PreparedJob` and never transforms it again. Anything else raises
+  `PreparedJobError`.
+- `print(job)` raises `PreparedJobError` if the job's target differs from the printer's:
+  another driver, model, model capabilities (including resolution), media or printable area. A
+  job prepared by another `Printer` with the same configuration is accepted.
+- To print a previewed image, print the job. Passing `job.image` to `print_image` would prepare
+  it a second time.
+
+Integrity (decision 32):
+
+- The encoding is fixed at `prepare`. Changing the image you passed in afterwards, or changing
+  the preview `job.image`, does not change what `print(job)` transmits: submission uses only
+  `payload`, whose content cannot change.
+- `print(job)` never prepares or encodes again.
+- **Shallow and deep immutability differ.** The job object is shallowly immutable: its fields
+  cannot be reassigned. The payload is deeply immutable (`bytes`). The preview image may be a
+  mutable object, such as a Pillow image, and can be changed in place; that changes only the
+  preview, so a changed preview no longer shows what will be printed.
+
+There is no universal feed or margin option. Feed and margins are resolved by the driver and
+reflected in the job's geometry and payload (decision 21). TC-MD-02 is still open.
+
+### Execution
+
+`print` hands the job to the driver **once** and never retransmits (TC-CN-09, MG-06):
+
+| What happened | `print` does |
+|---|---|
+| Known failure before anything was sent (invalid job, connection refused, ...) | Raises the `PrentError`; `submission` is `NOT_STARTED` |
+| All data sent, no completion evidence | Returns `SENT` / `COMPLETED` (TC-ST-01) |
+| All data sent and the printer confirmed completion | Returns `PRINTED` / `COMPLETED` (TC-ST-02) |
+| Printer reported an error during or after transmission | Returns `FAILED` with the `PrinterError` and its `conditions` (TC-ST-03); partial output is possible |
+| Transmission interrupted, or the outcome could not be read | Returns `UNKNOWN` with the error (TC-ST-04) |
+| Driver programming error | Raised. `InvalidPrintResultError` from the driver, a non-`PrintResult` return value, and `PRINTED` for a model without `status_reporting` become `DriverContractError` with `submission` at least `INTERRUPTED`. Other exceptions (`TypeError`, ...) propagate unchanged and do **not** establish that nothing printed |
+
+A failure during the first write counts as `INTERRUPTED` unless the transport can establish that
+nothing was transmitted. Always check `result.may_have_printed` (or `error.submission`) before
+printing again.
+
+An unexpected programming exception from `print` (anything that is not a `PrentError`, such as
+`TypeError`) propagates unchanged. It reports a defect, not an outcome: the driver had already
+been asked to transmit the job, so it does **not** establish that no physical printing
+occurred. Treat the outcome as unknown and do not retry automatically. Prent itself never
+retries. Per-copy outcomes are not reported; a failed multi-copy job may have printed
+some labels.
+
+`status()` raises `UnsupportedCapabilityError` before contacting the printer if the model's
+`status_reporting` is not `SUPPORTED`; the driver may also raise it when the connection cannot
+carry status (TC-ST-08). `PrinterStatus(errors=())` holds the printer's error conditions;
+`has_errors` is true when there is at least one.
+
+## Driver contract
+
+`Driver` is a structural `typing.Protocol`; a driver need not inherit from it. The full contract
+and the rules for driver authors are in [driver-development.md](driver-development.md).
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `Driver` | protocol | `identifier`, `contract_version`, `models()`, `media()`, `resolve()`, `prepare()`, `submit()`, `test_connection()`, `query_status()` |
+| `DRIVER_CONTRACT_VERSION` | constant | `1`. A driver must declare exactly this version before v1.0.0 |
+| `PrintTarget(driver, model, media, printable_area)` | frozen | A validated driver, model and media combination. Equal by value |
+| `JobGeometry(width_dots, length_dots)` | frozen | Effective raster size of one label |
+| `PreparedJob(*, target, options, geometry, image, payload)` | frozen, identity equality | A prepared, encoded job. `payload` must be exactly `bytes` |
+| `PrinterStatus(errors=())` | frozen | Result of a status query |
+
+A driver identifier names a command-language implementation, not a manufacturer: a model may
+appear in several drivers, and a driver may serve several manufacturers' models (decision 31).
+The Brother QL raster driver will be `brother_ql_raster`. It is not implemented yet.
+
+## Driver registry
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `DriverRegistry(entry_points=())` | class | Explicit registrations plus the given entry points. Empty by default |
+| `DriverRegistry.from_installed()` | classmethod | A registry of the installed `prent.drivers` entry points |
+| `register(driver)` | method | Register a driver object; checks the contract and rejects duplicates |
+| `identifiers()` | method | Sorted identifiers. Imports no plugin |
+| `get(identifier)` | method | The driver, imported on first use and then cached |
+| `default_registry()` | function | The process-wide registry of installed plugins, created on first use. `Printer` and the `list_*` functions use it when no registry is passed |
+| `ENTRY_POINT_GROUP` | constant | `"prent.drivers"` |
+
+| Problem | Error |
+|---|---|
+| Nothing provides the identifier | `DriverNotFoundError` (`.available` lists what exists) |
+| Several sources provide it | `DuplicateDriverError` (`.sources`) |
+| Importing the plugin or calling its factory failed | `DriverLoadError`, original exception as `__cause__` |
+| The plugin does not satisfy the contract (members, version, identifier) | `IncompatibleDriverError` |
+
+Plugins are imported only when their identifier is requested. Failed loads are not cached.
+Registration in `default_registry()` affects the whole process; tests should use their own
+`DriverRegistry`. Prent never installs or downloads drivers and never scans the filesystem.
 
 ## Exceptions
 
 ```text
 PrentError                        .submission is always NOT_STARTED for the classes in this block
 ├── ConfigurationError            invalid configuration or invalid domain-object definition
-│   ├── DriverNotFoundError       .driver
+│   ├── DriverNotFoundError       .driver, .available
+│   ├── DriverLoadError           .driver; plugin import or factory failed (cause chained)
+│   │   └── IncompatibleDriverError  plugin does not satisfy the driver contract
+│   ├── DuplicateDriverError      .driver, .sources
 │   ├── UnsupportedModelError     .model
 │   │   └── UnknownModelError     identifier unknown to the driver
 │   └── UnsupportedMediaError     .media
@@ -228,6 +412,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
 ├── InvalidPrintOptionsError
 ├── ImageValidationError
 ├── InvalidPrintResultError       also a ValueError: invalid PrintResult construction
+├── PreparedJobError              prepared job re-prepared or submitted to another target
+├── DriverContractError           .submission given explicitly: a driver broke the contract
 ├── TransportError                .submission given explicitly by the raiser
 │   ├── TransportConnectionError
 │   └── TransportTimeoutError
@@ -239,49 +425,81 @@ PrentError                        .submission is always NOT_STARTED for the clas
   exceptions are chained (TC-ST-07).
 - **Raised before anything is sent.** Validation, configuration and capability errors happen
   before transmission. Their `submission` is always `NOT_STARTED` (TC-ST-05).
-- **Explicit submission state.** `TransportError`, `ProtocolError` and `PrinterError` need a
-  keyword-only `submission`. Omitting it, or passing something that is not a
+- **Explicit submission state.** `TransportError`, `ProtocolError`, `PrinterError` and
+  `DriverContractError` need a keyword-only `submission`. Omitting it, or passing something that is not a
   `SubmissionState`, raises `TypeError`. A caller can therefore always tell whether the job may
   have printed (TC-ST-04, MG-04).
 - **Distinct failures.** Printer errors and transport errors are separate branches.
 - **Naming.** The connection error is called `TransportConnectionError` so that it does not
   shadow the built-in `ConnectionError`. The maintainer approved this name on 2026-12-05.
+- **Driver defects.** `DriverContractError` reports a programming error in a driver, detected
+  by the facade. Its `submission` says whether the job may have printed. It is raised, never
+  returned in a result.
+- **`InvalidPrintResultError` is not a pre-submission error during printing.** Raised by a
+  driver inside `submit`, it is re-raised as `DriverContractError` with `INTERRUPTED`.
 - **Misuse of the constructors.** Passing `Support.SUPPORTED` to `IncompatibleMediaError` or
   `UnsupportedCapabilityError` is a programming error and raises `ValueError`.
+
+## Known limitations
+
+- **No driver or transport.** Prent ships neither yet, so it cannot print on its own. Everything
+  above is tested with fake drivers only.
+- **Shallow immutability of results.** `PrintResult` is frozen, but its `error` is a mutable
+  exception object (decision 30). Do not mutate it; it keeps its traceback alive.
+- **Shallow immutability of prepared jobs.** `PreparedJob.payload` is immutable `bytes`, but
+  `PreparedJob.image` may be a mutable object. Changing it changes only the preview
+  (decision 32).
+- **Image type.** The type of `image` is defined by each driver until image preparation is
+  implemented.
+- **Programming exceptions say nothing about the outcome.** An exception other than a
+  `PrentError` raised during `print` does not establish that nothing printed.
+- **No per-copy outcomes.** A failed multi-copy job may have printed some labels.
+- **No timeouts in the contract yet.** Connection and send timeouts (TC-CN-08) belong to the
+  transport issue.
+- **No feed information.** TC-MD-02 is open (decision 21).
 
 ## Requirement traceability
 
 Status in this table means *what the core now provides*. Every requirement listed here also
 needs drivers, transports or image preparation before it is satisfied end to end. **None of
-these requirements is fully satisfied yet.** Tests name the IDs in their docstrings
-(`tests/unit/test_core_*.py`).
+these requirements is fully satisfied yet.** "Contract tested" means tested with fake drivers
+only: it establishes the architectural part of the requirement, not its function on a real
+printer. Tests name the IDs in their docstrings (`tests/unit/test_core_*.py`,
+`test_driver_contract.py`, `test_registry.py`, `test_printer.py`).
 
 | Requirement | Core types and rules | Core status | Still needed end to end |
 |---|---|---|---|
 | TC-ID-01 | Exact identifier validation (`ModelProfile`, `PrinterConfig`) | Domain rule implemented and tested | Brother model registry |
 | TC-ID-03 | Exact identifier validation (`Media`, `PrinterConfig`) | Domain rule implemented and tested | Brother media registry |
-| TC-ID-05 | `UnknownModelError`, `UnknownMediaError` | Exceptions implemented and tested | Driver lookups that raise them |
-| TC-ID-06 | `ModelProfile` | Type only | Driver enumeration in a deterministic order |
-| TC-ID-07 | `Support` per combination | Type only | Per-identifier dispositions from #4 (Q-21) |
-| TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError` | Implemented and tested | Driver dispositions |
-| TC-CN-04 | `PrinterConfig.connection` kept verbatim | Implemented and tested | Connection parsing (M3) |
-| TC-MD-01 | `Media`, `PrintableArea`, `Color` | Types implemented and tested | Documented values per model and media |
-| TC-MD-02 | Not covered. Open: decision 21 assigns feed and margin to the driver, not to a universal field | — | Driver and media implementation issues (D4-FEED) |
+| TC-ID-05 | `UnknownModelError`, `UnknownMediaError`; `Printer` and `list_media` raise the driver's errors | Exceptions implemented; facade contract tested | Brother driver lookups that raise them |
+| TC-ID-06 | `list_models`, `list_media` keep the driver's order; `list_drivers` sorted | Contract tested | Brother driver's documented order |
+| TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media | Contract tested | Per-identifier dispositions from #4 (Q-21) in the Brother driver |
+| TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction | Implemented; contract tested | Driver dispositions |
+| TC-CN-04 | `PrinterConfig.connection` kept verbatim and passed to the driver unchanged | Implemented and contract tested | Connection parsing (M3) |
+| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area` | Types implemented; contract tested | Documented values per model and media |
+| TC-MD-02 | Not covered. Open: decision 21 assigns feed and margin to the driver; `PreparedJob.geometry` and `payload` carry the effective result, but no feed value is exposed | — | Driver and media implementation issues (D4-FEED) |
 | TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions | Implemented and tested | Per-model values |
-| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots` | Implemented and tested | Per-model values |
+| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media | Implemented and tested | Per-model values |
 | TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots | Implemented and tested | Documented dot tables |
-| TC-MD-06 | `require_media_compatible`, BR-Q05 rule | Implemented and tested | Driver dispositions |
+| TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction | Implemented; contract tested | Driver dispositions |
 | TC-IM-04 | `Threshold` semantics (*L*/255 < τ, exact) | Option defined and tested | Image conversion with Pillow `"L"` and compositing (TC-IM-11) |
 | TC-IM-12 | `Threshold.from_luminance(180)` boundary | Option boundary tested | Conversion on synthetic images |
-| TC-PJ-01 | `PrintOptions.copies` | Option implemented and tested | One-submission encoding |
+| TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |
 | TC-PJ-02 | `CutMode.EACH_LABEL` | Option implemented | Encoding and hardware (BR-HW05) |
-| TC-PJ-03 | `ModelCapabilities.automatic_cutting`, `require_supported` | Building blocks tested | Driver validation |
+| TC-PJ-03 | `ModelCapabilities.automatic_cutting`, `require_supported`; rejection before submission | Building blocks tested; contract tested with a fake driver | Brother driver validation |
 | TC-PJ-04, TC-PJ-08 | `CompressionMode`, `resolve_compression` | Implemented and tested | Encoder |
-| TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED` | Implemented and tested | Transports |
-| TC-ST-02 | `PRINTED` only with `COMPLETED` and no error | Invariant tested | Evidence rule (BR-HW06) |
-| TC-ST-03 | `PrinterError.conditions`, `PrinterCondition` | Implemented and tested | Status decoding |
-| TC-ST-04 | `SubmissionState`, explicit `submission` on transport, protocol and printer errors, `PrintResult` invariants | Implemented and tested | Transports that set it correctly |
-| TC-ST-05 | Pre-submission errors are `NOT_STARTED` | Implemented and tested | Driver raises them before sending |
+| TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED`; passed through by `Printer.print` | Contract tested | Transports |
+| TC-ST-02 | `PRINTED` only with `COMPLETED`, no error, and a model with `status_reporting` (decision 29) | Invariants and contract tested | Evidence rule (BR-HW06) |
+| TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Status decoding |
+| TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted | Contract tested | Transports that set the submission state correctly (first-write rule) |
+| TC-ST-05 | Pre-submission errors are `NOT_STARTED` and raised before `submit` | Contract tested | Brother driver raises them before sending |
 | TC-ST-07 | `PrentError` base, chaining | Implemented and tested | — (holds for all later code) |
-| TC-ST-08 | `ModelCapabilities.status_reporting` | Per-model field only | Per-transport status availability (M3) |
+| TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown | Contract tested | Per-transport status availability (M3) |
+| TC-CN-09 | `Printer.print` calls `submit` once and never retries | Contract tested | Transports that never reconnect and resend |
+| TC-CN-10 | Immutable `Printer`, thread-safe registry, stateless driver contract | Contract tested (threads) | Thread-safe transports and drivers |
+| TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection` | Contract tested | Per-transport connection tests (M3) |
+| TC-IM-06 | `Driver.prepare` must be deterministic | Contract only, tested with a fake driver | Image preparation |
+| TC-IM-08 | `Printer.prepare` returns `PreparedJob.image` (a new object) and `geometry` | Contract tested | Image preparation with Pillow |
+| TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32) | Contract tested | Image preparation |
+| TC-ST-10 | `Printer.status()`, `PrinterStatus` | Contract tested | Status decoding and transports |
 | TC-PK-05 | Core imports only the standard library | Tested | — |

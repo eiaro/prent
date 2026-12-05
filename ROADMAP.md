@@ -53,8 +53,8 @@ Done before any protocol code, because it determines what "compatible" means.
 ### M2 — Core SDK
 
 The domain model (exceptions, capabilities, media, conversion, options, outcomes) is
-implemented (issue #7, [docs/api.md](docs/api.md)). The driver contract, the registry and the
-`Printer` facade remain.
+implemented (issue #7). The driver contract, the registry and the `Printer` facade are
+implemented and tested with fake drivers (issue #9). See [docs/api.md](docs/api.md).
 
 - Exception hierarchy.
 - Capability model with explicit *supported / unsupported / unknown* states.

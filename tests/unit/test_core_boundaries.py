@@ -4,7 +4,7 @@ import ast
 from importlib import resources
 
 ALLOWED_TOP_LEVEL = {"__future__", "collections", "dataclasses", "enum", "fractions", "math", "re"}
-ALLOWED_TOP_LEVEL |= {"typing", "prent"}
+ALLOWED_TOP_LEVEL |= {"importlib", "inspect", "logging", "threading", "typing", "prent"}
 
 
 def _imports(source: str) -> set[str]:

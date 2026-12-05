@@ -1,19 +1,32 @@
 """Prent: an extensible, vendor-independent Python SDK for thermal label printers.
 
-This pre-release contains the protocol-independent core domain model only. No printer
-drivers, transports or printing API are implemented yet; see ROADMAP.md.
+This pre-release contains the protocol-independent core: the domain model, the driver
+contract, the driver registry and the ``Printer`` facade. No printer drivers or transports are
+included yet, so nothing can be printed without a third-party or test driver; see ROADMAP.md.
 """
 
 from prent.core.capabilities import ModelCapabilities, ModelProfile, require_supported
 from prent.core.config import PrinterConfig
+from prent.core.driver import (
+    DRIVER_CONTRACT_VERSION,
+    Driver,
+    JobGeometry,
+    PreparedJob,
+    PrintTarget,
+)
 from prent.core.exceptions import (
     ConfigurationError,
+    DriverContractError,
+    DriverLoadError,
     DriverNotFoundError,
+    DuplicateDriverError,
     ImageValidationError,
+    IncompatibleDriverError,
     IncompatibleMediaError,
     InvalidPrintOptionsError,
     InvalidPrintResultError,
     PrentError,
+    PreparedJobError,
     PrinterError,
     ProtocolError,
     TransportConnectionError,
@@ -43,32 +56,48 @@ from prent.core.jobs import (
 )
 from prent.core.media import Color, Media, MediaForm, require_media_compatible
 from prent.core.outcomes import PrintOutcome, SubmissionState
-from prent.core.status import PrinterCondition
+from prent.core.printer import Printer, list_drivers, list_media, list_models
+from prent.core.registry import ENTRY_POINT_GROUP, DriverRegistry, default_registry
+from prent.core.status import PrinterCondition, PrinterStatus
 from prent.core.support import Support
 
 __all__ = [
+    "DRIVER_CONTRACT_VERSION",
+    "ENTRY_POINT_GROUP",
     "MM_PER_INCH",
     "Color",
     "CompressionMode",
     "ConfigurationError",
     "CutMode",
+    "Driver",
+    "DriverContractError",
+    "DriverLoadError",
     "DriverNotFoundError",
+    "DriverRegistry",
+    "DuplicateDriverError",
     "ImageValidationError",
+    "IncompatibleDriverError",
     "IncompatibleMediaError",
     "InvalidPrintOptionsError",
     "InvalidPrintResultError",
+    "JobGeometry",
     "Media",
     "MediaForm",
     "ModelCapabilities",
     "ModelProfile",
     "PrentError",
+    "PreparedJob",
+    "PreparedJobError",
     "PrintOptions",
     "PrintOutcome",
     "PrintResult",
+    "PrintTarget",
     "PrintableArea",
+    "Printer",
     "PrinterCondition",
     "PrinterConfig",
     "PrinterError",
+    "PrinterStatus",
     "ProtocolError",
     "Resolution",
     "Rounding",
@@ -84,7 +113,11 @@ __all__ = [
     "UnsupportedMediaError",
     "UnsupportedModelError",
     "__version__",
+    "default_registry",
     "dots_to_mm",
+    "list_drivers",
+    "list_media",
+    "list_models",
     "mm_to_dots",
     "require_media_compatible",
     "require_supported",

@@ -14,6 +14,9 @@ submission state explicitly (TC-ST-04).
     PrentError
     ├── ConfigurationError
     │   ├── DriverNotFoundError
+    │   ├── DriverLoadError
+    │   │   └── IncompatibleDriverError
+    │   ├── DuplicateDriverError
     │   ├── UnsupportedModelError
     │   │   └── UnknownModelError
     │   └── UnsupportedMediaError
@@ -23,6 +26,8 @@ submission state explicitly (TC-ST-04).
     ├── InvalidPrintOptionsError
     ├── ImageValidationError
     ├── InvalidPrintResultError (also ValueError)
+    ├── PreparedJobError
+    ├── DriverContractError
     ├── TransportError
     │   ├── TransportConnectionError
     │   └── TransportTimeoutError
@@ -44,12 +49,17 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ConfigurationError",
+    "DriverContractError",
+    "DriverLoadError",
     "DriverNotFoundError",
+    "DuplicateDriverError",
     "ImageValidationError",
+    "IncompatibleDriverError",
     "IncompatibleMediaError",
     "InvalidPrintOptionsError",
     "InvalidPrintResultError",
     "PrentError",
+    "PreparedJobError",
     "PrinterError",
     "ProtocolError",
     "TransportConnectionError",
@@ -86,10 +96,52 @@ class ConfigurationError(PrentError):
 
 
 class DriverNotFoundError(ConfigurationError):
-    """No driver is available under the requested identifier."""
+    """No driver is registered or installed under the requested identifier.
 
-    def __init__(self, driver: str) -> None:
-        super().__init__(f"no printer driver is available with identifier {driver!r}")
+    Distinct from :class:`DriverLoadError`: here nothing provides the identifier at all.
+    """
+
+    def __init__(self, driver: str, available: Iterable[str] = ()) -> None:
+        names = tuple(available)
+        hint = f"; available drivers: {', '.join(names)}" if names else "; no drivers are available"
+        super().__init__(f"no printer driver is available with identifier {driver!r}{hint}")
+        self.driver = driver
+        self.available: tuple[str, ...] = names
+
+
+class DriverLoadError(ConfigurationError):
+    """A driver plugin is installed under the identifier, but could not be loaded.
+
+    Raised when importing the ``prent.drivers`` entry point, or calling its factory, fails. The
+    original exception is chained as ``__cause__``. Prent never installs or downloads a
+    replacement.
+    """
+
+    def __init__(self, driver: str, message: str) -> None:
+        super().__init__(message)
+        self.driver = driver
+
+
+class IncompatibleDriverError(DriverLoadError):
+    """A driver was loaded or registered, but does not satisfy Prent's driver contract.
+
+    For example: it implements an unsupported contract version, lacks a required member, or
+    reports an identifier different from the one it was registered under.
+    """
+
+
+class DuplicateDriverError(ConfigurationError):
+    """More than one driver claims the same identifier.
+
+    Prent never picks one silently: an identifier must be provided by exactly one explicit
+    registration or one entry point.
+    """
+
+    def __init__(self, driver: str, sources: Iterable[str]) -> None:
+        self.sources: tuple[str, ...] = tuple(sources)
+        super().__init__(
+            f"driver identifier {driver!r} is provided more than once: {', '.join(self.sources)}"
+        )
         self.driver = driver
 
 
@@ -177,6 +229,15 @@ class InvalidPrintResultError(PrentError, ValueError):
     """
 
 
+class PreparedJobError(PrentError):
+    """A prepared job was used in a way that could print the wrong output.
+
+    Raised before anything is transmitted: when a prepared job is passed to preparation again
+    (double preparation), or submitted to a printer whose driver, model, media or geometry
+    differs from the one it was prepared for.
+    """
+
+
 # ---------------------------------------------------------------------------
 # Errors that may occur during or after submission
 # ---------------------------------------------------------------------------
@@ -229,3 +290,17 @@ class PrinterError(_SubmissionAwareError):
     ) -> None:
         super().__init__(message, submission=submission)
         self.conditions: tuple[PrinterCondition, ...] = tuple(conditions)
+
+
+class DriverContractError(_SubmissionAwareError):
+    """A driver broke Prent's driver contract: a programming error in the driver.
+
+    For example, a driver returned an object of the wrong type, a prepared job for a different
+    printer, or a print result it could not honestly have. This is not an operational printer
+    failure, so it is raised rather than returned in a result.
+
+    ``submission`` states how far transmission may have got. When the violation is detected
+    after the driver was asked to submit a job, it is at least
+    :attr:`SubmissionState.INTERRUPTED`: the job may have printed and must not be retried
+    automatically.
+    """
