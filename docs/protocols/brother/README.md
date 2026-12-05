@@ -7,8 +7,10 @@ This directory summarises, in Prent's own words, what Brother's official raster 
 references say. It is the source for the Prent issues that build the model registry, media
 registry, raster encoder, status decoder and transports. Implemented so far: the model and
 media registry for QL-700 and QL-820NWB with seven monochrome media (issue
-[#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`). No
-raster encoding, status decoding or printing is implemented.
+[#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`), image
+preparation (#21), and uncompressed single-page raster encoding for continuous media under
+explicit, unverified orientation hypotheses, with BR-HW01 diagnostic payloads (#23). No status
+decoding or printing is implemented, and the raster orientation is not established.
 
 These pages contain **no copied text, tables, screenshots or diagrams** from Brother's manuals.
 The numbers in them are factual values (byte codes, dot counts) re-arranged by Prent per

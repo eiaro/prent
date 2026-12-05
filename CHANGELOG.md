@@ -264,6 +264,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Architecture decisions 48 (monochrome conversion) and 49 (Brother image preparation).
 - CI installs the wheel in a clean environment with the `image` extra, checks that Pillow is
   absent without it, and runs the image tests against the wheel with Pillow 10.4.0.
+- Uncompressed Brother QL raster encoding and orientation diagnostics (issue #23), in
+  `prent.drivers.brother_ql_raster`. Byte-tested with hand-derived values under named
+  orientation hypotheses; the physical orientation is **not** established and nothing was
+  printed. Not a driver: no `PreparedJob`, no registration, no transport use.
+  - `commands`: documented raster commands as pure byte primitives (`invalidate`, `initialize`,
+    `switch_to_raster_mode`, `automatic_status_notification`, `print_information`,
+    `various_mode`, `cut_every`, `expanded_mode`, `margin`, `raster_graphics`,
+    `print_with_feeding`), `MediaTypeCode` and the print-information flag constants.
+  - `raster`: `RasterOrientation` with `MarginSide`, `LineEnd` and `BitOrder`, the eight named
+    `ORIENTATION_HYPOTHESES` (`H-LFM` … `H-RLL`) and `orientation_hypothesis`, with no default;
+    `pack_raster_line` builds 90-byte full-head lines with blank margin pins, black as 1;
+    `raster_rows` reads a `PreparedImage` without thresholding or padding again.
+  - `job`: `encode_prepared_image` and `encode_raster_job` build one uncompressed, single-page
+    job on continuous media with the documented per-model framing (QL-700: 200 invalidate
+    bytes, no `ESC i a` or `ESC i !`; QL-820NWB: 400 invalidate bytes, `ESC i a 01`,
+    `ESC i ! 00`). `RasterJobSettings` requires an orientation, explicit `CutterSettings`
+    (`CUT_EACH_LABEL`, `NO_CUT`) and an explicit printer-recovery choice (BR-C11); the margin
+    defaults to the documented minimum of 35 dots. Die-cut media (QL-700: BR-C07), non-black
+    media and out-of-range margins are rejected. No compression, two-colour, 600 dpi or
+    multi-page encoding.
+  - `diagnostics`: original asymmetric test patterns `BR-HW01-ORI-1` (62 mm: frame, chiral "F",
+    first/last-byte blocks, byte ruler, MSB and LSB combs, diagonal hatch) and `BR-HW01-ALN-1`
+    (narrow-media alignment), and `diagnostic_payload`, which encodes them with the production
+    encoder and names every setting in the payload identifier. Nothing is sent.
+  - `RasterCommandSet` on `BrotherModel.commands`: the documented framing per model.
+- `docs/hardware-verification.md`: the BR-HW01 procedure (select the printer and media,
+  generate one identified payload, send it once with the existing transport, inspect, record)
+  and how each observation establishes or rejects a hypothesis.
+- Architecture decision 50 (proposed, awaiting review); issue #23 provisional choices P23-ORI to
+  P23-DIE in the Brother findings; a provenance record awaiting review.
+- CI checks that the wheel contains the encoder modules and runs the encoder and diagnostics
+  tests against the wheel with Pillow 10.4.0.
 
 ### Changed
 
@@ -305,6 +337,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `prent.drivers.brother_ql_raster`, `prent.imaging` is listed, the device-file module is
   `device_file`, and the USB transport selects interfaces from descriptors (decision 44).
 - Pillow is added to the `dev` dependency group so that tests use the real Pillow API.
+- `docs/api.md`, `docs/architecture.md`, `docs/protocols/brother/`, `docs/protocol-references.md`,
+  `docs/provenance.md`, README and ROADMAP describe the raster encoder and state that the
+  raster orientation (BR-HW01), BR-C11, BR-Q07/BR-HW10 and BR-HW05 remain open.
+- The Brother package boundary test allows typing-only imports of the package's own modules.
 - `docs/tusj-compatibility.md`: TC-IM-05 keeps Tusj's centred minimum-length padding and records
   the split of an odd extra row (bottom); risk R-21, raised against a withdrawn bottom-padding
   specification, is resolved. D21-GEO and architecture decision 49 are amended accordingly.

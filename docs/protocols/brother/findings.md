@@ -56,6 +56,25 @@ catalogue.
 | D21-GEO | The input width must equal the documented printable width. Continuous labels above the model's maximum length are rejected; those below the minimum are padded with white and **centred**, as Tusj does: `top = missing // 2`, `bottom = missing - top` (odd extra row at the bottom); images already at the minimum are unchanged. *Amended 2026-12-05: the first version required bottom padding, which the maintainer withdrew as a specification error.* Die-cut images must match the documented printable width and length. Effective raster dimensions are preserved. No full-head alignment, and the left/right pin margins are not turned into byte order: orientation stays unresolved (BR-HW01). BR-C07 does not prevent preparation; it remains a blocker for the affected encoding or execution | TC-IM-03, TC-IM-05, TC-IM-13 (not yet), BR-C03, BR-C07, BR-Q07 |
 | D21-INT | The prepared monochrome image is the authoritative logical raster content for preview and encoding, with independent content: changing the original afterwards does not change it. `PreparedJob` is not built with placeholder payloads; no incomplete Brother driver is registered | TC-IM-06, TC-IM-08, TC-IM-10 |
 
+**Issue #23 provisional choices (2026-12-05, awaiting maintainer review).** The uncompressed
+raster encoder and the BR-HW01 diagnostics
+([api.md](../../api.md#brother-ql-raster-encoding), architecture decision 50) need the values
+below. They are **not** maintainer decisions and resolve no finding: each is either exposed as
+an explicit setting or derived and labelled here, so that hardware results or a review can
+change it.
+
+| Ref | Choice | Evidence | Status |
+|---|---|---|---|
+| P23-ORI | No orientation is chosen. Eight named hypotheses (`H-LFM` … `H-RLL`): documented margin at the first data byte, end of the print area holding logical column 0, bit order. Every encoding call needs one explicitly | D4-ORI; BR-C03, BR-C12 | BR-HW01 open; diagnostics prepared ([hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics)) |
+| P23-REC | `printer recovery` (`80h` in `ESC i z` n1) is a required setting with no default. The diagnostic procedure uses **on** for the first prints | V6 p.5 describes the flag as always on; V6's own example omits it (BR-C11); the newer references define the flag without that wording (raster-protocol.md §2) | Provisional; BR-C11 open (BR-HW03) |
+| P23-FLG | On continuous media the print information marks media type (`02h`) and width (`04h`) as valid, not length (`08h`), with n4 = 0 | Continuous tape has no length; status reports length 0 for it (status-and-transports.md §1.3) [D]. The references' continuous examples are not summarised with their n1 | Derived [D]; unverified |
+| P23-INV | QL-700 jobs start with 200 invalidate bytes, QL-820NWB jobs with 400 | QL800 §2.1 p.9 (part of initialisation). V6 §3.1 lists only `ESC @`; its USB flow charts send 200 to clear a job left in an error state (raster-protocol.md §1.1) | QL-820NWB documented; QL-700 documented as optional and sent because the printer ignores the bytes |
+| P23-NOT | QL-820NWB jobs send `ESC i ! 00` (automatic status notification on) | The default and the BR-Q17 proposal (§7.4); the setting outlives the job (raster-protocol.md §9) | BR-Q17 still a maintainer decision |
+| P23-MAR | The continuous margin defaults to 35 dots, the documented minimum; 35–1500 accepted | D4-FEED | BR-Q07, BR-HW10 open |
+| P23-CUT | Cutter commands are explicit `CutterSettings` (`ESC i M`, `ESC i A` only with auto cut, `ESC i K`); `ESC i K` is always sent, so cut-at-end is never left to the printer's default | raster-protocol.md §6, §9 | BR-Q10, BR-HW05 open |
+| P23-CMP | No `M` command is sent: compression is not implemented, and QL-700 has none | raster-protocol.md §4.3, §9 | — |
+| P23-DIE | Die-cut jobs are not encoded: QL-700 because of BR-C07; QL-820NWB because #23 covers continuous media only | BR-C07, D19-GEO | BR-HW10 open for QL-700 |
+
 ## 1. Conflicts and defects in the references
 
 None of these was "fixed" by choosing a value. Each one blocks only the parts it names.
@@ -116,7 +135,7 @@ QL-820NWB (network) (TC-ID-02). Use synthetic patterns only. Record results in
 
 | ID | What to verify | Minimum hardware | Resolves |
 |---|---|---|---|
-| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12 |
+| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape. **Prepared (#23):** payloads `BR-HW01-ORI-1` (62 mm) and `BR-HW01-ALN-1` (narrow) and the procedure in [hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics). **Not performed; open** | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12 |
 | BR-HW02 | USB descriptors: interface number, endpoint addresses, packet sizes, serial-number string length | QL-700, QL-820NWB | BR-C19, TC-CN-05 |
 | BR-HW03 | Status packets: identification bytes, media type values (`0Ah` vs `4Ah`), media width and length, error bits for no media, cover open and wrong media | QL-700, QL-820NWB | BR-C11, BR-C15, BR-C16, TC-ST-03, TC-ST-06 |
 | BR-HW04 | Black-only printing on two-colour 62 mm media, and what status reports for that media | QL-820NWB with two-colour media | BR-Q04, TC-IM-07 |
@@ -235,8 +254,9 @@ item is reported as unsupported or unknown (D4-CONF).
 
 ### 7.3 Hardware verification requirements
 
-BR-HW01 to BR-HW11 (§3), all retained. **BR-HW01** gates the Brother raster encoder fixtures for
-every model (D4-ORI). **BR-HW06** sets the exact `printed` rule (D4-PRT). Without it, USB jobs
+BR-HW01 to BR-HW11 (§3), all retained. **BR-HW01** gates the choice of a production raster
+orientation for every model (D4-ORI); the #23 encoder tests its expected bytes only under named
+hypotheses, and its diagnostic payloads are ready for the hardware test. **BR-HW06** sets the exact `printed` rule (D4-PRT). Without it, USB jobs
 report `sent` or `unknown`. The others confirm individual behaviours.
 
 ### 7.4 Optional future improvements

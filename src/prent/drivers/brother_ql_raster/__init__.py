@@ -1,23 +1,31 @@
-"""Brother QL raster: model and media catalogue (issue #19) and image preparation (issue #21).
+"""Brother QL raster: catalogue (#19), image preparation (#21) and raster encoding (#23).
 
-This package holds the factual model and media data and the image preparation that the future
-``brother_ql_raster`` driver will use, kept apart from protocol encoding and execution, which
-do not exist yet:
+This package holds the factual model and media data, the image preparation and the raster job
+encoding that the future ``brother_ql_raster`` driver will use, kept apart from execution,
+which does not exist yet:
 
 - :mod:`~prent.drivers.brother_ql_raster.identifiers`: the compatibility identifier inventory
   and its documentation status;
 - :mod:`~prent.drivers.brother_ql_raster.media`: physical media definitions (millimetres);
 - :mod:`~prent.drivers.brother_ql_raster.geometry`: documented printable geometry (dots);
 - :mod:`~prent.drivers.brother_ql_raster.models`: model profiles and Brother-specific protocol
-  parameters;
+  parameters, including the documented job framing;
 - :mod:`~prent.drivers.brother_ql_raster.catalog`: lookups and model/media validation;
 - :mod:`~prent.drivers.brother_ql_raster.preparation`: geometry validation, minimum-length
-  padding and monochrome conversion of a Pillow image (needs ``prent[image]``).
+  padding and monochrome conversion of a Pillow image (needs ``prent[image]``);
+- :mod:`~prent.drivers.brother_ql_raster.commands`: raster commands as byte primitives;
+- :mod:`~prent.drivers.brother_ql_raster.raster`: full-head raster lines under an explicit,
+  **unverified** orientation hypothesis (BR-HW01);
+- :mod:`~prent.drivers.brother_ql_raster.job`: framing of one uncompressed, single-page job
+  on continuous media;
+- :mod:`~prent.drivers.brother_ql_raster.diagnostics`: asymmetric test patterns and
+  identified diagnostic payloads for BR-HW01 (not re-exported here).
 
-**This is not a driver.** Nothing here encodes raster data, decodes status, opens a transport
-or prints, and no driver is registered under ``brother_ql_raster``. Values come from Brother's
-raster command references as summarised in ``docs/protocols/brother/``; none has been verified
-on hardware. Importing this package does not import Pillow.
+**This is not a driver.** Nothing here decodes status, opens a transport or prints, no
+orientation is assumed, no ``PreparedJob`` is built and no driver is registered under
+``brother_ql_raster``. Values come from Brother's raster references as summarised in
+``docs/protocols/brother/``; none has been verified on hardware. Importing this package does
+not import Pillow.
 """
 
 from __future__ import annotations
@@ -42,23 +50,56 @@ from prent.drivers.brother_ql_raster.identifiers import (
     CompatibilityIdentifier,
     IdentifierStatus,
 )
-from prent.drivers.brother_ql_raster.models import BrotherModel, HeadFamily, MediaDocumentation
+from prent.drivers.brother_ql_raster.job import (
+    CUT_EACH_LABEL,
+    NO_CUT,
+    CutterSettings,
+    RasterJobSettings,
+    encode_prepared_image,
+    encode_raster_job,
+)
+from prent.drivers.brother_ql_raster.models import (
+    BrotherModel,
+    HeadFamily,
+    MediaDocumentation,
+    RasterCommandSet,
+)
 from prent.drivers.brother_ql_raster.preparation import PreparedImage, prepare_image
+from prent.drivers.brother_ql_raster.raster import (
+    ORIENTATION_HYPOTHESES,
+    BitOrder,
+    LineEnd,
+    MarginSide,
+    RasterOrientation,
+    orientation_hypothesis,
+)
 
 __all__ = [
+    "CUT_EACH_LABEL",
     "DRIVER_IDENTIFIER",
     "MEDIA_IDENTIFIERS",
     "MODEL_IDENTIFIERS",
+    "NO_CUT",
+    "ORIENTATION_HYPOTHESES",
+    "BitOrder",
     "BrotherModel",
     "CompatibilityIdentifier",
+    "CutterSettings",
     "HeadFamily",
     "IdentifierStatus",
+    "LineEnd",
+    "MarginSide",
     "MediaDocumentation",
     "MediaGeometry",
     "PinLayout",
     "PreparedImage",
+    "RasterCommandSet",
+    "RasterJobSettings",
+    "RasterOrientation",
     "ResolvedCombination",
     "Unresolved",
+    "encode_prepared_image",
+    "encode_raster_job",
     "get_media",
     "get_model",
     "list_media",
@@ -66,6 +107,7 @@ __all__ = [
     "media_identifier",
     "media_support",
     "model_identifier",
+    "orientation_hypothesis",
     "prepare_image",
     "resolve",
 ]

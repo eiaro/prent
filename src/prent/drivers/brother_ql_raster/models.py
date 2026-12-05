@@ -32,6 +32,7 @@ __all__ = [
     "BrotherModel",
     "HeadFamily",
     "MediaDocumentation",
+    "RasterCommandSet",
 ]
 
 
@@ -67,6 +68,31 @@ R101_720 = HeadFamily(
 )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RasterCommandSet:
+    """The raster job framing the model's reference documents for it (issue #23).
+
+    Only what an uncompressed, single-colour, single-page job needs is recorded
+    (raster-protocol.md §1.1, §1.2, §9):
+
+    - ``invalidate_bytes``: the number of invalidate (``00``) bytes sent before ``ESC @``.
+    - ``command_mode_switch``: whether the reference defines ``ESC i a`` for the model.
+    - ``status_notification``: whether the reference defines ``ESC i !`` for the model.
+    - ``cut_every``: whether the reference defines ``ESC i A`` for the model.
+    - ``expanded_mode``: whether the reference defines ``ESC i K`` for the model.
+
+    Commands every reference defines for every model (``ESC @``, ``ESC i z``, ``ESC i M``,
+    ``ESC i d``, ``g`` and the print commands) are not listed. Nothing here is verified on
+    hardware.
+    """
+
+    invalidate_bytes: int
+    command_mode_switch: bool
+    status_notification: bool
+    cut_every: bool
+    expanded_mode: bool
+
+
 class MediaDocumentation(enum.StrEnum):
     """What the model's reference says about a media identifier (models-and-media.md §3)."""
 
@@ -93,6 +119,7 @@ class BrotherModel:
       (:class:`~prent.drivers.brother_ql_raster.geometry.MediaGeometry`).
     - ``documented_media`` and ``excluded_media``: compatibility identifiers that the model's
       reference lists or explicitly excludes. Every other identifier is not documented.
+    - ``commands``: the documented raster job framing (:class:`RasterCommandSet`).
     """
 
     profile: ModelProfile
@@ -102,6 +129,7 @@ class BrotherModel:
     die_cut_margin_dots: int | Unresolved
     documented_media: frozenset[str]
     excluded_media: frozenset[str]
+    commands: RasterCommandSet
 
     @property
     def identifier(self) -> str:
@@ -178,6 +206,19 @@ QL_700 = BrotherModel(
     documented_media=_V6_720_MEDIA,
     # 102 mm media are stated to be only for QL-1050/1060N (V6 §3.2.2 p.7 and p.9).
     excluded_media=frozenset({"102", "102x51", "102x152"}),
+    commands=RasterCommandSet(
+        # V6 §3.1 lists only ESC @ as initialisation; its USB flow charts (§6.1-6.4 p.26-29)
+        # send 200 invalidate bytes first to clear a job left in an error state. The printer
+        # ignores invalidate bytes (V6 `ESC @` p.19; raster-protocol.md §1.1).
+        invalidate_bytes=200,
+        # ESC i a is defined only for QL-580N/650TD/1050/1060N (V6 p.19).
+        command_mode_switch=False,
+        # ESC i ! is defined only in the QL800 and QL1100 references (raster-protocol.md §1.2).
+        status_notification=False,
+        # ESC i A and ESC i K are listed for QL-700 (V6 p.5, p.20-21).
+        cut_every=True,
+        expanded_mode=True,
+    ),
 )
 
 QL_820NWB = BrotherModel(
@@ -214,6 +255,17 @@ QL_820NWB = BrotherModel(
     documented_media=_R101_720_MEDIA,
     # QL800 excludes no media explicitly; 102 mm media are simply not listed (unknown).
     excluded_media=frozenset(),
+    commands=RasterCommandSet(
+        # 400 invalidate bytes are part of the initialisation (QL800 §2.1 p.9).
+        invalidate_bytes=400,
+        # ESC i a, ESC i !, ESC i A and ESC i K are defined for every QL-800-series model
+        # (QL800 §3-4 p.25-39; raster-protocol.md §1.2). Raster mode is not the default on the
+        # QL-800 series (QL800 p.33), so it must be selected.
+        command_mode_switch=True,
+        status_notification=True,
+        cut_every=True,
+        expanded_mode=True,
+    ),
 )
 
 MODELS: tuple[BrotherModel, ...] = (QL_700, QL_820NWB)

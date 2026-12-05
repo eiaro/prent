@@ -13,9 +13,12 @@ transports are implemented (issues #13, #15, #17). The Brother QL raster model a
 catalogue is implemented as data (issue [#19](https://github.com/eiaro/prent/issues/19),
 decisions 45 to 47). Monochrome image preparation (`prent.imaging`, optional Pillow) and Brother
 geometry validation and padding are implemented (issue
-[#21](https://github.com/eiaro/prent/issues/21), decisions 48 and 49). Drivers are still
-**proposed**: no driver exists, and each remaining part (encoding, status, execution) will be
-decided in its own issue with tests.
+[#21](https://github.com/eiaro/prent/issues/21), decisions 48 and 49). Uncompressed Brother QL
+raster encoding with explicit orientation hypotheses and BR-HW01 diagnostics is implemented
+(issue [#23](https://github.com/eiaro/prent/issues/23), decision 50, proposed). Drivers are still
+**proposed**: no driver exists, the raster orientation is not established, and each remaining
+part (production orientation, compression, status, execution) will be decided in its own issue
+with tests.
 
 ## Goals
 
@@ -133,6 +136,25 @@ an image against the documented Brother geometry, pads short continuous labels a
 `PreparedImage` (decision 49). The Brother package now also imports `prent.imaging`. There is
 still no driver class, no registration, no encoding, status decoding or execution. See
 [api.md](api.md#image-preparation).
+
+Implemented (issue #23): `commands` (documented raster commands as byte primitives), `raster`
+(full-head raster lines under an explicit `RasterOrientation` hypothesis), `job` (framing of
+one uncompressed, single-page job on continuous media, per model) and `diagnostics`
+(asymmetric BR-HW01 test patterns and identified payloads), all in the Brother package
+(decision 50). The encoder is pure: it reads a `PreparedImage`, returns `bytes`, and imports no
+transport. There is still no driver class, no registration, no production orientation, no
+status decoding and no execution. See [api.md](api.md#brother-ql-raster-encoding).
+
+```text
+encode_prepared_image(prepared, RasterJobSettings(orientation=H, cutter=..., printer_recovery=...))
+  ├─ _check_job(...)               continuous, black-only, margin range, cutter commands
+  ├─ raster_rows(prepared)         logical rows, 1 black / 0 white; no threshold, no padding
+  ├─ pack_raster_line(row, H)      90 bytes: margins blank, print area placed under H
+  └─ job framing                   invalidate, ESC @, [ESC i a], [ESC i !], ESC i z, ESC i M,
+                                   [ESC i A], ESC i K, ESC i d, g lines, 1A
+diagnostic_payload(model, media, pattern, orientation=H, ...)
+  └─ pattern rows → encode_raster_job(...)   the same encoder; nothing is sent
+```
 
 ```text
 prepare_image(image, resolve(model, media), threshold=...)
@@ -257,6 +279,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-GEO |
 | 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21); implementation approved in the PR #22 review |
 | 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
+| 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Proposed (issue #23); awaiting maintainer review |
 
 ### Print execution contract (decision 20)
 
@@ -730,6 +753,38 @@ Approved by the maintainer before implementation as normative requirements (2026
 - **No partial driver.** `PreparedJob` is not constructed (it needs the encoded payload), no
   driver is registered, and driver contract version 1 is unchanged.
 
+### Brother raster encoding and orientation diagnostics (decision 50)
+
+Proposed in issue #23 within the maintainer's requirements for it; awaiting review.
+
+- **Layering.** `commands` returns the bytes of single commands and knows no model; `raster`
+  packs one logical row into one full-head line; `job` decides which commands a model's job
+  sends and in what order; `diagnostics` generates patterns and payloads and calls `job`. None
+  imports a transport, and nothing performs I/O. Per-model framing data
+  (`RasterCommandSet`: invalidate count, `ESC i a`, `ESC i !`, `ESC i A`, `ESC i K`) is a field
+  of `BrotherModel`, beside the other Brother protocol parameters (decision 47).
+- **Orientation (D4-ORI).** The mapping from a logical column to a head pin has three open
+  parts: which documented margin is at the first data byte, which end of the print area
+  holds column 0, and the bit order within a byte. `RasterOrientation` names one answer to
+  all three (`H-LFM` and so on). Every packing function and `RasterJobSettings` require one;
+  there is no default, and the package defines no production orientation. Choosing one is a
+  maintainer decision after BR-HW01.
+- **One encoder.** Diagnostic payloads go through `encode_raster_job`, which
+  `encode_prepared_image` also uses; a pattern drawn as an image and prepared like any label
+  encodes to the same bytes (tested). There is no second raster implementation.
+- **Prepared content is authoritative.** The encoder reads the `PreparedImage` pixels as black
+  (0) and white (255) only; anything else is an error. It never thresholds, pads, resizes or
+  rotates again, and never changes the prepared image.
+- **Explicit provisional values.** The `printer recovery` flag of `ESC i z` (BR-C11) has no
+  default. The continuous margin defaults to the documented minimum, 35 dots (D4-FEED); BR-Q07
+  and BR-HW10 stay open. Cutter commands are explicit `CutterSettings`; physical behaviour is
+  BR-HW05. Validity flags for continuous media are type and width only [D].
+- **Scope limits as rejections.** Die-cut jobs (QL-700: BR-C07), non-black media and margins
+  outside the documented range raise before any byte is produced. Compression, two-colour,
+  600 dpi and multi-page encoding are not implemented and not offered.
+- **No partial driver.** No `PreparedJob` is built with these payloads, no driver is
+  registered, and driver contract version 1 is unchanged (decisions 45 and 49).
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
@@ -763,3 +818,6 @@ descriptors rather than from the driver (decision 44).
 
 Resolved in #21 (maintainer approval, 2026-12-05): decisions 45 to 47 are adopted; image
 preparation follows decisions 48 and 49.
+
+Proposed in #23 (awaiting maintainer review): decision 50. The production raster orientation
+stays open until BR-HW01 is recorded.

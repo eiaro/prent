@@ -1,0 +1,330 @@
+"""Brother QL raster job framing: one uncompressed, single-colour, single-page job (issue #23).
+
+:func:`encode_prepared_image` turns a :class:`~prent.drivers.brother_ql_raster.PreparedImage`
+into the complete bytes of a raster job. :func:`encode_raster_job` does the same for logical
+rows that already have the prepared geometry; the diagnostic payloads use it, so diagnostics
+and production share one encoder.
+
+The job follows the documented per-model sequence (raster-protocol.md §1, §9):
+
+=====================================  ==========================  ==========================
+Part                                   QL-700 (``BRO-QL-V6``)      QL-820NWB (``BRO-QL800-R101``)
+=====================================  ==========================  ==========================
+Invalidate                             200 x ``00``                400 x ``00``
+Initialise                             ``ESC @``                   ``ESC @``
+Command mode                           not defined, not sent       ``ESC i a 01`` (raster)
+Automatic status notification          not defined, not sent       ``ESC i ! 00`` (on)
+Print information                      ``ESC i z``                 ``ESC i z``
+Various mode (auto cut)                ``ESC i M``                 ``ESC i M``
+Cut every *n*                          ``ESC i A n`` if auto cut   ``ESC i A n`` if auto cut
+Expanded mode (cut at end)             ``ESC i K``                 ``ESC i K``
+Margin                                 ``ESC i d``                 ``ESC i d``
+Raster lines                           ``g 00 5A`` + 90 bytes      ``g 00 5A`` + 90 bytes
+Print with feeding                     ``1A``                      ``1A``
+=====================================  ==========================  ==========================
+
+No compression command is sent: compression is not selected, and QL-700 has none. Blank lines
+are sent as full ``g`` lines, never ``Z``, which the QL-800 series does not support.
+
+Limits of this release, each rejected before any byte is produced:
+
+- **Continuous media only.** Die-cut jobs are not encoded. On QL-700 the die-cut margin is
+  unresolved (BR-C07, BR-HW10); on QL-820NWB die-cut framing is outside issue #23.
+- **One page, one copy, 300 x 300 dpi, black only, uncompressed.** No PackBits, two-colour
+  output, high resolution or multi-page sequencing.
+- **No orientation is assumed.** :class:`RasterJobSettings` needs an explicit
+  :class:`~prent.drivers.brother_ql_raster.raster.RasterOrientation` hypothesis (BR-HW01).
+- **No printer recovery value is assumed.** The ``printer recovery`` flag of ``ESC i z`` is
+  an explicit setting, because V6 calls it "always ON" but omits it in its own example
+  (BR-C11).
+
+The continuous margin defaults to the model's documented minimum, 35 dots (D4-FEED); whether
+the minimum length includes it is still open (BR-Q07, BR-HW10). Cutter commands are encoded
+as documented; what the cutter physically does is BR-HW05. Nothing here is verified on
+hardware, performs I/O or touches a transport.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from prent.core.exceptions import (
+    ConfigurationError,
+    ImageValidationError,
+    InvalidPrintOptionsError,
+    UnsupportedCapabilityError,
+)
+from prent.core.media import Color, MediaForm
+from prent.core.support import Support
+from prent.drivers.brother_ql_raster import commands
+from prent.drivers.brother_ql_raster.catalog import ResolvedCombination
+from prent.drivers.brother_ql_raster.evidence import Unresolved
+from prent.drivers.brother_ql_raster.preparation import PreparedImage
+from prent.drivers.brother_ql_raster.raster import (
+    RasterOrientation,
+    pack_raster_line,
+    raster_rows,
+)
+
+__all__ = [
+    "CUT_EACH_LABEL",
+    "NO_CUT",
+    "CutterSettings",
+    "RasterJobSettings",
+    "encode_prepared_image",
+    "encode_raster_job",
+]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CutterSettings:
+    """Explicit cutter commands (raster-protocol.md §6). Physical behaviour is BR-HW05.
+
+    - ``auto_cut``: ``ESC i M`` bit 6.
+    - ``cut_every``: ``ESC i A n``, 1 to 255; required with auto cut, not allowed without.
+    - ``cut_at_end``: ``ESC i K`` bit 3.
+
+    Raises:
+        InvalidPrintOptionsError: if a value is invalid or the combination is inconsistent.
+    """
+
+    auto_cut: bool
+    cut_every: int | None = None
+    cut_at_end: bool
+
+    def __post_init__(self) -> None:
+        for name in ("auto_cut", "cut_at_end"):
+            if type(getattr(self, name)) is not bool:
+                raise InvalidPrintOptionsError(f"{name} must be a bool")
+        if self.auto_cut:
+            if type(self.cut_every) is not int or not 1 <= self.cut_every <= 255:
+                raise InvalidPrintOptionsError(
+                    f"with auto cut, cut_every must be an int from 1 to 255, got {self.cut_every!r}"
+                )
+        elif self.cut_every is not None:
+            raise InvalidPrintOptionsError("cut_every is only sent with auto cut on")
+
+
+CUT_EACH_LABEL = CutterSettings(auto_cut=True, cut_every=1, cut_at_end=True)
+"""Auto cut after every label, and cut at the end (raster-protocol.md §6, TC-PJ-02)."""
+
+NO_CUT = CutterSettings(auto_cut=False, cut_at_end=False)
+"""No auto cut and no cut at the end (TC-PJ-07)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RasterJobSettings:
+    """The explicit choices of one raster job. None of them has a hidden default.
+
+    - ``orientation``: the raster orientation hypothesis (BR-HW01, D4-ORI).
+    - ``cutter``: the cutter commands.
+    - ``printer_recovery``: whether the ``printer recovery`` flag (``80h``) of ``ESC i z``
+      is set. A provisional choice, not an established value (BR-C11).
+    - ``margin_dots``: the continuous feed margin; ``None`` means the model's documented
+      minimum (35 dots, D4-FEED).
+
+    Raises:
+        ConfigurationError: if ``orientation`` or ``cutter`` has the wrong type.
+        InvalidPrintOptionsError: if ``printer_recovery`` or ``margin_dots`` is invalid.
+    """
+
+    orientation: RasterOrientation
+    cutter: CutterSettings
+    printer_recovery: bool
+    margin_dots: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.orientation, RasterOrientation):
+            raise ConfigurationError(
+                "an explicit RasterOrientation hypothesis is required (BR-HW01), got "
+                f"{self.orientation!r}"
+            )
+        if not isinstance(self.cutter, CutterSettings):
+            raise ConfigurationError(f"cutter must be CutterSettings, got {self.cutter!r}")
+        if type(self.printer_recovery) is not bool:
+            raise InvalidPrintOptionsError(
+                f"printer_recovery must be chosen explicitly as a bool (BR-C11), got "
+                f"{self.printer_recovery!r}"
+            )
+        if self.margin_dots is not None and type(self.margin_dots) is not int:
+            raise InvalidPrintOptionsError(
+                f"margin_dots must be an int or None, got {self.margin_dots!r}"
+            )
+
+
+def encode_prepared_image(prepared: PreparedImage, settings: RasterJobSettings) -> bytes:
+    """Encode *prepared* as one complete single-page raster job.
+
+    The prepared monochrome content is used as it is (:func:`raster_rows`): no thresholding,
+    padding, resizing or rotation. *prepared* is not changed.
+
+    Raises:
+        ConfigurationError, InvalidPrintOptionsError, UnsupportedCapabilityError,
+        ImageValidationError: as :func:`encode_raster_job`.
+    """
+    if not isinstance(prepared, PreparedImage):
+        raise ConfigurationError(f"prepared must be a PreparedImage, got {type(prepared).__name__}")
+    _check_job(prepared.combination, settings)
+    return encode_raster_job(prepared.combination, raster_rows(prepared), settings)
+
+
+def encode_raster_job(
+    combination: ResolvedCombination, rows: Sequence[bytes], settings: RasterJobSettings
+) -> bytes:
+    """Encode logical *rows* as one complete single-page raster job for *combination*.
+
+    Each row has one byte per printable column, 1 for black and 0 for white, in feed order;
+    the rows must already have the prepared geometry (printable width, length between the
+    model's minimum and maximum). Nothing is padded.
+
+    Deterministic: identical inputs give identical bytes.
+
+    Raises:
+        ConfigurationError: if an argument has the wrong type or the geometry is inconsistent.
+        UnsupportedCapabilityError: for die-cut or non-black media (not encoded in this
+            release), or cutter commands the model does not document.
+        InvalidPrintOptionsError: if the margin is outside the model's documented range.
+        ImageValidationError: if the rows do not have the prepared geometry.
+    """
+    _check_job(combination, settings)
+    model = combination.model
+    family = model.family
+    layout = combination.geometry.pins
+    capabilities = model.capabilities
+
+    supplied: object = rows
+    if isinstance(supplied, (bytes, bytearray, str)) or not isinstance(supplied, Sequence):
+        raise ConfigurationError("rows must be a sequence of bytes, one per raster line")
+    if not capabilities.min_length_dots <= len(rows) <= capabilities.max_length_dots:
+        raise ImageValidationError(
+            f"{len(rows)} raster lines is outside the continuous length of {model.identifier} "
+            f"({capabilities.min_length_dots} to {capabilities.max_length_dots} dots); the "
+            "encoder does not pad: prepare the image first"
+        )
+    lines = [
+        commands.raster_graphics(
+            pack_raster_line(row, layout=layout, family=family, orientation=settings.orientation)
+        )
+        for row in rows
+    ]
+    return b"".join(
+        (
+            _initialisation(combination),
+            _control_codes(combination, settings, len(rows)),
+            *lines,
+            commands.print_with_feeding(),
+        )
+    )
+
+
+def _check_job(combination: object, settings: object) -> None:
+    """Reject what this release does not encode, before any pixel is read."""
+    if not isinstance(combination, ResolvedCombination):
+        raise ConfigurationError(
+            f"combination must be a ResolvedCombination, got {type(combination).__name__}"
+        )
+    if not isinstance(settings, RasterJobSettings):
+        raise ConfigurationError(
+            f"settings must be RasterJobSettings, got {type(settings).__name__}"
+        )
+    model = combination.model
+    media = combination.media
+    if media.form is not MediaForm.CONTINUOUS:
+        if isinstance(model.die_cut_margin_dots, Unresolved):
+            unresolved = model.die_cut_margin_dots
+            message = (
+                f"die-cut raster jobs are not encoded for {model.identifier}: its die-cut "
+                f"margin value is unresolved ({unresolved.finding}, to be verified by "
+                f"{unresolved.verification})"
+            )
+        else:
+            message = (
+                f"die-cut raster jobs ({media.identifier!r} on {model.identifier}) are not "
+                "encoded in this release: issue #23 covers continuous media only"
+            )
+        raise UnsupportedCapabilityError("die-cut raster encoding", Support.UNKNOWN, message)
+    if media.colors != (Color.BLACK,):
+        raise UnsupportedCapabilityError(
+            "two-colour raster encoding",
+            Support.UNKNOWN,
+            f"media {media.identifier!r} is not black-only; two-colour output is not encoded",
+        )
+    margin = _margin(combination, settings)
+    low, high = model.continuous_margin_min_dots, model.continuous_margin_max_dots
+    if not low <= margin <= high:
+        raise InvalidPrintOptionsError(
+            f"continuous margin {margin} dots is outside the documented range of "
+            f"{model.identifier} ({low} to {high} dots)"
+        )
+    cutter = settings.cutter
+    if (cutter.auto_cut or cutter.cut_at_end) and (
+        model.capabilities.automatic_cutting is not Support.SUPPORTED
+    ):
+        raise UnsupportedCapabilityError("automatic cutting", model.capabilities.automatic_cutting)
+    if cutter.auto_cut and not model.commands.cut_every:
+        raise UnsupportedCapabilityError(
+            "cut every n labels",
+            Support.UNSUPPORTED,
+            f"ESC i A is not documented for {model.identifier}",
+        )
+    if not model.commands.expanded_mode:
+        raise UnsupportedCapabilityError(
+            "expanded mode",
+            Support.UNSUPPORTED,
+            f"ESC i K is not documented for {model.identifier}; its cut-at-end setting "
+            "cannot be made explicit",
+        )
+
+
+def _margin(combination: ResolvedCombination, settings: RasterJobSettings) -> int:
+    if settings.margin_dots is None:
+        return combination.model.continuous_margin_min_dots
+    return settings.margin_dots
+
+
+def _initialisation(combination: ResolvedCombination) -> bytes:
+    """Invalidate bytes and ``ESC @``, once per job (raster-protocol.md §1.1)."""
+    count = combination.model.commands.invalidate_bytes
+    return commands.invalidate(count) + commands.initialize()
+
+
+def _control_codes(
+    combination: ResolvedCombination, settings: RasterJobSettings, raster_lines: int
+) -> bytes:
+    """The control codes of the (only) page, in the references' order (§9)."""
+    model = combination.model
+    width_mm = combination.media.width_mm
+    if width_mm.denominator != 1:
+        raise ConfigurationError(
+            f"media {combination.media.identifier!r} has no whole-millimetre width for ESC i z"
+        )
+    # Continuous tape: the type and width fields are valid; the length field is 0 and not
+    # applicable, so its validity flag is not set [D] (raster-protocol.md §2).
+    flags = commands.PRINT_INFORMATION_MEDIA_TYPE | commands.PRINT_INFORMATION_MEDIA_WIDTH
+    if settings.printer_recovery:
+        flags |= commands.PRINT_INFORMATION_PRINTER_RECOVERY
+    parts = []
+    if model.commands.command_mode_switch:
+        parts.append(commands.switch_to_raster_mode())
+    if model.commands.status_notification:
+        # Left on, the documented default and the BR-Q17 proposal; set explicitly because the
+        # setting outlives the job (raster-protocol.md §9).
+        parts.append(commands.automatic_status_notification(enabled=True))
+    parts.append(
+        commands.print_information(
+            media_type=commands.MediaTypeCode.CONTINUOUS,
+            width_mm=int(width_mm),
+            length_mm=0,
+            raster_lines=raster_lines,
+            first_page=True,
+            flags=flags,
+        )
+    )
+    cutter = settings.cutter
+    parts.append(commands.various_mode(auto_cut=cutter.auto_cut))
+    if cutter.auto_cut and cutter.cut_every is not None:  # CutterSettings: both or neither
+        parts.append(commands.cut_every(cutter.cut_every))
+    parts.append(commands.expanded_mode(cut_at_end=cutter.cut_at_end))
+    parts.append(commands.margin(_margin(combination, settings)))
+    return b"".join(parts)
