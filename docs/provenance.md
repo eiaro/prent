@@ -160,6 +160,15 @@ a few identifier strings (decision 1) and dot counts from the Brother summaries 
 their expected results from the documented rule *L*/255 < τ (D-Q05, D-T180), not from
 `brother-ql-next` output.
 
+Since issue #9, `src/prent/core/` also contains the driver contract, the driver registry and
+the `Printer` facade. They are original code written for Prent from AGENTS.md, the issue and
+architecture decisions 20 to 32. They contain no protocol code and no manufacturer values. The
+entry-point mechanism uses the standard library's `importlib.metadata`. The fake drivers in
+`tests/support/fake_drivers.py` use fictional model identifiers (`FX-100`, `FX-200`) and
+fictional capabilities. Their media identifiers and dot counts reuse a few illustrative values
+from the Brother summaries (for example `62`, 696, 271) as test inputs only, under decision 5.
+They encode no printer protocol and make no claim about any real printer.
+
 ## Records
 
 Add one row per external source that influenced code, data or fixtures.

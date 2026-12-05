@@ -84,6 +84,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     implemented.
   - Feed and margin are resolved by the driver, not by a universal field. TC-MD-02 stays
     open.
+- Driver contract, driver registry and `Printer` facade (issue #9), exported from `prent`.
+  Tested in simulation with fake drivers only; Prent still ships no driver or transport.
+  - `Driver`, a structural protocol, with contract version `DRIVER_CONTRACT_VERSION = 1`:
+    `models()`, `media()`, `resolve()`, `prepare()`, `submit()`, `test_connection()` and
+    `query_status()`. A driver identifier names a command-language implementation, not a
+    manufacturer.
+  - `PrintTarget` (driver, model, media and printable area), `JobGeometry` (effective raster
+    size) and `PreparedJob` (bound target and options, a preview image that is always a new
+    object, and the complete encoded job as an immutable `bytes` payload, which is the only
+    input to submission).
+  - `DriverRegistry` with explicit registration and lazy discovery through the `prent.drivers`
+    entry-point group, `default_registry()` and `ENTRY_POINT_GROUP`. Duplicate identifiers are
+    rejected. Missing, broken and incompatible plugins raise distinct errors, with the cause
+    chained. Entry points with invalid identifiers are skipped with an actionable warning.
+  - `Printer` facade: driver, model and media validation at construction without hardware
+    access; capabilities and printable geometry; `prepare`, `print`, `print_image`,
+    `test_connection` and `status`. `list_drivers`, `list_models` and `list_media` enumerate
+    without hardware access, in a deterministic order.
+  - Execution semantics of architecture decision 20: failures before submission are raised;
+    operational failures once submission may have begun are returned as `FAILED` or
+    `UNKNOWN` results; a job is submitted once and never retransmitted; driver programming
+    errors propagate and do not establish that nothing printed.
+  - `PrinterStatus` for status queries.
+  - Exceptions `DriverLoadError`, `IncompatibleDriverError`, `DuplicateDriverError`,
+    `PreparedJobError` and `DriverContractError`.
+- `docs/driver-development.md`: the driver contract, the submission rules, plugin registration
+  and contract versions.
+- Maintainer-approved architecture decisions 22 to 32 (2026-12-05, issue #9): driver protocol,
+  exact contract versioning, registry rules, lock-protected default registry with explicit
+  injection, connection per operation, prepared-job ownership, execution normalisation, the
+  `printed` capability check, exception objects in `PrintResult` (shallow immutability recorded
+  as a known API limitation), protocol-oriented driver identifiers (the Brother QL raster driver
+  will be `brother_ql_raster`; no other driver is registered or implemented) and prepared-job
+  integrity.
+- `docs/api.md`: a known-limitations section.
 
 ### Changed
 
@@ -92,6 +127,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   21 are added.
 - AGENTS.md §15: the exception list names `TransportConnectionError` instead of
   `ConnectionError`, and adds `InvalidPrintResultError`.
-- `docs/provenance.md`: the current state now describes the core source code.
+- `docs/provenance.md`: the current state now describes the core source code, including the
+  driver contract, registry, facade and fake test drivers.
+- `DriverNotFoundError` accepts and reports the available driver identifiers (`.available`).
+- `docs/architecture.md`: decisions 5 to 8 are marked implemented; decision 7 is revised so that
+  the driver opens its transport per operation. The open questions on the contract shape and on
+  when media is validated are resolved.
+- pytest imports shared test helpers from `tests/support`.
+- AGENTS.md and `docs/tusj-compatibility.md`: the illustrative driver identifiers are now
+  `brother_ql_raster` and `zpl`. Mapping Tusj's `brother_ql` configuration value stays in Tusj.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

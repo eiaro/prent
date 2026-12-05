@@ -174,7 +174,9 @@ is Tusj code. Under AGENTS.md §18 it stays in Tusj.
 | `file` | Tusj "Save as image" printer; writes PNGs, no printer library | `backend/printers.py:263-274` |
 
 These are Tusj configuration keys. Tusj maps them to its own drivers. Prent's driver identifier
-(proposed `brother`) does not have to match, because the mapping stays in Tusj.
+for the Brother QL raster driver is `brother_ql_raster` (architecture decision 31, maintainer
+decision 2026-12-05). It does not have to match Tusj's `brother_ql`, because the mapping stays
+in the Tusj integration layer.
 
 ### 3.2 Model identifiers referenced by Tusj
 

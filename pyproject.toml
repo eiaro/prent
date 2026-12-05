@@ -71,6 +71,8 @@ include = [
 [tool.pytest.ini_options]
 minversion = "8.3"
 testpaths = ["tests"]
+# Shared test helpers (fake drivers) are imported from tests/support.
+pythonpath = ["tests/support"]
 # Hardware tests are deselected by default; enable explicitly with `-m hardware`.
 addopts = [
     "-ra",
