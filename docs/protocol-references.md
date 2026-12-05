@@ -6,7 +6,11 @@ document as reviewed until someone has actually read it for the relevant behavio
 
 ## Status
 
-No protocol documentation has been reviewed yet. No protocol behaviour is implemented.
+Brother QL raster documentation was reviewed for issue #4 on 2026-12-05. The findings are in
+[protocols/brother/](protocols/brother/README.md). They were approved by the maintainer on
+2026-12-05. Functional values from these references may be used in code and fixtures under
+[provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces).
+Brother has not licensed or endorsed Prent. No protocol behaviour is implemented yet.
 
 ## Entry format
 
@@ -23,28 +27,58 @@ No protocol documentation has been reviewed yet. No protocol behaviour is implem
 
 ## Brother QL
 
-Brother publishes *Software Developer's Manual – Raster Command Reference* documents for QL
-models. Which revisions exist, and which models each covers, has **not yet been confirmed**;
-the rows below are placeholders to fill in during M1.
+Detailed findings, per model family and media, are in
+[protocols/brother/](protocols/brother/README.md). Only the reference register is kept here.
+All documents were retrieved on 2026-12-05 from `download.brother.com` and are **not** committed
+(usage conditions: [protocols/brother/README.md](protocols/brother/README.md#usage-conditions-of-the-documents-summary-not-legal-advice)).
 
-| ID | Title | Revision | Obtained from | Models covered | Reviewed for |
-|---|---|---|---|---|---|
-| — | *to be recorded* | — | — | — | — |
+### Primary references (raster)
 
-Candidate models to locate documentation for (AGENTS.md §13; not a support claim):
-QL-500/550/560/570, QL-580N, QL-600/650TD, QL-700, QL-710W/720NW, QL-800, QL-810W, QL-820NWB,
-QL-1050/1060N, QL-1100/1110NWB, QL-1100NWB, QL-1115NWB.
+| ID | Title | Revision / date | Obtained from | Models covered (as stated) | SHA-256 | Terms | Reviewed for |
+|---|---|---|---|---|---|---|---|
+| `BRO-QL-V6` | Brother QL Series Command Reference | Version 6.0, 2011-10-03 | <https://download.brother.com/welcome/docp000678/cv_qlseries_eng_raster_600.pdf>, 2026-12-05 | QL-500/550/560/570/580N/650TD/700/1050/1060N | `3d0d15f8e9f1af729c9200743ef56767064f8028a7471a122e4678e5435e0a0f` | No reproduction without prior approval (p.3) | Full read: commands, geometry, lengths, feed, status, flows, USB |
+| `BRO-QL600-R102` | Software Developer's Manual – Raster Command Reference | Version 1.02, 2019-01-29 | <https://download.brother.com/welcome/docp000698/cv_ql600710720_eng_raster_102.pdf>, 2026-12-05 | QL-600/QL-710W/QL-720NW | `331b5140d9311bc6bf8cec383adea51150cdd905ae3e03dbf9baf19500562ba3` | Condition of Use (p.3) | Full read, as above |
+| `BRO-QL800-R101` | Software Developer's Manual – Raster Command Reference | Version 1.01 (© 2016) | <https://download.brother.com/welcome/docp100278/cv_ql800_eng_raster_101.pdf>, 2026-12-05 | QL-800/810W/820NWB | `66c4949f4a3080d9fa5b0a65518d19457c5d58d04c9bcd83d77b48bbc27fefbf` | Condition of Use (p.3) | Full read, as above, plus two-colour commands |
+| `BRO-QL1100-R100` | Software Developer's Manual – Raster Command Reference | Version 1.00 (© 2017; support-site date 2018-02-16) | <https://download.brother.com/welcome/docp100366/cv_ql1100_eng_raster_100.pdf>, 2026-12-05 | QL-1100/1110NWB/1115NWB | `efb9711a2d9be5d82ced9ba11e424c3243bf61830d108ff2a5798df2fd41cce7` | Condition of Use (p.3) | Full read, as above |
 
-Questions to answer from documentation rather than assumption:
+Applicability of the 19 Tusj model identifiers: [models-and-media.md §2](protocols/brother/models-and-media.md#2-model-to-reference-applicability-matrix-19-identifiers).
+`QL-1100NWB` is covered by **no** reference (BR-Q01).
 
-- Print-head width in dots and resolution, per model.
-- Raster line length and alignment, per model.
-- Minimum and maximum print length.
-- Compression modes supported, per model.
-- Two-colour raster encoding (models and media that support it).
-- Status packet layout and error bits.
-- QL-800-series USB behaviour, including Editor Lite mode and status-response differences.
-- USB vendor/product identifiers.
+### Future-protocol references (registered, not analysed)
+
+| ID | Title | Revision | Obtained from | Models covered | SHA-256 | Terms | Reviewed for |
+|---|---|---|---|---|---|---|---|
+| `BRO-QL820-ESCP101` | Software Developer's Manual – ESC/P Command Reference | Version 1.01 (© 2017) | <https://download.brother.com/welcome/docp100306/cv_ql820_eng_escp_101.pdf>, 2026-12-05 | QL-810W/820NWB | `fe5e3b6944f223710e540225027ffe425fd484e489fd3a6e508cd623331de955` | Condition of Use (p.3) | Cover, copyright and terms only |
+| `BRO-QL820-PTT102` | Software Developer's Manual – P-touch Template Command Reference | Version 1.02 (© 2017) | <https://download.brother.com/welcome/docp100307/cv_ql820_eng_ptemp_102.pdf>, 2026-12-05 | QL-810W/820NWB | `b0d07f3b3d9b4124977b1051be8161eaa60b6b087eebd32c07df27098fd0d9f9` | Condition of Use (p.3) | Cover, copyright and terms only |
+| `BRO-TD4-R103` | Software Developer's Manual – Raster Command Reference | Version 1.03 (2025-10-01 in its update history) | <https://download.brother.com/welcome/docp100429/cv_td4000d_eng_raster_103.pdf>, 2026-12-05 | TD-4 series (TD-4210D … TD-4550DNWBFC; see the README) | `3163b36ff9669b25976c5713da0960a935705456f75cbddb627b818becd2cc8f` | Condition of Use (p.3) | Cover, copyright, terms and update history only |
+
+### Supplementary manufacturer sources
+
+Official Brother web pages, used under decision 5 to fill factual gaps in a bounded way. They
+are not command references. Each was read once on 2026-12-05.
+
+| ID | Page | URL | Used for |
+|---|---|---|---|
+| `BRO-WEB-QL800-SUPPLIES` | Consumables & Accessories, QL-800 | <https://support.brother.com/g/b/colist.aspx?c=eu_ot&cao=tcdk&lang=en&prod=lpql800euk> | DK-22251 description (models-and-media §3.1) |
+| `BRO-WEB-FAQ-2COLOUR` | FAQ "2-colour Printing is not possible." (`faqp00100320_000`, dated 18/03/2026; related models QL-800, QL-810W/810Wc, QL-820NWB/820NWBc) | <https://support.brother.com/g/b/faqend.aspx?c=gb&faqid=faqp00100320_000&lang=en&prod=lpql820nwbeuk> | Two-colour model scope and restrictions (raster-protocol §5) |
+| `BRO-WEB-FAQ-EDLITE` | FAQ "Printing is not possible. (P-touch Editor5.3 for Mac)" (`faqp00000659_005`, dated 13/11/2020) | <https://support.brother.com/g/b/faqend.aspx?c=eu_ot&faqid=faqp00000659_005&lang=en&prod=lpql700euk> | Editor Lite lamp and button (status-and-transports §3.3) |
+| `BRO-WEB-QL820NWB-SPEC` | Specifications, QL-820NWB | <https://support.brother.com/g/b/spec.aspx?c=as_ot&lang=en&prod=lpql820nwbeas> | Head, resolution, interfaces, cutter (models-and-media §2) |
+
+Seen on Brother's support site but not retrieved: QL-1100-series *ESC/P Command Reference* 1.00
+and *P-touch Template Command Reference* 1.00 (URLs in the README).
+
+### Questions from M1 planning, and where they are answered
+
+| Question | Answered in |
+|---|---|
+| Print-head width in dots and resolution, per model | models-and-media §1–2 |
+| Raster line length and alignment, per model | models-and-media §1, §6.2; raster-protocol §3 (orientation open, BR-C03) |
+| Minimum and maximum print length | models-and-media §2, §6.5 |
+| Compression modes supported, per model | raster-protocol §4.3 |
+| Two-colour raster encoding | raster-protocol §5 (QL-800 series only; media undocumented) |
+| Status packet layout and error bits | status-and-transports §1 |
+| QL-800-series USB behaviour, Editor Lite, status differences | status-and-transports §1, §3.3 (Editor Lite undocumented) |
+| USB vendor/product identifiers | status-and-transports §3.1 |
 
 ## Captured traffic
 

@@ -92,6 +92,51 @@ logic on it. Every implementation specification comes from manufacturer document
 Black-box work runs in an isolated environment outside the repository. Its scripts are
 temporary and not committed. Each use is recorded under *Records* with the package version.
 
+### 5. Manufacturer protocol documentation for functional interfaces
+
+Approved by the project maintainer on 2026-12-05 (issue #4; resolves PV-01 to PV-04).
+
+Prent may implement functional printer interfaces independently, using publicly available
+manufacturer protocol documentation. The approval covers:
+
+- functional protocol specifications;
+- command values and status codes;
+- technical dimensions and parameters;
+- factual specification tables that Prent structures independently;
+- protocol test fixtures that Prent generates independently.
+
+Still not permitted: reproducing the manufacturer's manuals, illustrations, screenshots,
+extensive explanatory text or proprietary implementation code.
+
+**Expression and function.** This decision rests on the distinction between copyright
+protection of *expressive* material and independent implementation of *functional interfaces*.
+A manual's wording, layout, figures, examples and selection and arrangement of material are
+expression, and Prent does not copy them. The commands a printer accepts, the codes it returns
+and its physical parameters are the functional interface needed for interoperability, and
+Prent implements them independently, structured and worded in its own way. The maintainer
+cites the Court of Justice of the European Union judgment in case C-406/10 (*SAS Institute*) as
+relevant background: <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=celex%3A62010CJ0406_SUM>.
+That page could not be retrieved during issue #4 (empty HTTP 202 response, 2026-12-05). Its
+holdings are therefore not summarised here and are not relied on beyond the maintainer's
+citation.
+
+**Residual risk, accepted.** Brother's documents carry contractual conditions of use (the
+*Condition of Use*, limited to one's own use of one's own printer, and the V6 notice against
+reproduction without prior approval). How those conditions apply to an independently
+distributed SDK remains **uncertain**. The maintainer accepts this residual project risk and does
+not treat it as an implementation blocker. Brother has **not** licensed or endorsed Prent, and
+no formal legal clearance has been obtained. Prent documentation must not claim either.
+
+Consequences:
+
+- Manufacturer-derived functional values may be used in Prent code, data and fixtures, with a
+  reference ID and page in `protocol-references.md` or `docs/protocols/`.
+- `docs/` stays in the sdist. Independently written technical documentation is not removed or
+  excluded because it contains functional specifications.
+- The manufacturer PDFs are not committed or mirrored.
+- Values are described as "according to Brother's reference *X*", never as certified or
+  endorsed (PV-04).
+
 ## Current state (0.1.0.dev0)
 
 The repository contains only original project scaffolding written for Prent: packaging
@@ -99,6 +144,12 @@ configuration, CI configuration, documentation and a package-level smoke test. N
 protocol code, protocol data, fixtures or third-party code is included. No runtime
 dependencies are declared. `uv.lock` pins development tools only; none of them is distributed
 in the sdist or wheel.
+
+Since issue #4, `docs/protocols/brother/` contains Prent's own technical summaries of Brother's
+raster command references. It includes factual values (command bytes, dot counts, USB
+identifiers) with page references. It contains no copied text, tables, figures or PDFs. Its
+record below was approved on 2026-12-05 under approved decision 5. No runtime code uses these
+values yet.
 
 ## Records
 
@@ -108,6 +159,8 @@ Add one row per external source that influenced code, data or fixtures.
 |---|---|---|---|---|---|---|
 | 2026-12-04 | `docs/tusj-compatibility.md` (requirements only; no code, data or fixtures) | Tusj source, docs and tests at `release/v0.4.0` `8c04d1f` and `main` `06f75a5` (`github.com/eiaro/tusj`) | MIT (Tusj's own code) | Read to establish what Tusj requires: identifiers it references, URI forms, call parameters, preview geometry and error semantics. `brother-ql-next` itself was not inspected. A few numeric assertions from Tusj's tests are recorded as regression observations only, explicitly not as specifications (see that document, §1.3 and §5.4) | Agent, 2026-12-04 | Project maintainer, 2026-12-04. Scope: reading Tusj's MIT source, docs and tests at the listed revisions to derive compatibility requirements, and recording Tusj's own test assertions as regression observations, not specifications. It does not cover any Prent code, data or fixtures |
 | 2026-12-04 | `docs/tusj-compatibility.md` §3.5 (identifier inventory) and §5.5 (threshold observations); no code, data or fixtures | Installed `brother-ql-next` 0.12.0 from PyPI, with Pillow 10.4.0 and Python 3.12, in an isolated environment outside the repository | GPL-3.0-only | Black box under approved decision 4. `ModelsManager().iter_elements()` / `LabelsManager().iter_elements()` → `identifier` strings only (19 models, 28 media). Public `convert()` with Tusj's arguments on synthetic grey, gradient, anti-aliased text, colour and RGBA images; outputs compared for equality only, never decoded or kept. Package source not opened. Temporary scripts not committed | Agent, 2026-12-04 | Project maintainer, 2026-12-04 (procedure: D-Q01, D-Q05; results: D-BB, with PR #5). Scope: the 19 model and 28 media identifier strings as compatibility targets only, and the threshold observations in §5.5 as compatibility requirements. It does not approve any specification value, implementation logic or fixture derived from the package |
+| 2026-12-05 | `docs/protocols/brother/*`, `docs/protocol-references.md` (Brother section), `docs/tusj-compatibility.md` §9 and §12; documentation only, no code, data files or fixtures | Brother raster command references `BRO-QL-V6` (6.0), `BRO-QL600-R102` (1.02), `BRO-QL800-R101` (1.01), `BRO-QL1100-R100` (1.00), downloaded 2026-12-05 from `download.brother.com` (URLs and SHA-256 in [protocol-references.md](protocol-references.md#brother-ql)). Future references `BRO-QL820-ESCP101`, `BRO-QL820-PTT102`, `BRO-TD4-R103`: cover, copyright and terms pages only. Brother support page for the QL-1110NWB and a Brother-domain web search (for the `QL-1100NWB` question only) | © Brother Industries. V6: no reproduction in part or in full without prior approval. Others: *Condition of Use*, use and reproduction only as needed for one's own use of one's own printer, no modification, translation, adaptation or redistribution. See PV-01 to PV-04 | Read in full with `pdftotext` outside the repository. Findings rewritten in Prent's own words and re-organised per identifier and head family, with page references. Factual values recorded: command bytes, dot counts, pin offsets, status codes, USB IDs. No text, tables, figures, examples or flow charts reproduced; no PDFs committed. Arithmetic consistency checks done with a temporary uncommitted script. No GPL implementation, table or output consulted; `brother-ql-next` identifier strings used only as the list of names to map (decision 4, D-IDS) | Agent, 2026-12-05. Initial view: independent summaries of factual protocol information; usage-condition questions PV-01 to PV-04 raised | Project maintainer, 2026-12-05 (approved decision 5). Scope: independent functional specifications, command values, status codes, dimensions and parameters, and independently structured tables, for use in documentation, code and independently generated fixtures. The residual contractual uncertainty is accepted as project risk. This is not a Brother licence or legal clearance |
+| 2026-12-05 | `docs/protocols/brother/*` (supplementary facts: DK-22251, two-colour models, Editor Lite, QL-820NWB specifications) | Brother support pages: QL-800 consumables list (`colist.aspx?…prod=lpql800euk`), FAQ `faqp00100320_000` (QL-820NWB, dated 18/03/2026), FAQ `faqp00000659_005` (QL-700, dated 13/11/2020), QL-820NWB specifications (`spec.aspx?…prod=lpql820nwbeas`), all read 2026-12-05 (full URLs in [protocol-references.md](protocol-references.md#supplementary-manufacturer-sources)) | © Brother Industries; public web pages | Read once; short factual points recorded in Prent's own words. No text, images or tables reproduced | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (requested in the issue #4 decisions; approved decision 5) |
 
 ## Build and development tools
 
@@ -124,8 +177,19 @@ These are used to develop Prent and are not distributed with it. Exact versions 
 
 ## Open questions
 
-None at present. Record new uncertainties here and stop the affected work until they are
-resolved.
+None blocking. Record new uncertainties here and stop the affected work until they are resolved.
+
+### Resolved by approved decision 5 (2026-12-05)
+
+The uncertainty about Brother's contractual conditions is kept on record. The maintainer accepts
+it as residual risk, not as a blocker.
+
+| ID | Uncertainty (as raised in issue #4) | Resolution |
+|---|---|---|
+| PV-01 | Whether the *Condition of Use* (use and reproduction only as needed for one's own use of one's own printer; no modification, adaptation or redistribution) allows an independently distributed SDK built from these documents | Implementation of functional interfaces is approved (decision 5). The contractual question stays **open in law and accepted as project risk**. Brother has not licensed Prent |
+| PV-02 | Whether recording factual values in MIT-licensed docs, code or fixtures counts as reproducing or adapting the documentation; `docs/` ships in the sdist | Functional values in independently structured tables are approved. `docs/` stays in the sdist. Manual text, figures and examples are still not reproduced |
+| PV-03 | `BRO-QL-V6`'s stricter notice against reproduction without prior approval (the only reference for the QL-700) | Covered by decision 5 in the same way: functional values may be implemented; the document itself is not reproduced; residual risk accepted |
+| PV-04 | The references disclaim warranty and contain errors; Prent must not imply endorsement | Kept as a standing rule: evidence tags; "according to Brother's reference *X*"; conflicts (findings.md BR-C01 to BR-C20) are never resolved by guessing |
 
 The earlier question about the complete Tusj identifier set (tusj-compatibility.md Q-01) was
 resolved on 2026-12-04 by approved decision 4.

@@ -6,6 +6,11 @@ implemented. It records what Tusj relies on today, so that Prent
 can replace `brother-ql-next` in Tusj
 ([eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14)) without regressions.
 
+Issue [#4](https://github.com/eiaro/prent/issues/4) (2026-12-05) added the outcome of the
+manufacturer-documentation questions to §9, the decisions in §1.4 (D4-…), requirements TC-CN-14
+and TC-PJ-08, risks R-17 to R-20, questions Q-18 to Q-22, and §12. The maintainer approved
+these additions on 2026-12-05.
+
 The requirements are numbered so that later Prent issues and tests can refer to them. Each one
 traces to the Tusj source that creates the need for it.
 
@@ -100,6 +105,22 @@ maintainer approved this use on 2026-12-04.
 | D-Q17 | Luminance is obtained with Pillow's documented `"L"` mode conversion, which gives integer greyscale intensity *L* from 0 to 255. Q-17 is resolved. |
 | D-T180 | The **Tusj-compatible threshold is exactly τ = 180/255**. Pixels with *L*/255 < 180/255, that is *L* ≤ 179, are black. This is an explicit Tusj compatibility setting that Tusj passes. It is **not** necessarily Prent's universal default, which the API work decides separately. |
 | D-IDS | The 19 model and 28 media identifiers in §3.5 are compatibility targets. Manufacturer documentation (#4) establishes which combinations and capabilities are actually supported. `QL-1100NWB` and `QL-1115NWB` are added to the candidate model list in AGENTS.md §13, without any claim of implemented support. |
+
+**Issue #4 decisions (2026-12-05).** Full text in
+[protocols/brother/findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05).
+
+| Ref | Decision |
+|---|---|
+| D4-PV | Independent implementation of functional interfaces from public manufacturer documentation is approved ([provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces)). The contractual uncertainty is accepted as project risk. No Brother licence or legal clearance is claimed. |
+| D4-CMP | Compression is *disabled*, *preferred* or *required*. **Tusj uses *preferred*.** Where compression is unsupported, it falls back to uncompressed encoding. |
+| D4-PRT | `printed` only on sufficient printer evidence. Incomplete confirmation keeps the uncertainty (`sent` / `unknown`). |
+| D4-SENT | Write-only transports report `sent`. |
+| D4-ORI | Raster orientation is resolved with independently generated asymmetric hardware test patterns. |
+| D4-1100NWB | `QL-1100NWB` stays an unresolved compatibility identifier, with no invented alias. |
+| D4-9100 | TCP port 9100 is a configurable compatibility default unless manufacturer documentation establishes it. |
+| D4-DEV | Linux device-file status is optional and does not block v0.1.0. |
+| D4-FEED | The 35-dot feed margin follows the documented model-specific semantics. |
+| D4-CONF | Conflicting manufacturer specifications are not resolved by guessing. |
 
 ## 2. How Tusj uses the printer library today
 
@@ -322,6 +343,12 @@ documentation. See §1.3.
 | Minimum endless print length: `QL-820NWB` 150 dots, `QL-500` 295 dots | `test_printers.py:320` |
 | Layout reference width 696 dots ("62 mm tape at 300 dpi") | `layout.py:3,14` |
 
+Issue #4 compared these with Brother's references
+([protocols/brother/findings.md §4](protocols/brother/findings.md#4-tusj-regression-observations-compared)).
+No numeric conflict was found. The `62red` two-colour property cannot be confirmed, because no
+reference documents two-colour media. The 35-dot feed is the documented *minimum* of a
+configurable margin, not a fixed media property.
+
 ### 5.5 Threshold behaviour today (black-box observations)
 
 **Procedure (D-Q05).** The environment from §3.5 was used. A temporary script built synthetic
@@ -434,6 +461,7 @@ them; add new IDs at the end of a section.
 | TC-CN-11 | O | Connection test per transport: TCP connect, device-file presence or access, USB device found (honouring the serial). Then Tusj does not need to import `usb.core` itself. | `printers.py:237-260` | unit + transport |
 | TC-CN-12 | O | When USB is unavailable (PyUSB not installed, no libusb backend), say so with an error distinct from "device not found", so that Tusj can keep `usb_unavailable` distinct from `printer_unreachable`. | `test_printers.py:140-152` | unit |
 | TC-CN-13 | O | Report a QL that is visible on USB but has no printer-class interface (for example Editor Lite mode) with an actionable error. | `docs/usb-printers.md`, `scripts/raspberry-pi/usb.sh:29-31,54-63`, AGENTS.md §13 | transport + hardware, #4 |
+| TC-CN-14 | M | TCP port 9100 is the default port for `tcp://host`, configurable per connection. It is documented as a compatibility default, not a Brother specification (D4-9100). | §3.4, D4-9100 | unit |
 
 ### 7.3 Media model and geometry (MD)
 
@@ -476,6 +504,7 @@ them; add new IDs at the end of a section.
 | TC-PJ-05 | M | Raster encoding comes only from Brother documentation and is checked with byte-level protocol fixtures. | tusj#14, AGENTS.md §13 | protocol |
 | TC-PJ-06 | M | Print endless and die-cut media. | tusj#14, `README.md:104` | protocol + hardware |
 | TC-PJ-07 | O | No-cut and cut-at-end options for future Tusj features. Not used by v0.4.0. | AGENTS.md §11 | unit |
+| TC-PJ-08 | M | The compression option has three values: *disabled*, *preferred* and *required*. *Preferred* falls back to uncompressed encoding where the model's compression support is unsupported, conflicting or unknown. *Required* is rejected before submission there. Tusj uses *preferred*. | D4-CMP, Q-19, R-17 | unit + protocol |
 
 ### 7.6 Outcomes, status and errors (ST)
 
@@ -526,6 +555,10 @@ the migration fixes or avoids them. They are **not** behaviour Prent must reprod
 | R-14 | Some installed Tusj configs use the legacy single `printer:` section (defaults `QL-820NWB`, `62`, `tcp://<ip>`). | None for Prent: Tusj migrates it into the same identifiers. | Covered by TC-ID-01, TC-ID-03 and TC-CN-01. The migration stays in Tusj. |
 | R-15 | Print history stores the library's error strings as opaque text (`jobs.py`). | Old entries keep the old wording. New entries use Prent's wording. | No data migration needed. Tusj must not parse the strings. |
 | R-16 | Copies are encoded as N pages in one job. Whether Prent uses N pages or a native copy count is not observable to Tusj, except for the cut behaviour and for partial failures. | A partial failure mid-job is ambiguous either way. | TC-PJ-01, TC-ST-04. Report `unknown`, and never resend. |
+| R-17 | Brother documents **no compression on QL-700** (nor on QL-500/550/560, QL-600 or QL-800), while Tusj always asks for it. *(Added by #4.)* | If compression is treated as required, Tusj's QL-700 USB printing breaks. | TC-PJ-04, TC-PJ-08; resolved by D4-CMP (*preferred*). |
+| R-18 | Brother's flow charts show "printing completed" being sent before a page has physically finished, and a later error forcing a reprint of that page. *(Added by #4.)* | A naive mapping of that status to `printed` would claim physical completion without evidence (MG-05). | TC-ST-02; D4-PRT, BR-HW06. |
+| R-19 | `QL-700` + `102` is excluded by Brother. `QL-820NWB` + `102` and any model with `18`, `39x90` or `62red` (as media geometry) have no documented basis. *(Added by #4.)* | Stored configurations with these pairs would be rejected after migration. | TC-ID-07, TC-ID-08, TC-MD-06; Q-21. |
+| R-20 | Brother's raster references do not give the raw TCP port (9100) or any network status channel. *(Added by #4.)* | Network support rests on an established convention, not on these documents. Network outcomes stay `sent`. | TC-CN-06, TC-CN-14, TC-ST-01; D4-9100, D4-SENT, BR-HW08. |
 
 ## 9. Open questions
 
@@ -536,38 +569,46 @@ through.
 | ID | Question | Resolve in | Blocks |
 |---|---|---|---|
 | Q-01 | ~~What is the full set of model and media identifiers a Tusj installation can have stored?~~ **Resolved** (D-Q01): black-box inventory in §3.5. | — | — |
-| Q-02 | Per model: resolution(s), print-head width in dots, printable width per media, and left/right offsets or margins. Are printable dimensions per media only, or per model and media? | #4 | TC-MD-01, TC-MD-03, TC-IM-01 |
-| Q-03 | Per model: minimum and maximum print length, for endless and die-cut. | #4 | TC-MD-04, TC-IM-03, TC-IM-05 |
-| Q-04 | Two-colour media: which models accept `62red`-type media, and how must a black-only raster be sent on it (two-colour mode with an empty red plane, or a single-colour mode)? What happens on models without two-colour support? | #4 | TC-IM-07, TC-ID-04 |
+| Q-02 | Per model: resolution(s), print-head width in dots, printable width per media, and left/right offsets or margins. Are printable dimensions per media only, or per model and media? | #4: **largely answered**, blocked by BR-C01/C02/C03 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-MD-01, TC-MD-03, TC-IM-01 |
+| Q-03 | Per model: minimum and maximum print length, for endless and die-cut. | #4: **answered** ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-MD-04, TC-IM-03, TC-IM-05 |
+| Q-04 | Two-colour media: which models accept `62red`-type media, and how must a black-only raster be sent on it (two-colour mode with an empty red plane, or a single-colour mode)? What happens on models without two-colour support? | #4: **partly answered**; open as BR-Q04 / BR-HW04 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-IM-07, TC-ID-04 |
 | Q-05 | ~~Threshold semantics for Prent, and which value reproduces Tusj's current output.~~ **Resolved** (D-Q05): normalised τ, black below τ, alpha composited against white. The equivalent range is in §5.5. | — | — |
-| Q-06 | Which candidate models have an automatic cutter, and how is "cut after each label" against "cut at end" encoded? | #4 | TC-PJ-02, TC-PJ-03 |
-| Q-07 | Which models support raster compression, and in which mode? | #4 | TC-PJ-04 |
-| Q-08 | Do network QL models (for example QL-820NWB) give status over the raw TCP port or another documented channel? If not, `sent` stays the network outcome. | #4 | TC-ST-01, TC-ST-08 |
-| Q-09 | Can status be read through the Linux `usblp` device file, and is it documented? | #4 + hardware | TC-ST-09 |
-| Q-10 | Status packet layout, error bits and phase or notification values. Which of them is sufficient evidence for `printed`? | #4 | TC-ST-02, TC-ST-03, TC-ST-06 |
-| Q-11 | USB vendor and product IDs per model, the printer-class interface and endpoint layout, and Editor Lite / mass-storage mode on QL-700 and the QL-800 series. Tusj's own docs name `04f9:2042` for the QL-700 and use `04f9:209d` as an example. Neither is a verified specification yet. | #4 | TC-CN-02, TC-CN-05, TC-CN-13 |
-| Q-12 | The feed or margin before and after an endless label: the documented value per model and media, and whether it can be changed by command. | #4 | TC-MD-02 |
-| Q-13 | Die-cut media: documented label length, printable height, gap handling and any per-model differences for `62x29` and other die-cut media. | #4 | TC-MD-01, TC-PJ-06 |
-| Q-14 | Media identifier to Brother media specification (DK product code, width, length, colour) for every media in TC-ID-04, taken from Brother documentation. | #4 | TC-ID-04 |
-| Q-15 | Initialisation, mode-switch, print-information, raster-line and print/feed command sequences for each target model, including the multi-page sequence used for copies. | #4 | TC-PJ-01, TC-PJ-05 |
+| Q-06 | Which candidate models have an automatic cutter, and how is "cut after each label" against "cut at end" encoded? | #4: **partly answered**; BR-Q10, BR-HW05 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-PJ-02, TC-PJ-03 |
+| Q-07 | Which models support raster compression, and in which mode? | #4: **answered** per model; decision Q-19 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-PJ-04 |
+| Q-08 | Do network QL models (for example QL-820NWB) give status over the raw TCP port or another documented channel? If not, `sent` stays the network outcome. | #4: **answered (no documented network status)**; port undocumented ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-ST-01, TC-ST-08 |
+| Q-09 | Can status be read through the Linux `usblp` device file, and is it documented? | #4: **not documented**; hardware only, BR-HW09 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-ST-09 |
+| Q-10 | Status packet layout, error bits and phase or notification values. Which of them is sufficient evidence for `printed`? | #4: **layout answered**; completion evidence → decision Q-20 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-ST-02, TC-ST-03, TC-ST-06 |
+| Q-11 | USB vendor and product IDs per model, the printer-class interface and endpoint layout, and Editor Lite / mass-storage mode on QL-700 and the QL-800 series. Tusj's own docs name `04f9:2042` for the QL-700 and use `04f9:209d` as an example. Neither is a verified specification yet. | #4: **partly answered**; Editor Lite open, BR-HW07 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-CN-02, TC-CN-05, TC-CN-13 |
+| Q-12 | The feed or margin before and after an endless label: the documented value per model and media, and whether it can be changed by command. | #4: **answered** ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-MD-02 |
+| Q-13 | Die-cut media: documented label length, printable height, gap handling and any per-model differences for `62x29` and other die-cut media. | #4: **answered** ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-MD-01, TC-PJ-06 |
+| Q-14 | Media identifier to Brother media specification (DK product code, width, length, colour) for every media in TC-ID-04, taken from Brother documentation. | #4: **partly answered**; DK codes absent; Q-21 ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-ID-04 |
+| Q-15 | Initialisation, mode-switch, print-information, raster-line and print/feed command sequences for each target model, including the multi-page sequence used for copies. | #4: **answered** ([findings §5](protocols/brother/findings.md#5-tusj-open-questions-q-02q-15)) | TC-PJ-01, TC-PJ-05 |
 | Q-16 | ~~Whether Prent should own minimum-length padding.~~ **Resolved** (D-Q16): Prent owns padding and alignment. Preview and print share the preparation logic. Double transformation is prevented. | — | — |
 | Q-17 | ~~Luminance definition for τ.~~ **Resolved** (D-Q17, D-T180): Pillow's documented `"L"` mode conversion. The Tusj-compatible threshold is exactly 180/255. | — | — |
+| Q-18 | What is `QL-1100NWB`? No Brother reference, USB product ID or status model code exists for it (BR-Q01). Its disposition is unknown, and it must not be mapped to QL-1100 or QL-1110NWB without evidence. *(Added by #4.)* | **Decided (D4-1100NWB):** stays unresolved, no alias | TC-ID-07, R-12 |
+| Q-19 | Compression semantics: does a compression request mean *prefer* or *require*? Brother documents no compression on QL-700 (BR-Q09). *(Added by #4.)* | **Resolved (D4-CMP)** | TC-PJ-04, TC-PJ-08, R-17 |
+| Q-20 | What evidence gives `printed`, given that "printing completed" can precede physical completion (BR-Q12)? *(Added by #4.)* | **Principle decided (D4-PRT)**; exact rule from BR-HW06 | TC-ST-02, TC-ST-04, R-18 |
+| Q-21 | Disposition of identifiers and pairs without documentation (`18`, `39x90`, `62red`; undocumented model + media pairs), and confirmation of the identifier-to-media name correspondence (BR-Q02, BR-Q05). *(Added by #4.)* | maintainer (needed before the Brother media registry; not a core blocker) | TC-ID-07, TC-ID-08, R-19 |
+| Q-22 | May values from Brother's references be used in Prent code and fixtures, given the documents' usage conditions (provenance PV-01 to PV-04)? *(Added by #4.)* | **Resolved (D4-PV)**: yes, for functional values | all #4-dependent implementation |
 
 ## 10. Traceability summary
 
 | Area | Mandatory | Optional | Needs #4 | Count |
 |---|---|---|---|---|
 | Identifiers (TC-ID) | 01–07 | 08 | 04, 07 | 8 |
-| Connections (TC-CN) | 01–10 | 11–13 | 13 | 13 |
+| Connections (TC-CN) | 01–10, 14 | 11–13 | 13 | 14 |
 | Media and geometry (TC-MD) | 01–07 | — | 02–07 | 7 |
 | Image preparation (TC-IM) | 01–08, 10–13 | 09 | 05, 07, 13 | 13 |
-| Print jobs (TC-PJ) | 01–06 | 07 | 02–04 | 7 |
+| Print jobs (TC-PJ) | 01–06, 08 | 07 | 02–04 | 8 |
 | Status and errors (TC-ST) | 01–08 | 09–10 | 03, 06 | 10 |
 | Packaging (TC-PK) | 01–05 | 06 | — | 6 |
-| **Total** | **55** | **9** | | **64** |
+| **Total** | **57** | **9** | | **66** |
 
-Open questions: 13 remain, Q-02 to Q-04 and Q-06 to Q-15, all for #4. Q-01, Q-05, Q-16 and
-Q-17 are resolved.
+Open questions: Q-01, Q-05, Q-16 and Q-17 are resolved. Issue #4 answered Q-03, Q-07, Q-08,
+Q-12, Q-13 and Q-15 from manufacturer documentation, and answered Q-02, Q-04, Q-06, Q-10, Q-11
+and Q-14 in part. Q-09 is not documented and is optional (D4-DEV). Of the questions issue #4
+added, Q-19 and Q-22 are resolved, Q-18 and Q-20 have decided principles, and Q-21 stays open
+for the Brother media registry. None of the open items blocks the core SDK (§12).
 
 Later Prent issues should name the requirement IDs they satisfy. Tests should name them in
 their docstrings, for example `"""TC-CN-02: USB URI with serial."""`.
@@ -580,3 +621,34 @@ printer configuration storage and the legacy-config migration, printer IDs and s
 queue and lock, persistent print history and reprinting, the `X-Label-*-Mm` header format and
 rounding, SNMP network discovery, the Raspberry Pi USB installer and udev rules, label
 rendering, fonts, QR codes and symbols, and the REST and frontend contracts.
+
+## 12. Issue #4 outcome (approved 2026-12-05)
+
+Brother's four raster command references were reviewed, with bounded supplementary Brother
+support pages. The findings are in [protocols/brother/](protocols/brother/README.md). Summary for
+this document:
+
+- **Models:** 18 of the 19 identifiers are covered by a Brother reference. 10 are fully
+  documented and 8 partly (named conflicts). `QL-1100NWB` stays unresolved, with no alias
+  (D4-1100NWB).
+- **Media:** 25 of the 28 identifiers correspond by name to a documented media. 17 are fully
+  documented and 8 partly. `18` and `39x90` are undocumented. `62red` corresponds to DK-22251
+  (62 mm black/red continuous, QL-800 series), but its raster geometry is undocumented (Q-21,
+  BR-HW04). The media available differ by model family
+  ([models-and-media §4](protocols/brother/models-and-media.md#4-supported-model-and-media-combinations)).
+- **Tusj hardware targets:** QL-700 and QL-820NWB with `62`, `29`, `12`, `38`, `50`, `54` and
+  `62x29` are documented combinations, with geometry that matches every regression observation
+  in §5.4. `102` is excluded on QL-700 and undocumented on QL-820NWB.
+- **Requirements affected:**
+  - TC-PJ-04 is resolved by D4-CMP and TC-PJ-08.
+  - TC-ST-02 follows D4-PRT, with the exact rule from BR-HW06.
+  - TC-CN-06 uses the configurable default in TC-CN-14.
+  - TC-ST-01, TC-ST-08 and TC-ST-09 report `sent` (D4-SENT); device-file status is optional
+    (D4-DEV).
+  - TC-CN-13 is documented only for QL-700 (mass-storage PID and Editor Lite lamp).
+  - TC-IM-13 waits for the asymmetric test patterns (D4-ORI, BR-HW01).
+- **Gap classification:** see
+  [findings.md §7](protocols/brother/findings.md#7-gap-classification). There is **no core SDK
+  blocker**. Model- and media-specific gaps block only the named items. BR-HW01 to BR-HW11
+  remain.
+- **Provenance:** functional values may be used in code and fixtures under provenance decision 5.
