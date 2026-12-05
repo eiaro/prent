@@ -19,11 +19,14 @@ Various mode (auto cut)                ``ESC i M``                 ``ESC i M``
 Cut every *n*                          ``ESC i A n`` if auto cut   ``ESC i A n`` if auto cut
 Expanded mode (cut at end)             ``ESC i K``                 ``ESC i K``
 Margin                                 ``ESC i d``                 ``ESC i d``
+Compression                            not defined, not sent       ``M 00`` (none)
 Raster lines                           ``g 00 5A`` + 90 bytes      ``g 00 5A`` + 90 bytes
 Print with feeding                     ``1A``                      ``1A``
 =====================================  ==========================  ==========================
 
-No compression command is sent: compression is not selected, and QL-700 has none. Blank lines
+Compression is never selected. Where the reference defines ``M`` (QL-820NWB), ``M 00`` is sent
+explicitly, because neither ``M`` nor ``ESC @`` documents the mode the printer is left in
+(P25-CMP); QL-700 has no ``M``. Blank lines
 are sent as full ``g`` lines, never ``Z``, which the QL-800 series does not support.
 
 Limits of this release, each rejected before any byte is produced:
@@ -327,4 +330,8 @@ def _control_codes(
         parts.append(commands.cut_every(cutter.cut_every))
     parts.append(commands.expanded_mode(cut_at_end=cutter.cut_at_end))
     parts.append(commands.margin(_margin(combination, settings)))
+    if model.commands.select_compression:
+        # M has no documented default and ESC @ is not documented to reset it, so a TIFF
+        # mode left by another host could remain: select no compression (P25-CMP).
+        parts.append(commands.select_no_compression())
     return b"".join(parts)

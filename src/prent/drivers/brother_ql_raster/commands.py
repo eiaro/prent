@@ -8,8 +8,9 @@ deterministic, performs no I/O and returns immutable ``bytes``.
 Byte values come from Brother's raster references as summarised in
 ``docs/protocols/brother/raster-protocol.md`` §1.2, §2, §3 and §6 (``BRO-QL-V6`` §5 p.19-24;
 ``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of an uncompressed, single-colour job are
-provided: there is no compression (``M``), zero-line (``Z``), two-colour (``w``), page-break
-(``0C``), status-request or baud-rate primitive. Nothing here is verified on hardware.
+provided: ``M`` selects no compression only, and there is no TIFF, zero-line (``Z``),
+two-colour (``w``), page-break (``0C``), status-request or baud-rate primitive. Nothing
+here is verified on hardware.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ __all__ = [
     "print_information",
     "print_with_feeding",
     "raster_graphics",
+    "select_no_compression",
     "switch_to_raster_mode",
     "various_mode",
 ]
@@ -147,6 +149,16 @@ def margin(dots: int) -> bytes:
     """
     _require_int(dots, "margin", 0, 0xFFFF)
     return bytes((0x1B, 0x69, 0x64)) + dots.to_bytes(2, "little")
+
+
+def select_no_compression() -> bytes:
+    """``M 00``: select no compression for the raster lines that follow (§1.2, §4).
+
+    ``M`` marks no default value, and ``ESC @`` is documented only to "initialize mode
+    settings", so the printer's compression mode after initialisation is not established
+    (P25-CMP). Send this only to a model whose reference defines ``M``.
+    """
+    return bytes((0x4D, 0x00))
 
 
 def raster_graphics(data: bytes) -> bytes:

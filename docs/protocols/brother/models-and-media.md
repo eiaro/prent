@@ -272,8 +272,9 @@ the reference lists but Prent does not implement yet (for example `62x100`) is r
 For each media, the references give the number of head pins in the **left margin**, the
 **print area** and the **right margin**. Their sum is the head width [M]. Prent's alignment
 (TC-IM-13, D-Q16) places a printable-width image in the print-area pins and leaves the margin
-pins blank [D]. Which physical end of the head, and which end of the raster line, the "left"
-margin is on is **unresolved**. See BR-C03 and
+pins blank [D]. Which end of the raster line the "left" margin is on is established per model:
+for QL-820NWB it is the first data byte, derived from the shared DK mechanics in §6.2.1 [D]
+(D25-MECH); for every other model it is **unresolved**. See BR-C03 and
 [raster-protocol.md §3](raster-protocol.md#3-raster-rows-and-bit-order).
 
 Continuous tape, pins as left / printable / right [M]:
@@ -316,6 +317,29 @@ Every row sums to its head width except the three marked BR-C02 [D].
 
 Sources: V6 §3.2.5 p.11–12; QL600 p.24; QL800 p.23–24; QL1100 p.23–24.
 
+#### 6.2.1 DK roll registration and label exit (shared mechanical properties)
+
+*Added 2026-12-06 (issue #25), maintainer decision D25-MECH.* Recorded once for the QL DK
+family, not per model:
+
+- **Registration.** DK rolls of every width are registered against one common reference edge,
+  on the **left** seen from the front of the printer, facing the output slot. Narrow media
+  therefore lie against that edge. Observed directly by the maintainer on a QL-820NWB with a
+  62 mm roll and a narrower roll for comparison, consistent with Brother's roll-installation
+  illustration for QL-810W/820NWB. The images were reviewed in issue #25 and are not committed;
+  the copies shown had passed through an image tool, so the original manual page and camera
+  file are to be recorded later.
+- **Exit.** Labels leave the printer **printed side down**, backing up. Observed directly by
+  the maintainer on the same printer.
+- **Consequence [D].** The small documented margin of a narrow medium lies at the reference
+  edge, because the print area must lie on the tape (for example `29`: tape 342 dots, margins
+  408 and 6 pins). Which raster-line end that edge is still depends on the model's byte order,
+  established per model by BR-HW01. For QL-820NWB (first byte on the right in the reading
+  position, [H]) the reference edge is the last-byte end, so Brother's "left" margin is at the
+  first byte (`H-L…`).
+
+The maintainer treats these as the common arrangement of QL printers with DK rolls (D25-MECH).
+They are not re-investigated per model; raster byte and bit order are.
 ### 6.3 Die-cut label dimensions
 
 Label length, printable length and length offset (the blank label stock before and after the

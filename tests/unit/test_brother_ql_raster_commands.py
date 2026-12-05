@@ -120,6 +120,11 @@ def test_margin_is_little_endian_dots() -> None:
         commands.margin(0x10000)
 
 
+def test_select_no_compression() -> None:
+    """M 00 (QL800 p.33): value 0 is no compression."""
+    assert commands.select_no_compression() == bytes.fromhex("4d 00")
+
+
 def test_raster_graphics_prefixes_the_length() -> None:
     data = bytes(range(90))
     assert commands.raster_graphics(data) == bytes.fromhex("67 00 5a") + data
@@ -149,3 +154,4 @@ def test_commands_return_immutable_bytes() -> None:
     assert type(commands.initialize()) is bytes
     assert type(commands.raster_graphics(bytes(90))) is bytes
     assert type(commands.margin(35)) is bytes
+    assert type(commands.select_no_compression()) is bytes
