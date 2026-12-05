@@ -296,9 +296,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   P23-DIE in the Brother findings; a provenance record awaiting review.
 - CI checks that the wheel contains the encoder modules and runs the encoder and diagnostics
   tests against the wheel with Pillow 10.4.0.
+- First physical Prent prints (issue #25): two BR-HW01 orientation labels on a QL-820NWB over
+  TCP with 62 mm continuous tape, recorded in `docs/hardware-verification.md`. The maintainer
+  approved `H-LLM` as the QL-820NWB production orientation for 62 mm continuous media only
+  (D25-ORI), a partial resolution of BR-HW01; the margin side and QL-700 stay open, and the
+  encoder is unchanged.
+- Manual BR-HW01 scripts `tests/hardware/br_hw01_generate.py` and `br_hw01_send.py`: generate
+  one payload with its SHA-256, and send it once through an existing transport, refusing a
+  payload that was already sent. Not collected by pytest; never run in CI.
 
 ### Changed
 
+- Brother QL raster jobs for QL-820NWB now select no compression explicitly (`M 00`, after
+  `ESC i d`), because the reference documents no default compression mode and does not say that
+  `ESC @` resets it (P25-CMP, issue #25). `RasterCommandSet` gains
+  `select_compression`. QL-700 jobs are unchanged. The QL-820NWB BR-HW01 payloads change size
+  (+2 bytes) and SHA-256.
+- Architecture decision 50 and the issue #23 provenance record are approved; decision 51
+  (explicit `M 00`) is added and adopted, with its provenance record (issue #25).
+- The BR-HW01 procedure in `docs/hardware-verification.md` points to the manual scripts and
+  classifies errors from opening and closing the transport with `Transmission.classify`.
 - License copyright holder set to Ronny Eia.
 - `docs/architecture.md`: the core is marked as implemented, and architectural decisions 11 to
   21 are added.

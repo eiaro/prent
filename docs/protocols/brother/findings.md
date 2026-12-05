@@ -17,6 +17,7 @@ renumber; add new entries at the end of each list.
 | D4-PRT | `printed` is reported only when sufficient printer evidence establishes completion. When confirmation is incomplete, the uncertainty is preserved (`sent` or `unknown`, never `printed`). The exact evidence rule is set from BR-HW06. The proposal in [status-and-transports §2](status-and-transports.md#2-print-completion-evidence-q-10-tc-st-02-mg-05) is the starting hypothesis. | BR-Q12, TC-ST-02, MG-05 |
 | D4-SENT | Write-only transports always report `sent`. | TC-ST-01, TC-ST-08, TC-ST-09 |
 | D4-ORI | Raster orientation and bit order are established with **independently generated asymmetric hardware test patterns**, not by reading the figures. | BR-C03, BR-C12, BR-HW01 |
+| D25-ORI | *Added 2026-12-06 (issue #25), from BR-HW01 labels on a QL-820NWB with 62 mm continuous tape.* For **QL-820NWB** only: feed order as documented; under the viewing convention the first raster byte drives the right-hand end; logical column 0 at the last-byte end; MSB first. **`H-LLM` is the production orientation for verified 62 mm continuous media**, where both head margins are equal. The margin letter (asymmetric margin mapping) stays unresolved; nothing is concluded for QL-700, other models or unverified media. A partial resolution of BR-HW01 | BR-HW01 (partly), BR-C03 (partly), BR-C12 (partly) |
 | D4-1100NWB | `QL-1100NWB` stays an unresolved compatibility identifier. No alias is invented. | BR-Q01, TC-ID-07 |
 | D4-9100 | TCP port 9100 is a **configurable compatibility default**, unless manufacturer documentation establishes it. | BR-Q14, TC-CN-01, TC-CN-06 |
 | D4-DEV | Status through the Linux device file is optional and does not block v0.1.0. | Q-09, BR-HW09, TC-ST-09 |
@@ -65,14 +66,15 @@ change it.
 
 | Ref | Choice | Evidence | Status |
 |---|---|---|---|
-| P23-ORI | No orientation is chosen. Eight named hypotheses (`H-LFM` … `H-RLL`): documented margin at the first data byte, end of the print area holding logical column 0, bit order. Every encoding call needs one explicitly | D4-ORI; BR-C03, BR-C12 | BR-HW01 open; diagnostics prepared ([hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics)) |
+| P23-ORI | No orientation is chosen. Eight named hypotheses (`H-LFM` … `H-RLL`): documented margin at the first data byte, end of the print area holding logical column 0, bit order. Every encoding call needs one explicitly | D4-ORI; BR-C03, BR-C12 | BR-HW01 partly resolved: QL-820NWB 62 mm continuous `H-LLM` (D25-ORI); margin side and QL-700 open ([hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics)). The encoder still has no default |
 | P23-REC | `printer recovery` (`80h` in `ESC i z` n1) is a required setting with no default. The diagnostic procedure uses **on** for the first prints | V6 p.5 describes the flag as always on; V6's own example omits it (BR-C11); the newer references define the flag without that wording (raster-protocol.md §2) | Provisional; BR-C11 open (BR-HW03) |
 | P23-FLG | On continuous media the print information marks media type (`02h`) and width (`04h`) as valid, not length (`08h`), with n4 = 0 | Continuous tape has no length; status reports length 0 for it (status-and-transports.md §1.3) [D]. The references' continuous examples are not summarised with their n1 | Derived [D]; unverified |
 | P23-INV | QL-700 jobs start with 200 invalidate bytes, QL-820NWB jobs with 400 | QL800 §2.1 p.9 (part of initialisation). V6 §3.1 lists only `ESC @`; its USB flow charts send 200 to clear a job left in an error state (raster-protocol.md §1.1) | QL-820NWB documented; QL-700 documented as optional and sent because the printer ignores the bytes |
 | P23-NOT | QL-820NWB jobs send `ESC i ! 00` (automatic status notification on) | The default and the BR-Q17 proposal (§7.4); the setting outlives the job (raster-protocol.md §9) | BR-Q17 still a maintainer decision |
 | P23-MAR | The continuous margin defaults to 35 dots, the documented minimum; 35–1500 accepted | D4-FEED | BR-Q07, BR-HW10 open |
 | P23-CUT | Cutter commands are explicit `CutterSettings` (`ESC i M`, `ESC i A` only with auto cut, `ESC i K`); `ESC i K` is always sent, so cut-at-end is never left to the printer's default | raster-protocol.md §6, §9 | BR-Q10, BR-HW05 open |
-| P23-CMP | No `M` command is sent: compression is not implemented, and QL-700 has none | raster-protocol.md §4.3, §9 | — |
+| P23-CMP | No `M` command is sent: compression is not implemented, and QL-700 has none | raster-protocol.md §4.3, §9 | **Superseded by P25-CMP** (issue #25), before any physical print |
+| P25-CMP | Compression is still never selected, but a model whose reference defines `M` (QL-820NWB) is sent `M 00` after `ESC i d` in every job. QL-700 (no `M`) is unchanged | QL800 p.33: `M` lists 0 none, 1 reserved, 2 TIFF and marks no default, while `ESC i a` and `ESC i !` mark theirs. QL800 p.28: `ESC @` "Initializes mode settings" without saying which. QL800 p.5–6: `M` is page control code 8. Its duration is not stated, unlike `ESC i a`/`ESC i !` ("until the printer is turned off"). So uncompressed mode after `ESC @` is not established [U], and a TIFF mode set by another host (Tusj always requests compression) could make the printer read 90-byte lines as PackBits [D] | Approved by the maintainer, 2026-12-06 (#25). Both QL-820NWB labels printed as uncompressed lines with `M 00`; BR-HW11 open |
 | P23-DIE | Die-cut jobs are not encoded: QL-700 because of BR-C07; QL-820NWB because #23 covers continuous media only | BR-C07, D19-GEO | BR-HW10 open for QL-700 |
 
 ## 1. Conflicts and defects in the references
@@ -135,7 +137,7 @@ QL-820NWB (network) (TC-ID-02). Use synthetic patterns only. Record results in
 
 | ID | What to verify | Minimum hardware | Resolves |
 |---|---|---|---|
-| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape. **Prepared (#23):** payloads `BR-HW01-ORI-1` (62 mm) and `BR-HW01-ALN-1` (narrow) and the procedure in [hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics). **Not performed; open** | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12 |
+| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape. **Prepared (#23):** payloads `BR-HW01-ORI-1` (62 mm) and `BR-HW01-ALN-1` (narrow) and the procedure in [hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics). **Partly resolved (#25):** QL-820NWB on 62 mm continuous, `H-LLM` (D25-ORI). **Open:** margin side (`ALN-1`), QL-700 | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12 |
 | BR-HW02 | USB descriptors: interface number, endpoint addresses, packet sizes, serial-number string length | QL-700, QL-820NWB | BR-C19, TC-CN-05 |
 | BR-HW03 | Status packets: identification bytes, media type values (`0Ah` vs `4Ah`), media width and length, error bits for no media, cover open and wrong media | QL-700, QL-820NWB | BR-C11, BR-C15, BR-C16, TC-ST-03, TC-ST-06 |
 | BR-HW04 | Black-only printing on two-colour 62 mm media, and what status reports for that media | QL-820NWB with two-colour media | BR-Q04, TC-IM-07 |
@@ -256,7 +258,8 @@ item is reported as unsupported or unknown (D4-CONF).
 
 BR-HW01 to BR-HW11 (§3), all retained. **BR-HW01** gates the choice of a production raster
 orientation for every model (D4-ORI); the #23 encoder tests its expected bytes only under named
-hypotheses, and its diagnostic payloads are ready for the hardware test. **BR-HW06** sets the exact `printed` rule (D4-PRT). Without it, USB jobs
+hypotheses. It is partly resolved for QL-820NWB on 62 mm continuous media (D25-ORI); the margin
+side and QL-700 are open. **BR-HW06** sets the exact `printed` rule (D4-PRT). Without it, USB jobs
 report `sent` or `unknown`. The others confirm individual behaviours.
 
 ### 7.4 Optional future improvements

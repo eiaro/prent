@@ -151,7 +151,7 @@ encode_prepared_image(prepared, RasterJobSettings(orientation=H, cutter=..., pri
   ├─ raster_rows(prepared)         logical rows, 1 black / 0 white; no threshold, no padding
   ├─ pack_raster_line(row, H)      90 bytes: margins blank, print area placed under H
   └─ job framing                   invalidate, ESC @, [ESC i a], [ESC i !], ESC i z, ESC i M,
-                                   [ESC i A], ESC i K, ESC i d, g lines, 1A
+                                   [ESC i A], ESC i K, ESC i d, [M 00], g lines, 1A
 diagnostic_payload(model, media, pattern, orientation=H, ...)
   └─ pattern rows → encode_raster_job(...)   the same encoder; nothing is sent
 ```
@@ -279,7 +279,8 @@ and compatibility review before it is added (AGENTS.md §16).
 | 47 | Brother geometry and parameters (below): nominal physical sizes in `Media`; documented dots per head family; `max_print_width_dots` is the head's pin count; Brother protocol parameters in the Brother package; unresolved values as `Unresolved`; margin names kept without orientation | Adopted (maintainer approval, 2026-12-05, #21); implemented in #19 within D19-GEO |
 | 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21); implementation approved in the PR #22 review |
 | 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
-| 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Proposed (issue #23); awaiting maintainer review |
+| 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Adopted (maintainer decision, 2026-12-05, #23); amended by decision 51 |
+| 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
 
@@ -755,7 +756,7 @@ Approved by the maintainer before implementation as normative requirements (2026
 
 ### Brother raster encoding and orientation diagnostics (decision 50)
 
-Proposed in issue #23 within the maintainer's requirements for it; awaiting review.
+Adopted (maintainer decision, 2026-12-05). Amended by decision 51 (`M 00`).
 
 - **Layering.** `commands` returns the bytes of single commands and knows no model; `raster`
   packs one logical row into one full-head line; `job` decides which commands a model's job
@@ -768,7 +769,9 @@ Proposed in issue #23 within the maintainer's requirements for it; awaiting revi
   holds column 0, and the bit order within a byte. `RasterOrientation` names one answer to
   all three (`H-LFM` and so on). Every packing function and `RasterJobSettings` require one;
   there is no default, and the package defines no production orientation. Choosing one is a
-  maintainer decision after BR-HW01.
+  maintainer decision after BR-HW01. *2026-12-06:* `H-LLM` is approved for QL-820NWB on 62 mm
+  continuous media only (D25-ORI); the encoder is unchanged and still requires an explicit
+  hypothesis, so wiring it into a driver is later work.
 - **One encoder.** Diagnostic payloads go through `encode_raster_job`, which
   `encode_prepared_image` also uses; a pattern drawn as an image and prepared like any label
   encodes to the same bytes (tested). There is no second raster implementation.
@@ -784,6 +787,20 @@ Proposed in issue #23 within the maintainer's requirements for it; awaiting revi
   600 dpi and multi-page encoding are not implemented and not offered.
 - **No partial driver.** No `PreparedJob` is built with these payloads, no driver is
   registered, and driver contract version 1 is unchanged (decisions 45 and 49).
+
+### Explicit no compression (decision 51)
+
+Adopted in issue #25, before the first physical print.
+
+- **Why.** `M` lists 0 (none), 1 (reserved) and 2 (TIFF) without marking a default, and its
+  duration is not stated; `ESC @` "initializes mode settings" without naming them (QL800 p.28,
+  p.33). A TIFF mode set by another host could otherwise make the printer read uncompressed
+  90-byte lines as PackBits (P25-CMP).
+- **What.** `commands.select_no_compression()` returns `4D 00`. `RasterCommandSet` records per
+  model whether the reference defines `M` (`select_compression`): QL-820NWB yes, QL-700 no
+  (V6 job data). Where it does, `M 00` follows `ESC i d`, the reference's control-code order.
+- **Not changed.** Compression is still never selected; QL-700 jobs are byte-identical to
+  before.
 
 ## Open questions
 

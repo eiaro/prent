@@ -699,7 +699,9 @@ data = encode_prepared_image(prepared, settings)  # bytes; nothing is sent
 How a logical image column reaches a head pin is unresolved (BR-C03, BR-C12) and is settled
 only by hardware test patterns (D4-ORI, BR-HW01). The encoder therefore never chooses an
 orientation: every packing function and `RasterJobSettings` require a `RasterOrientation`, and
-there is no default and no production orientation.
+there is no default. The maintainer has approved `H-LLM` for QL-820NWB on 62 mm continuous
+media only (D25-ORI, partial BR-HW01); no other model or media has an approved orientation, and
+no code applies one yet.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -722,7 +724,7 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 | `RasterJobSettings` | frozen dataclass | `orientation`, `cutter`, `printer_recovery` (all required, no default) and `margin_dots` (`None`: the model's documented minimum, 35) |
 | `CutterSettings` | frozen dataclass | `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end` |
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
-| `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode` |
+| `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode`, `select_compression` |
 
 The job, per model ([raster-protocol.md §1, §9](protocols/brother/raster-protocol.md#9-reference-per-page-sequence-q-15)):
 
@@ -737,13 +739,15 @@ The job, per model ([raster-protocol.md §1, §9](protocols/brother/raster-proto
 | Cut every *n* | `1B 69 41 n`, only with auto cut | same |
 | Expanded mode | `1B 69 4B 08` (cut at end) or `00` | same |
 | Margin | `1B 69 64` + dots (16-bit LE), 35 by default | same |
+| Compression | `M` not defined for QL-700, not sent | `4D 00` (no compression, P25-CMP) |
 | Raster lines | `67 00 5A` + 90 bytes, one per row; blank lines too (no `Z`) | same |
 | End | `1A` | `1A` |
 
 Print-information flags: media type (`02h`) and width (`04h`); the length flag is not set
 because continuous tape has no length (n4 = 0) [D]; `80h` only when `printer_recovery` is true.
-No compression command is sent: compression is not selected (it is not implemented), and QL-700
-has none.
+Compression is never selected (PackBits is not implemented). QL-820NWB jobs send `M 00`
+explicitly, because neither `M` nor `ESC @` documents the compression mode the printer is in
+after initialisation (P25-CMP); QL-700 has no `M`.
 
 Rejected before any byte is produced:
 
@@ -857,7 +861,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
   not wired into a driver or print path.
 - **Raster orientation is a hypothesis.** The encoder places the image on the head, and packs
   bits, only under an explicitly chosen `RasterOrientation`. Which of the eight hypotheses is
-  physically right is BR-HW01; until it is recorded, no production orientation exists. The
+  physically right is BR-HW01. It is approved only for QL-820NWB on 62 mm continuous media
+  (`H-LLM`, D25-ORI); the margin side, QL-700 and other media are open. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
 - **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only,

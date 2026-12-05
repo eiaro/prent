@@ -347,3 +347,9 @@ requesting status once before sending print data, and sending nothing, not even 
 request, while the printer is printing [M] (QL800 §1 p.8, `ESC i S` p.26; V6 §2 p.4). Commands
 outside the job (`ESC i a`, `ESC i !`) last until power-off [M]. A driver must therefore set
 them explicitly in every job, because it cannot know what another host set before [D].
+
+`M` has no documented default: QL800 p.33 lists 0 (none), 1 (reserved) and 2 (TIFF) without
+marking one, and does not say how long the setting lasts. `ESC @` is described only as
+"Initializes mode settings" (QL800 p.28). Whether initialisation selects no compression is
+therefore not documented [U]. Prent sends `M 00` in every job where the reference defines `M`
+(P25-CMP).
