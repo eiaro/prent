@@ -175,7 +175,7 @@ jobs:
               orientation=orientation_hypothesis("H-LFM"), cutter=CUT_EACH_LABEL,
               printer_recovery=True,
           ))
-          assert len(job) == 410 + 13 + 12 + 5 + 150 * 93 + 1, len(job)  # bytes only, no I/O
+          assert len(job) == 410 + 13 + 12 + 5 + 2 + 150 * 93 + 1, len(job)  # bytes only, no I/O; 2 = M 00
           print("with image extra:", prent.__version__)
           EOF
       - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)
