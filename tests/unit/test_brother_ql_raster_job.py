@@ -3,7 +3,8 @@ TC-MD-02; D4-FEED, D4-CMP, BR-C07, BR-C11).
 
 Expected framing bytes are typed from docs/protocols/brother/raster-protocol.md §1, §2, §6 and §9
 and the model differences recorded there: QL-700 (V6) sends 200 invalidate bytes and neither
-ESC i a nor ESC i !; QL-820NWB (QL800) sends 400 invalidate bytes, ESC i a 01 and ESC i ! 00.
+ESC i a nor ESC i ! nor M; QL-820NWB (QL800) sends 400 invalidate bytes, ESC i a 01, ESC i ! 00
+and, after the margin, M 00 (no compression, P25-CMP).
 The raster data inside the lines is arithmetic under a named orientation hypothesis, never
 verified physical orientation (BR-HW01). The printer recovery flag is an explicit test input,
 not an established value (BR-C11). Nothing here touches hardware.
@@ -43,6 +44,7 @@ LINE = 3 + 90  # g 00 5A + 90 data bytes
 PRINT_INFO_62_150 = bytes.fromhex("1b 69 7a 86 0a 3e 00 96 00 00 00 00 00")
 CUT_EACH = bytes.fromhex("1b 69 4d 40 1b 69 41 01 1b 69 4b 08")
 MARGIN_35 = bytes.fromhex("1b 69 64 23 00")
+NO_COMPRESSION = bytes.fromhex("4d 00")
 QL700_HEAD = b"\x00" * 200 + bytes.fromhex("1b 40")
 QL820_HEAD = b"\x00" * 400 + bytes.fromhex("1b 40 1b 69 61 01 1b 69 21 00")
 
@@ -55,7 +57,11 @@ def blank_rows(media: str = "62", length: int = 150, model: str = "QL-700") -> l
 def control_length(model: str, cutter: CutterSettings = CUT_EACH_LABEL) -> int:
     head = len(QL700_HEAD if model == "QL-700" else QL820_HEAD)
     cut = 4 + (4 if cutter.auto_cut else 0) + 4
-    return head + len(PRINT_INFO_62_150) + cut + len(MARGIN_35)
+    return head + len(PRINT_INFO_62_150) + cut + len(MARGIN_35) + compression_length(model)
+
+
+def compression_length(model: str) -> int:
+    return 0 if model == "QL-700" else len(NO_COMPRESSION)
 
 
 def test_ql_700_framing_by_hand() -> None:
@@ -78,6 +84,7 @@ def test_ql_820nwb_framing_by_hand() -> None:
         + PRINT_INFO_62_150
         + CUT_EACH
         + MARGIN_35
+        + NO_COMPRESSION
         + (bytes.fromhex("67 00 5a") + bytes(90)) * 150
         + b"\x1a"
     )
@@ -86,7 +93,7 @@ def test_ql_820nwb_framing_by_hand() -> None:
 
 @pytest.mark.parametrize("model", ["QL-700", "QL-820NWB"])
 def test_model_specific_commands(model: str) -> None:
-    """ESC i a and ESC i ! only where the reference defines them; no compression or Z."""
+    """ESC i a, ESC i ! and M 00 only where the reference defines them; never TIFF or Z."""
     data = encode_raster_job(resolve(model, "62"), blank_rows(model=model), SETTINGS)
     control = data[: control_length(model)]
     has_mode_switch = bytes.fromhex("1b 69 61") in control
@@ -94,7 +101,9 @@ def test_model_specific_commands(model: str) -> None:
     assert has_mode_switch is (model == "QL-820NWB")
     assert has_notification is (model == "QL-820NWB")
     assert bytes.fromhex("4d 02") not in control
-    assert bytes.fromhex("4d 00") not in control
+    has_no_compression = control.endswith(MARGIN_35 + NO_COMPRESSION)
+    assert has_no_compression is (model == "QL-820NWB")
+    assert control.count(NO_COMPRESSION) == int(model == "QL-820NWB")
     lines = data[control_length(model) : -1]
     assert len(lines) == 150 * LINE
     assert all(lines[i * LINE : i * LINE + 3] == bytes.fromhex("67 00 5a") for i in range(150))
@@ -110,7 +119,8 @@ def test_every_continuous_media_encodes_90_byte_lines(model: str, media: str) ->
     rows = [b"\x01" * width] * 150
     data = encode_raster_job(combination, rows, SETTINGS)
     start = control_length(model)
-    info = data[start - len(PRINT_INFO_62_150) - 12 - 5 : start - 12 - 5]
+    tail = 12 + 5 + compression_length(model)
+    info = data[start - len(PRINT_INFO_62_150) - tail : start - tail]
     width_mm = int(combination.media.width_mm)
     assert info == bytes.fromhex("1b 69 7a 86 0a") + bytes([width_mm, 0, 150, 0, 0, 0, 0, 0])
     lines = data[start:-1]

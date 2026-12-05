@@ -80,6 +80,8 @@ class RasterCommandSet:
     - ``status_notification``: whether the reference defines ``ESC i !`` for the model.
     - ``cut_every``: whether the reference defines ``ESC i A`` for the model.
     - ``expanded_mode``: whether the reference defines ``ESC i K`` for the model.
+    - ``select_compression``: whether the reference defines ``M`` (select compression mode)
+      for the model. Where it does, every job selects no compression explicitly (P25-CMP).
 
     Commands every reference defines for every model (``ESC @``, ``ESC i z``, ``ESC i M``,
     ``ESC i d``, ``g`` and the print commands) are not listed. Nothing here is verified on
@@ -91,6 +93,7 @@ class RasterCommandSet:
     status_notification: bool
     cut_every: bool
     expanded_mode: bool
+    select_compression: bool
 
 
 class MediaDocumentation(enum.StrEnum):
@@ -218,6 +221,8 @@ QL_700 = BrotherModel(
         # ESC i A and ESC i K are listed for QL-700 (V6 p.5, p.20-21).
         cut_every=True,
         expanded_mode=True,
+        # M is not in the QL-700 job data and has no TIFF value for it (V6 p.5, p.22-23).
+        select_compression=False,
     ),
 )
 
@@ -265,6 +270,9 @@ QL_820NWB = BrotherModel(
         status_notification=True,
         cut_every=True,
         expanded_mode=True,
+        # M is defined for QL-810W/820NWB, not QL-800 (QL800 p.33, "The QL-800 does not
+        # support the compression mode").
+        select_compression=True,
     ),
 )
 
