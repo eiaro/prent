@@ -2,8 +2,10 @@
 
 Status: **transport contract, connection parsing, job transmission tracking and a mock
 transport implemented, tested in simulation** (issue
-[#11](https://github.com/eiaro/prent/issues/11)). Prent ships **no concrete transport** yet: TCP,
-USB and Linux device-file transports are separate M3 issues ([ROADMAP](../ROADMAP.md)). The
+[#11](https://github.com/eiaro/prent/issues/11)). The **TCP transport** is implemented and tested
+with socket doubles and loopback servers (issue [#13](https://github.com/eiaro/prent/issues/13),
+[below](#tcp-transport)). USB and Linux device-file transports are separate M3 issues
+([ROADMAP](../ROADMAP.md)), not implemented. The
 contract is pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
 The maintainer approved the contract (decisions 33 to 40) on 2026-12-05.
 
@@ -207,8 +209,8 @@ class TransportFactory(Protocol):
 A factory selects and constructs a transport for a parsed address, with no I/O. If it cannot
 serve the address (unsupported scheme, missing optional dependency) it raises a `PrentError`
 with `NOT_STARTED`. Drivers receive their factory and timeouts at construction, so tests inject
-`MockTransportFactory` (decision 37). Prent has no default factory yet: there is no concrete
-transport for it to return.
+`MockTransportFactory` (decision 37). `tcp_transport_factory` serves `tcp://` addresses. Prent
+has no default factory covering every scheme yet: USB and device-file transports do not exist.
 
 ## Job transmission and submission certainty
 
@@ -303,9 +305,99 @@ factory = MockTransportFactory(transport)  # inject into the driver under test
 The mock follows the connection rule above for the `submission` of the errors it raises. It
 is not thread-safe.
 
+## TCP transport
+
+Status: **implemented, tested with socket doubles and local loopback servers** (issue
+[#13](https://github.com/eiaro/prent/issues/13)). Not verified with any printer: loopback tests
+establish the transport's behaviour on the operating system's TCP stack, not compatibility with a
+printer, and transmitted bytes are never evidence of printing (D4-PRT). Decision 41 records the
+choices below; it awaits maintainer approval.
+
+```python
+from prent.transports import TransportTimeouts, parse_connection, tcp_transport_factory
+
+transport = tcp_transport_factory(parse_connection("tcp://192.0.2.10"), TransportTimeouts())
+with transport:  # resolves and connects here, not before
+    accepted = transport.write(b"...")  # 1 to len(data) bytes, or raises
+```
+
+| Name | Purpose |
+|---|---|
+| `TcpTransport(address, timeouts=None)` | `ReadableTransport` for one `TcpAddress`; no I/O at construction. Also `address`, `timeouts`, `is_open`, `closed` |
+| `tcp_transport_factory(address, timeouts)` | `TransportFactory` for `tcp://` addresses. Other schemes raise `ConfigurationError` (`NOT_STARTED`) |
+
+**Lifecycle.** `open()` resolves the host with `socket.getaddrinfo` (any address family, TCP),
+then tries each resolved address in the resolver's order until one connects. The transport
+counts as closed from the start of `open()` until it succeeds, so a failure leaves no socket and
+nothing to reopen. One socket serves the transport until `close()`, which closes it without
+lingering. There is no reconnect, retry or user-space buffering.
+
+**Writing.** `write()` makes exactly one `socket.send()` call and returns the count the operating
+system accepted; it never uses `sendall()`, which hides how much was accepted when it fails.
+*Accepted* means queued in the operating system's send buffer: on Windows a single call can
+accept many megabytes before anything reaches the peer.
+
+**Reading.** `read(max_bytes)` makes one `recv()` call of at most `min(max_bytes, 65536)`
+bytes. End of stream raises `TransportConnectionError`. `reading` is `SUPPORTED` because TCP
+carries bytes both ways; whether a printer sends anything is the driver's concern.
+
+**Timeouts.**
+
+| Limit | Enforcement |
+|---|---|
+| `connect` | One monotonic deadline for the whole `open()`, resolution included, shared by every resolved address: never multiplied by their number. Each attempt gets the time left |
+| `write` | `settimeout(write)` before each `send()`: the wait for the socket to accept a byte |
+| `read` | `settimeout(read)` before each `recv()`: the wait for the first byte |
+
+**Name resolution is not bounded.** Socket timeouts do not apply to `getaddrinfo`, and the
+standard library cannot interrupt it portably. For an IPv4 address no lookup is made
+(`AI_NUMERICHOST`), every operation is bounded and `capabilities.timeouts` is `SUPPORTED`. For a
+host name the lookup takes as long as the operating system's resolver allows; if it ends after
+the deadline, `open()` raises `TransportTimeoutError` without connecting, but it cannot return
+earlier. `capabilities.timeouts` is then `UNSUPPORTED`. Use an IPv4 address where a strict
+connect limit matters.
+
+**Errors.** Every error chains the socket exception.
+
+| Situation | Error |
+|---|---|
+| Resolution fails or yields no address | `TransportConnectionError` |
+| Connection refused or otherwise not established | `TransportConnectionError` (the last attempt's error chained) |
+| Prent's deadline or a `write`/`read` limit expires (Python `TimeoutError`) | `TransportTimeoutError` |
+| Operating-system `ETIMEDOUT` (connect, write or read) | `TransportTimeoutError` |
+| Reset, broken pipe, abort, not connected, network or host unreachable | `TransportConnectionError` |
+| End of stream on `read` | `TransportConnectionError` |
+| `send()` returns 0 | `TransportConnectionError`, `INTERRUPTED` |
+| `send()` returns an impossible value (not an `int`, negative, more than offered) | `TransportContractError`, `INTERRUPTED` |
+| Other `OSError` | `TransportError` |
+| Closing the socket fails | `TransportError`, on the first `close()` only |
+
+**Submission state** follows decision 35 (D11-CERT). Every `open()` failure is `NOT_STARTED`.
+Afterwards an error is `NOT_STARTED` only if it is established to happen before `send()` was
+first invoked on the connection (for example a `read()` failure, or a `write()` that fails in
+`settimeout()`). Once `send()` has been invoked, the transport cannot know what the operating
+system queued or transmitted, so every later error on the connection is `INTERRUPTED`: a
+generic `OSError` or a timeout from the very first `send()`, a zero or impossible return value,
+and a non-`OSError` exception inside `send()` (for example `KeyboardInterrupt`). The transport
+never reports `COMPLETED`; `Transmission` gives the job's state.
+
+**Limitations.**
+
+- Name resolution for host names is not bounded (above).
+- One unresponsive address (for example an IPv6 address that drops packets) can use the whole
+  connect budget before the next address is tried. Attempts are sequential, not parallel.
+- `close()` is not a delivery guarantee. Bytes still queued in the operating system are sent
+  after `close()` returns, and if the peer sent bytes that were never read, most systems reset
+  the connection on close and discard queued bytes. A driver that expects a reply should read it
+  before closing.
+- IPv6 addresses are not accepted in identifiers (decision 38); a host name may resolve to one.
+- A refused loopback connection takes about two seconds on Windows, which retries it.
+- Raw TCP has no authentication or encryption (AGENTS.md §20): anyone on the network path can
+  read or alter the bytes.
+
 ## Writing a concrete transport
 
-When the TCP, USB and device-file issues implement transports:
+For the USB and device-file issues (the TCP transport follows these rules):
 
 - Implement the protocol; do not inherit from a Prent class.
 - Construct without I/O. Import optional dependencies (PyUSB) lazily, so that `import prent`

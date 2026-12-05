@@ -11,10 +11,13 @@ STANDARD_LIBRARY = {
     "collections",
     "dataclasses",
     "enum",
+    "errno",
     "ipaddress",
     "math",
     "pathlib",
     "re",
+    "socket",
+    "time",
     "types",
     "typing",
 }

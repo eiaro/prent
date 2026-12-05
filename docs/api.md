@@ -402,7 +402,9 @@ Registration in `default_registry()` affects the whole process; tests should use
 
 Imported from `prent.transports`; the mock from `prent.transports.mock`. `prent.transports`
 imports only the standard library and `prent.core`. The full contract and its rules are in
-[transport-development.md](transport-development.md). No concrete transport is implemented yet.
+[transport-development.md](transport-development.md). The TCP transport is the only concrete
+transport ([issue #13](https://github.com/eiaro/prent/issues/13)); USB and device-file transports
+are not implemented.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -419,6 +421,8 @@ imports only the standard library and `prent.core`. The full contract and its ru
 | `ConnectionAddress` | type alias | The union of the three |
 | `ConnectionScheme` | enum | `TCP`, `USB`, `FILE` |
 | `DEFAULT_TCP_PORT` | constant | 9100, a compatibility default (D4-9100) |
+| `TcpTransport(address, timeouts=None)` | class | Raw TCP `ReadableTransport` for a `TcpAddress`; see [TCP transport](transport-development.md#tcp-transport) |
+| `tcp_transport_factory(address, timeouts)` | function | `TransportFactory` for `tcp://` addresses; other schemes raise `ConfigurationError` |
 | `MockTransport`, `MockFailure`, `MockTransportFactory`, `TransportRequest` | classes | `prent.transports.mock`: scriptable in-memory transport for tests |
 
 ### Connection identifiers
@@ -515,9 +519,9 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **No driver or concrete transport.** Prent ships no driver and only a mock transport, so it
-  cannot print on its own. Everything above is tested with fake drivers and the mock transport
-  only.
+- **No driver.** Prent ships no driver, so it cannot print on its own. The only concrete
+  transport is TCP, tested with socket doubles and loopback servers, never with a printer.
+  Everything else is tested with fake drivers and the mock transport.
 - **Shallow immutability of results.** `PrintResult` is frozen, but its `error` is a mutable
   exception object (decision 30). Do not mutate it; it keeps its traceback alive.
 - **Shallow immutability of prepared jobs.** `PreparedJob.payload` is immutable `bytes`, but
@@ -528,9 +532,12 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **Programming exceptions say nothing about the outcome.** An exception other than a
   `PrentError` raised during `print` does not establish that nothing printed.
 - **No per-copy outcomes.** A failed multi-copy job may have printed some labels.
-- **Timeouts are not enforced yet.** `TransportTimeouts` is defined and validated, but no
-  concrete transport exists to enforce it (TC-CN-08). Timeouts are set per driver object, not
-  per `Printer` (decision 37).
+- **Timeouts are enforced only by the TCP transport,** and not for name resolution: a
+  `tcp://HOST` with a host name can block in the operating system's resolver beyond `connect`,
+  and reports `capabilities.timeouts` as `UNSUPPORTED` (decision 41). Timeouts are set per
+  driver object, not per `Printer` (decision 37).
+- **TCP close is not a delivery guarantee.** Queued bytes are sent after `close()`, and unread
+  received bytes can make the operating system reset the connection and discard them.
 - **Connection strings are checked late.** `Printer` does not parse the connection; the driver
   does, at the first hardware operation, before anything is sent (decision 40).
 - **Conservative state after pre-job bytes.** Bytes a driver writes outside its `Transmission`
@@ -547,7 +554,8 @@ only: it establishes the architectural part of the requirement, not its function
 printer. "Simulated" means tested through the mock transport. Tests name the IDs in their
 docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_registry.py`,
 `test_printer.py`, `test_transport_*.py`, `test_transmission.py`,
-`tests/integration/test_transport_submission.py`).
+`tests/integration/test_transport_submission.py`, `test_transport_tcp_loopback.py`).
+"Loopback-tested" means tested against local servers on 127.0.0.1: not with a printer.
 
 | Requirement | Core types and rules | Core status | Still needed end to end |
 |---|---|---|---|
@@ -557,13 +565,14 @@ docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_regist
 | TC-ID-06 | `list_models`, `list_media` keep the driver's order; `list_drivers` sorted | Contract tested | Brother driver's documented order |
 | TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media | Contract tested | Per-identifier dispositions from #4 (Q-21) in the Brother driver |
 | TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction | Implemented; contract tested | Driver dispositions |
-| TC-CN-01 | `parse_connection`, `TcpAddress` (IPv4 and host names, default port) | Implemented and tested | TCP transport (M3) |
+| TC-CN-01 | `parse_connection`, `TcpAddress` (IPv4 and host names, default port); `TcpTransport` connects to them | Implemented and tested; TCP loopback-tested | Brother driver |
 | TC-CN-02 | `UsbAddress` (IDs and serial) | Implemented and tested | USB transport (M3) |
 | TC-CN-03 | `DeviceFileAddress` (`/dev/usb/lpN` only) | Parsing implemented and tested | Device-file transport and writing (M3) |
 | TC-CN-04 | `PrinterConfig.connection` kept verbatim; parsed addresses keep the identifier; every Tusj form parses, `tcp://HOST:` included, except three lenient ones approved as exceptions (decision 38, D11-STRICT) | Implemented and tested | Concrete transports that receive the parsed address |
 | TC-CN-05 | Serial selection semantics documented on `UsbAddress`; serial kept exactly | Semantics defined; parsing tested | Selection in the USB transport, tested with a mock |
-| TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory | Architecture implemented and tested | Enforcement in each concrete transport; defaults are provisional (approved 2026-12-05), not hardware-verified |
-| TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default | Implemented and tested | TCP transport |
+| TC-CN-06 | `TcpTransport`, `tcp_transport_factory`: raw TCP, configurable port | Implemented; loopback-tested | Brother driver; hardware verification |
+| TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41) | Implemented and tested; TCP loopback-tested | USB and device-file enforcement; defaults are provisional (approved 2026-12-05), not hardware-verified |
+| TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
 | TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area` | Types implemented; contract tested | Documented values per model and media |
 | TC-MD-02 | Not covered. Open: decision 21 assigns feed and margin to the driver; `PreparedJob.geometry` and `payload` carry the effective result, but no feed value is exposed | — | Driver and media implementation issues (D4-FEED) |
@@ -580,13 +589,13 @@ docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_regist
 | TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED`; passed through by `Printer.print`; `Transmission` reports `COMPLETED` only when every byte was accepted | Contract tested; simulated | Concrete transports |
 | TC-ST-02 | `PRINTED` only with `COMPLETED`, no error, and a model with `status_reporting` (decision 29) | Invariants and contract tested | Evidence rule (BR-HW06) |
 | TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Status decoding |
-| TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted; connection-scoped transport errors and job-level `Transmission` classification, including the first-write rule | Contract tested; simulated | Concrete transports that establish zero transfer honestly |
+| TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted; connection-scoped transport errors and job-level `Transmission` classification, including the first-write rule; `TcpTransport` reports `NOT_STARTED` only before the first `send()` call (decision 41) | Contract tested; simulated; TCP loopback-tested | USB and device-file transports |
 | TC-ST-05 | Pre-submission errors are `NOT_STARTED` and raised before `submit` | Contract tested | Brother driver raises them before sending |
 | TC-ST-07 | `PrentError` base, chaining | Implemented and tested | — (holds for all later code) |
 | TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown; `TransportCapabilities.reading`, `require_readable` | Contract tested | Reading capability of each concrete transport (M3) |
-| TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write | Contract tested; simulated | Concrete transports that never reconnect and resend |
+| TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write; `TcpTransport` never reconnects | Contract tested; simulated; TCP loopback-tested | USB and device-file transports |
 | TC-CN-10 | Immutable `Printer`, thread-safe registry, stateless driver contract | Contract tested (threads) | Thread-safe transports and drivers |
-| TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection` | Contract tested | Per-transport connection tests (M3) |
+| TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection`; a TCP connection test is `TcpTransport.open()` then `close()` | Contract tested; TCP loopback-tested | Driver implementation; USB and device-file tests |
 | TC-IM-06 | `Driver.prepare` must be deterministic | Contract only, tested with a fake driver | Image preparation |
 | TC-IM-08 | `Printer.prepare` returns `PreparedJob.image` (a new object) and `geometry` | Contract tested | Image preparation with Pillow |
 | TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32) | Contract tested | Image preparation |
