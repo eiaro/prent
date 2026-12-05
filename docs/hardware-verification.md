@@ -145,7 +145,9 @@ Run each step by hand. Nothing here is automated, and no automated test sends to
 3. **Send it once with the existing transport.** One transport, one `Transmission`, one
    `send()`; never in a loop, never retried automatically. The manual script
    `tests/hardware/br_hw01_send.py` does this step: it checks the file against the recorded
-   SHA-256, **refuses a payload that already has a `send` event**, classifies errors from
+   SHA-256, writes and flushes a `send-intent` event before transmitting, **refuses a payload
+   that already has a `send-intent` or `send` event** (an intent without a matching `send` means
+   the outcome was never recorded, so the job may have been transmitted), classifies errors from
    opening and closing too (`Transmission.classify`), and appends the submission state, bytes
    sent and any error to the log. The core of it:
 
