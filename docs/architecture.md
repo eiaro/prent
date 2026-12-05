@@ -114,7 +114,8 @@ shows exactly what will be printed.
 ### Transports (`prent.transports`)
 
 Implemented (issue #11): the contract, connection parsing, job transmission tracking and a mock
-transport. Not implemented: the concrete TCP, USB and Linux device-file transports (M3 issues).
+transport. Implemented (issue #13): the TCP transport, module `tcp` (decision 41). Not
+implemented: the USB and Linux device-file transports (M3 issues).
 The contract is in [transport-development.md](transport-development.md).
 
 Byte pipes with an explicit, single-use lifecycle and per-operation timeouts. They report what
@@ -125,7 +126,7 @@ interface and endpoint selection is supplied by the driver, not hard-coded in th
 Modules: `base` (the `Transport` and `ReadableTransport` protocols, `TransportCapabilities`,
 `TransportTimeouts`, the `TransportFactory` protocol, `require_readable`), `connection`
 (`parse_connection` and the typed addresses), `transmission` (`Transmission`, the job-level
-tracker) and `mock` (the scriptable mock transport and factory). `prent.transports` imports only
+tracker), `tcp` (`TcpTransport`, `tcp_transport_factory`) and `mock` (the scriptable mock transport and factory). `prent.transports` imports only
 the standard library and `prent.core`; the core never imports it.
 
 ```text
@@ -208,6 +209,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 38 | Connection parsing accepts Tusj's forms, verbatim, including `tcp://HOST:` as the default port; three lenient Tusj cases are rejected as approved exceptions to TC-CN-04 (below) | Adopted (maintainer decision, 2026-12-05, #11) |
 | 39 | The mock transport ships in the wheel as `prent.transports.mock`, a public test helper (TC-PK-06) | Adopted (maintainer decision, 2026-12-05, #11) |
 | 40 | The driver, not the `Printer` facade, parses the connection string, because the core must not import transports and a future driver may accept other schemes. An invalid connection string is therefore detected at the first hardware operation, still before anything is sent | Adopted (maintainer decision, 2026-12-05, #11) |
+| 41 | TCP transport (below): standard-library sockets, one `send()` per `write()`, a shared connect deadline across resolved addresses, unbounded name resolution for host names reported as `timeouts=UNSUPPORTED`, `NOT_STARTED` only before the first `send()` call | Adopted (issue #13, 2026-12-05) |
 
 ### Print execution contract (decision 20)
 
@@ -455,6 +457,35 @@ documented to use it ([driver-development.md](driver-development.md#using-transp
 - IPv6 is not accepted in #11. `TcpAddress.host` is a plain string, so a bracketed form can be
   added later without changing the type. No other scheme (serial, `socket://`, ...) is accepted
   until the roadmap needs it.
+
+### TCP transport (decision 41)
+
+- **Standard library only.** `socket.getaddrinfo`, `socket.socket`, `settimeout`. No runtime
+  dependency, no thread or process to bound name resolution.
+- **Partial writes are visible.** `write()` is one `send()` call; `sendall()` is not used,
+  because when it fails it does not say how much was accepted.
+- **One connect deadline.** Resolution and every connection attempt share one monotonic
+  deadline equal to `connect`; it is never multiplied by the number of addresses. Attempts are
+  sequential in the resolver's order.
+- **Name resolution is not bounded.** Socket timeouts do not apply to `getaddrinfo` and the
+  standard library cannot cancel it portably. IPv4 addresses skip the lookup
+  (`AI_NUMERICHOST`) and are fully bounded (`timeouts=SUPPORTED`); host names report
+  `timeouts=UNSUPPORTED`, and a lookup that outlasts the deadline fails as a timeout without
+  connecting. Bounding resolution with a background thread was rejected: the lookup cannot be
+  cancelled, so the thread would leak and the work would continue.
+- **Zero transfer.** `NOT_STARTED` only for failures established to happen before `send()` was
+  first invoked on the connection. Once `send()` has been invoked, every error on the connection
+  is `INTERRUPTED`, including a generic `OSError` or timeout from the first `send()`: the
+  transport cannot know what the operating system queued or transmitted. (The maintainer
+  rejected treating a failing first `send()` as `NOT_STARTED`.)
+- **Error mapping.** Python `TimeoutError` and operating-system `ETIMEDOUT` give
+  `TransportTimeoutError`. Resets, broken pipes, unreachable networks and end of stream give
+  `TransportConnectionError`, as does `send()` returning zero. An impossible `send()` return
+  value (not an `int`, negative, more than offered) gives `TransportContractError`. Every write
+  failure after `send()` was invoked is `INTERRUPTED`.
+- **Exports.** `TcpTransport` and `tcp_transport_factory` are exported from `prent.transports`.
+- **Closing** does not linger and is not a delivery guarantee (see
+  [transport-development.md](transport-development.md#tcp-transport)).
 
 ## Open questions
 

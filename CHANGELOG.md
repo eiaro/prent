@@ -153,6 +153,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection parsing in the driver. Driver contract version 1 is unchanged.
 - `docs/tusj-compatibility.md`: decisions D11-PORT, D11-STRICT, D11-CERT and D11-TMO, and the
   wording of TC-CN-04 with its approved exceptions.
+- TCP transport (issue #13), in `prent.transports`: `TcpTransport` and `tcp_transport_factory`,
+  using only the standard library. Tested with socket doubles and local loopback servers; not
+  verified with any printer.
+  - One connection per transport, opened only by `open()`; no reconnect, retry or user-space
+    buffering; idempotent `close()` without lingering.
+  - `write()` makes one `send()` call and returns the bytes the operating system accepted (no
+    `sendall()`); `read()` returns 1 to `max_bytes` bytes and raises on end of stream.
+  - `connect` is one deadline shared by every resolved address; `write` and `read` limits are
+    applied per call. Name resolution of host names is not bounded, so a host-name transport
+    reports `capabilities.timeouts` as `UNSUPPORTED`; IPv4 addresses are never looked up.
+  - Socket failures map to `TransportConnectionError`, `TransportTimeoutError` (Python
+    timeouts and operating-system `ETIMEDOUT`) or `TransportError`, chained; `send()` returning
+    zero is a `TransportConnectionError` and an impossible return value a
+    `TransportContractError`. Errors are `NOT_STARTED` only before the first `send()` call on
+    the connection, `INTERRUPTED` afterwards (D11-CERT).
+- `docs/transport-development.md`: a TCP transport section with lifecycle, timeouts, error
+  mapping, submission state and limitations. Architecture decision 41.
 
 ### Changed
 

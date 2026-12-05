@@ -9,10 +9,10 @@ Brother QL is the first planned driver family; Zebra and Intermec/Honeywell are 
 Prent is MIT-licensed and independently maintained.
 
 > [!WARNING]
-> **Pre-release.** Prent `0.1.0.dev0` contains only the protocol-independent core: the domain
+> **Pre-release.** Prent `0.1.0.dev0` contains the protocol-independent core (the domain
 > model, the driver contract, the driver registry, the `Printer` facade, the transport contract
-> and a mock transport. It ships no printer drivers and no TCP, USB or device-file transport,
-> and it cannot print anything on its own yet. Do not depend on it
+> and a mock transport) and a raw TCP transport. It ships no printer drivers and no USB or
+> device-file transport, and it cannot print anything on its own yet. Do not depend on it
 > in production. See [ROADMAP.md](ROADMAP.md) for the planned milestones.
 
 ## Status
@@ -23,7 +23,8 @@ Prent is MIT-licensed and independently maintained.
 | Core SDK domain model (configuration, capabilities, media, geometry, options, outcomes, errors) | Implemented, tested in simulation ([API](docs/api.md)) |
 | `Printer` facade, driver contract and registry | Implemented, tested in simulation with fake drivers ([API](docs/api.md), [driver development](docs/driver-development.md)) |
 | Transport contract, connection parsing, mock transport | Implemented, tested in simulation ([transport development](docs/transport-development.md)) |
-| Transports (TCP, USB, Linux device file) | Planned |
+| TCP transport | Implemented, tested with socket doubles and loopback servers, not with a printer ([TCP transport](docs/transport-development.md#tcp-transport)) |
+| Transports (USB, Linux device file) | Planned |
 | Brother QL raster driver | Planned |
 | Physical hardware verification | Not started |
 | Zebra, Intermec/Honeywell drivers | Future |

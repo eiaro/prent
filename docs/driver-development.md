@@ -3,7 +3,8 @@
 Status: **driver contract version 1, implemented and tested in simulation with fake drivers**
 (issue [#9](https://github.com/eiaro/prent/issues/9)). The transport contract that drivers use
 is from issue [#11](https://github.com/eiaro/prent/issues/11) and leaves contract version 1
-unchanged. Prent ships no driver and no concrete transport yet. The contract is
+unchanged. Prent ships no driver yet; the only concrete transport is TCP
+(`tcp_transport_factory`, issue [#13](https://github.com/eiaro/prent/issues/13)). The contract is
 pre-1.0 and may change; every change increments `DRIVER_CONTRACT_VERSION` and is recorded in
 [CHANGELOG.md](../CHANGELOG.md).
 
