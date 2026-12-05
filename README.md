@@ -11,8 +11,9 @@ Prent is MIT-licensed and independently maintained.
 > [!WARNING]
 > **Pre-release.** Prent `0.1.0.dev0` contains the protocol-independent core (the domain
 > model, the driver contract, the driver registry, the `Printer` facade, the transport contract
-> and a mock transport), a raw TCP transport, a Linux device-file transport and a USB
-> transport. It ships no printer drivers and cannot print anything on its own yet. Do not
+> and a mock transport), a raw TCP transport, a Linux device-file transport, a USB
+> transport and a Brother QL model and media catalogue. It ships no printer drivers and cannot
+> print anything on its own yet. Do not
 > depend on it in production. See [ROADMAP.md](ROADMAP.md) for the planned milestones.
 
 ## Status
@@ -26,7 +27,8 @@ Prent is MIT-licensed and independently maintained.
 | TCP transport | Implemented, tested with socket doubles and loopback servers, not with a printer ([TCP transport](docs/transport-development.md#tcp-transport)) |
 | Linux device-file transport | Implemented, tested with operating-system doubles and a local named pipe, not with a printer ([device-file transport](docs/transport-development.md#device-file-transport)) |
 | USB transport (optional, `prent[usb]`) | Implemented, tested with a fake PyUSB, not with a USB device or printer ([USB transport](docs/transport-development.md#usb-transport)) |
-| Brother QL raster driver | Planned |
+| Brother QL model and media catalogue (QL-700, QL-820NWB; media `12`, `29`, `38`, `50`, `54`, `62`, `62x29`) | Implemented as data, unit-tested against the documented values, not verified on hardware ([API](docs/api.md#brother-ql-raster-catalogue)) |
+| Brother QL raster driver (image preparation, encoding, status, printing) | Planned |
 | Physical hardware verification | Not started |
 | Zebra, Intermec/Honeywell drivers | Future |
 

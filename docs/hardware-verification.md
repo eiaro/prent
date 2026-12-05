@@ -7,7 +7,9 @@ verification (automated tests with mock transports and fixtures) from physical v
 ## Status
 
 **No physical hardware verification has been performed.** Prent `0.1.0.dev0` has no driver to
-verify.
+verify. The Brother QL model and media catalogue (issue #19) is unit-tested against the
+documented values only. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed,
+including the QL-700 die-cut margin, BR-C07) remain open for it.
 
 ## Rules
 
