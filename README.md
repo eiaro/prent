@@ -11,9 +11,9 @@ Prent is MIT-licensed and independently maintained.
 > [!WARNING]
 > **Pre-release.** Prent `0.1.0.dev0` contains the protocol-independent core (the domain
 > model, the driver contract, the driver registry, the `Printer` facade, the transport contract
-> and a mock transport) and a raw TCP transport. It ships no printer drivers and no USB or
-> device-file transport, and it cannot print anything on its own yet. Do not depend on it
-> in production. See [ROADMAP.md](ROADMAP.md) for the planned milestones.
+> and a mock transport), a raw TCP transport and a Linux device-file transport. It ships no
+> printer drivers and no USB transport, and it cannot print anything on its own yet. Do not
+> depend on it in production. See [ROADMAP.md](ROADMAP.md) for the planned milestones.
 
 ## Status
 
@@ -24,7 +24,8 @@ Prent is MIT-licensed and independently maintained.
 | `Printer` facade, driver contract and registry | Implemented, tested in simulation with fake drivers ([API](docs/api.md), [driver development](docs/driver-development.md)) |
 | Transport contract, connection parsing, mock transport | Implemented, tested in simulation ([transport development](docs/transport-development.md)) |
 | TCP transport | Implemented, tested with socket doubles and loopback servers, not with a printer ([TCP transport](docs/transport-development.md#tcp-transport)) |
-| Transports (USB, Linux device file) | Planned |
+| Linux device-file transport | Implemented, tested with operating-system doubles and a local named pipe, not with a printer ([device-file transport](docs/transport-development.md#device-file-transport)) |
+| USB transport | Planned |
 | Brother QL raster driver | Planned |
 | Physical hardware verification | Not started |
 | Zebra, Intermec/Honeywell drivers | Future |

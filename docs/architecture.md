@@ -114,8 +114,9 @@ shows exactly what will be printed.
 ### Transports (`prent.transports`)
 
 Implemented (issue #11): the contract, connection parsing, job transmission tracking and a mock
-transport. Implemented (issue #13): the TCP transport, module `tcp` (decision 41). Not
-implemented: the USB and Linux device-file transports (M3 issues).
+transport. Implemented (issue #13): the TCP transport, module `tcp` (decision 41).
+Implemented (issue #15): the Linux device-file transport, module `device_file` (decision 42).
+Not implemented: the USB transport (M3 issue).
 The contract is in [transport-development.md](transport-development.md).
 
 Byte pipes with an explicit, single-use lifecycle and per-operation timeouts. They report what
@@ -126,7 +127,9 @@ interface and endpoint selection is supplied by the driver, not hard-coded in th
 Modules: `base` (the `Transport` and `ReadableTransport` protocols, `TransportCapabilities`,
 `TransportTimeouts`, the `TransportFactory` protocol, `require_readable`), `connection`
 (`parse_connection` and the typed addresses), `transmission` (`Transmission`, the job-level
-tracker), `tcp` (`TcpTransport`, `tcp_transport_factory`) and `mock` (the scriptable mock transport and factory). `prent.transports` imports only
+tracker), `tcp` (`TcpTransport`, `tcp_transport_factory`), `device_file`
+(`DeviceFileTransport`, `device_file_transport_factory`) and `mock` (the scriptable mock
+transport and factory). `prent.transports` imports only
 the standard library and `prent.core`; the core never imports it.
 
 ```text
@@ -210,6 +213,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 39 | The mock transport ships in the wheel as `prent.transports.mock`, a public test helper (TC-PK-06) | Adopted (maintainer decision, 2026-12-05, #11) |
 | 40 | The driver, not the `Printer` facade, parses the connection string, because the core must not import transports and a future driver may accept other schemes. An invalid connection string is therefore detected at the first hardware operation, still before anything is sent | Adopted (maintainer decision, 2026-12-05, #11) |
 | 41 | TCP transport (below): standard-library sockets, one `send()` per `write()`, a shared connect deadline across resolved addresses, unbounded name resolution for host names reported as `timeouts=UNSUPPORTED`, `NOT_STARTED` only before the first `send()` call | Adopted (issue #13, 2026-12-05) |
+| 42 | Linux device-file transport (below): Linux only, rejected elsewhere at construction; one non-blocking write-only descriptor from `os.open()`; `os.write()` with `poll()` readiness waits inside one deadline per `write()`; `EAGAIN` keeps the connection's state; `reading` and `timeouts` `UNSUPPORTED` | Adopted (maintainer decision before implementation, 2026-12-05, #15) |
 
 ### Print execution contract (decision 20)
 
@@ -486,6 +490,43 @@ documented to use it ([driver-development.md](driver-development.md#using-transp
 - **Exports.** `TcpTransport` and `tcp_transport_factory` are exported from `prent.transports`.
 - **Closing** does not linger and is not a delivery guarantee (see
   [transport-development.md](transport-development.md#tcp-transport)).
+
+### Device-file transport (decision 42)
+
+Approved by the maintainer before implementation as normative requirements (2026-12-05).
+
+- **Public API.** `DeviceFileTransport(address, timeouts=None)` and
+  `device_file_transport_factory(address, timeouts)` in `prent.transports.device_file`, exported
+  from `prent.transports`. They use the existing `DeviceFileAddress`, `TransportTimeouts` and
+  `TransportCapabilities` (the approval called the address type "FileAddress"; the existing type
+  is `DeviceFileAddress`). Driver contract version 1 is unchanged.
+- **Platform.** Linux only. Importing works everywhere; construction elsewhere raises
+  `ConfigurationError` (`NOT_STARTED`) before any device I/O. Rejecting at construction, not in
+  `open()`, makes the factory fail first, as the `TransportFactory` contract expects for an
+  address it cannot serve.
+- **Lifecycle.** Construction performs no I/O. `open()` opens the existing validated path with
+  `os.open()`, write-only and non-blocking (`O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`),
+  one descriptor per transport, closed with `os.close()`. Single use, idempotent close, resources
+  released on failure, the original error kept when cleanup also fails (as a note). Never
+  reopened or reconnected. No permission changes, udev rules, kernel-driver detaching or USB
+  enumeration.
+- **Capabilities.** `reading` is `UNSUPPORTED` and there is no `read()`. `timeouts` is
+  `UNSUPPORTED`: readiness waits are bounded with `poll()` and one monotonic deadline per write,
+  without threads or processes, but `open`, `write` and `close` are system calls whose blocking
+  behaviour Linux leaves to the device driver. Physical `usblp` timeout behaviour is not claimed.
+- **Writes.** `os.write()`; confirmed counts returned at once, partial ones included. `EAGAIN`
+  and `EWOULDBLOCK` (and `EINTR` before any byte) are documented zero-transfer failures: the
+  transport waits within the same deadline, never restarting it, and continuing is not
+  retransmission. Ambiguous writes are never repeated.
+- **Classification (D11-CERT).** Open failures (missing, permission denied, busy):
+  `TransportConnectionError`, `NOT_STARTED`. A timeout before any possible transfer:
+  `TransportTimeoutError`, `NOT_STARTED`. `EAGAIN` keeps the existing certainty. Other `os.write()`
+  failures: `INTERRUPTED`; disconnection is a `TransportConnectionError`. Zero returned:
+  `TransportConnectionError`, `INTERRUPTED`. Impossible return values: `TransportContractError`,
+  `INTERRUPTED`. Certainty is never downgraded; `COMPLETED` is never reported.
+- **Closing** is not a delivery guarantee: whether the device driver completes or discards a
+  transfer still in progress at close is unverified (see
+  [transport-development.md](transport-development.md#device-file-transport)).
 
 ## Open questions
 
