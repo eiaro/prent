@@ -151,6 +151,15 @@ identifiers) with page references. It contains no copied text, tables, figures o
 record below was approved on 2026-12-05 under approved decision 5. No runtime code uses these
 values yet.
 
+Since issue #7, `src/prent/core/` contains the protocol-independent domain model. It is
+original code written for Prent from the requirements in AGENTS.md, `docs/tusj-compatibility.md`
+and the maintainer decisions recorded there and in `docs/protocols/brother/findings.md`. It
+contains no protocol code, no manufacturer values and no third-party code. Its unit tests use
+a few identifier strings (decision 1) and dot counts from the Brother summaries (for example
+696, 150, 11811) as illustrative inputs only, under decision 5. The threshold tests derive
+their expected results from the documented rule *L*/255 < τ (D-Q05, D-T180), not from
+`brother-ql-next` output.
+
 ## Records
 
 Add one row per external source that influenced code, data or fixtures.

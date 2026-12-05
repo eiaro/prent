@@ -24,6 +24,12 @@ renumber; add new entries at the end of each list.
 | D4-CONF | Conflicting manufacturer specifications are never resolved silently by guessing. A conflicting item stays unsupported or unknown until documentation or hardware resolves it. | BR-C01 to BR-C20 |
 | D4-SUP | Official Brother product specifications, consumables lists, support articles and user documentation may fill factual gaps, in a bounded way. | BR-Q04, BR-HW07 |
 
+**Issue #7 decision (2026-12-05).**
+
+| Ref | Decision | Resolves / affects |
+|---|---|---|
+| D7-Q05 | Model/media compatibility: **supported** combinations are accepted, **unsupported** combinations are rejected, and **unknown** combinations are rejected by default. The architecture may later accept an explicit override for unknown combinations, but such an override must never bypass known physical constraints or missing critical protocol parameters. No override is implemented in v0.1.0. Implemented in the core as `require_media_compatible` ([api.md](../../api.md#modelmedia-compatibility-br-q05-decision)). | BR-Q05, TC-MD-06, TC-ID-08 |
+
 ## 1. Conflicts and defects in the references
 
 None of these was "fixed" by choosing a value. Each one blocks only the parts it names.
@@ -59,7 +65,7 @@ None of these was "fixed" by choosing a value. Each one blocks only the parts it
 | BR-Q02 | Confirm the name correspondence between identifiers and reference media (models-and-media §3), in particular that `dNN` = "NN mm Dia" and that `39x90` is **not** assumed to be 38 × 90 mm | Maintainer decision | TC-ID-04, TC-ID-07, Q-14 |
 | BR-Q03 | QL1100 marks some media as unsupported on QL-1115NWB. For continuous tape the mark is on the 103 mm row. In the die-cut tables the mark's row cannot be identified from extracted text; 103 × 164 mm is assumed and needs a visual check | Maintainer visual check | TC-ID-07, TC-MD-06 |
 | BR-Q04 | `62red`: two-colour media geometry, status reporting, colour-plane mapping (which plane is red), and how to print black-only content on it. Partly answered by supplementary sources: DK-22251 is 62 mm continuous, black/red on white, and two-colour printing applies to QL-800/810W/820NWB (models-and-media §3.1). Printable geometry, status codes and plane mapping are still undocumented | Hardware (BR-HW04) | TC-IM-07, TC-ID-04, Q-04 |
-| BR-Q05 | Adopt the disposition rule in models-and-media §5 (excluded → unsupported; not listed → unknown; undocumented identifier → known name with no specification)? | Maintainer decision | TC-ID-07, TC-ID-08, R-01, R-03 |
+| BR-Q05 | Adopt the disposition rule in models-and-media §5 (excluded → unsupported; not listed → unknown; undocumented identifier → known name with no specification)? | **Decided (D7-Q05)**: unsupported and unknown combinations are both rejected; no override in v0.1.0 | TC-ID-07, TC-ID-08, R-01, R-03 |
 | BR-Q06 | Geometry and length limits in 600 dpi mode (not documented) | Deferred; not needed for Tusj | TC-MD-03 |
 | BR-Q07 | Does the documented minimum length include the feed margins? This decides how much TC-IM-05 pads | Hardware (BR-HW10) | TC-IM-05, TC-MD-04 |
 | BR-Q08 | PackBits count byte `80h` (−128) is not defined. Prent should never emit it. Confirm | Maintainer decision | TC-PJ-05 |
@@ -199,7 +205,7 @@ item is reported as unsupported or unknown (D4-CONF).
 | BR-Q01 | `QL-1100NWB` (D4-1100NWB) | New evidence only |
 | BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence | Maintainer decision or new evidence |
 | BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
-| BR-Q05 | Disposition rule for undocumented model + media pairs | Maintainer decision (needed before the Brother media registry) |
+| BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. The per-pair dispositions themselves are still needed for the Brother media registry |
 
 ### 7.3 Hardware verification requirements
 
