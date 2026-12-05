@@ -298,9 +298,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests against the wheel with Pillow 10.4.0.
 - First physical Prent prints (issue #25): two BR-HW01 orientation labels on a QL-820NWB over
   TCP with 62 mm continuous tape, recorded in `docs/hardware-verification.md`. The maintainer
-  approved `H-LLM` as the QL-820NWB production orientation for 62 mm continuous media only
-  (D25-ORI), a partial resolution of BR-HW01; the margin side and QL-700 stay open, and the
-  encoder is unchanged.
+  approved `H-LLM` as the QL-820NWB production orientation (D25-ORI), a partial resolution of
+  BR-HW01: print-verified on 62 mm; the asymmetric margin side is mechanically derived from the
+  shared DK roll registration and label exit (D25-MECH), with conflicting external reports kept
+  as [X]. QL-700 stays open, and the encoder is unchanged.
+- Evidence tag [X] (external observation, never authoritative) and a provenance review of
+  `thermal-label/brother-ql` and its harness: consulted for reported observations only; no code,
+  tables or output used.
 - Manual BR-HW01 scripts `tests/hardware/br_hw01_generate.py` and `br_hw01_send.py`: generate
   one payload with its SHA-256, and send it once through an existing transport, refusing a
   payload that was already sent. Not collected by pytest; never run in CI.

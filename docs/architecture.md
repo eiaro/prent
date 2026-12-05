@@ -769,9 +769,10 @@ Adopted (maintainer decision, 2026-12-05). Amended by decision 51 (`M 00`).
   holds column 0, and the bit order within a byte. `RasterOrientation` names one answer to
   all three (`H-LFM` and so on). Every packing function and `RasterJobSettings` require one;
   there is no default, and the package defines no production orientation. Choosing one is a
-  maintainer decision after BR-HW01. *2026-12-06:* `H-LLM` is approved for QL-820NWB on 62 mm
-  continuous media only (D25-ORI); the encoder is unchanged and still requires an explicit
-  hypothesis, so wiring it into a driver is later work.
+  maintainer decision after BR-HW01. *2026-12-06:* `H-LLM` is approved for QL-820NWB (D25-ORI):
+  print-verified on 62 mm continuous media, with the asymmetric margin side mechanically
+  derived from the shared DK geometry (D25-MECH). The encoder is unchanged and still requires
+  an explicit hypothesis, so wiring it into a driver is later work.
 - **One encoder.** Diagnostic payloads go through `encode_raster_job`, which
   `encode_prepared_image` also uses; a pattern drawn as an image and prepared like any label
   encodes to the same bytes (tested). There is no second raster implementation.

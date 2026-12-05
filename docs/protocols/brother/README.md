@@ -122,7 +122,8 @@ Every finding in this directory carries one of these tags:
 |---|---|
 | **[M]** | Manufacturer-documented: stated in the cited Brother reference |
 | **[D]** | Independently derived by Prent from [M] facts: arithmetic, unit conversion, consistency checks, or an interpretation of notation that is explained where it is used |
-| **[H]** | Hardware observation. **None recorded yet**: no physical printer has been tested for this issue |
+| **[H]** | Hardware observation by Prent: a physical print or a direct physical observation recorded in [hardware-verification.md](../../hardware-verification.md). First records: QL-820NWB, issue #25 |
+| **[X]** | External observation reported by another project or its users, unverified by Prent. Recorded, never authoritative, never used to choose a value |
 | **[T]** | Tusj regression observation (tusj-compatibility.md §5.4): compared here, never used as a source |
 | **[U]** | Unresolved: undocumented, ambiguous or conflicting. Needs a decision, more documentation or hardware |
 

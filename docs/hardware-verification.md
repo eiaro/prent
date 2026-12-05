@@ -10,10 +10,11 @@ verification (automated tests with mock transports and fixtures) from physical v
 verify. The Brother QL model and media catalogue (issue #19) is unit-tested against the
 documented values only. The uncompressed raster encoder (issue #23) is byte-tested under named
 orientation hypotheses only. BR-HW01 diagnostics have started on a QL-820NWB with 62 mm
-continuous tape (issue #25, records below). From them the maintainer approved `H-LLM` as the
-QL-820NWB production orientation for 62 mm continuous media only (D25-ORI); the margin side
-is unresolved, BR-HW01 is **partly resolved**, and the encoder still requires an explicit
-hypothesis. Nothing is verified for QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
+continuous tape (issue #25, records below). From them, and from the shared DK mechanical geometry
+(D25-MECH), the maintainer approved `H-LLM` as the QL-820NWB production orientation (D25-ORI):
+print-verified [H] on 62 mm continuous tape only; the margin side for asymmetric media is
+mechanically derived [D], not print-verified. BR-HW01 is **partly resolved**, and the encoder
+still requires an explicit hypothesis. Nothing is verified for QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
 QL-700 die-cut margin, BR-C07) remain open.
 
 ## Rules
@@ -217,17 +218,34 @@ explicit hypothesis and BR-HW01 is open.
 
 | Model | Column-0 end (`y`) | Bit order (`z`) | Margin side (`x`) | Evidence | State |
 |---|---|---|---|---|---|
-| QL-820NWB | `L` | `M` | Unresolved | 62 mm, 2026-12-05: `H-LFM` label (F mirrored) and `H-LLM` label (F normal, the confirmation); O1 confirmed, O4 stripes and combs agree | **`H-LLM` approved for 62 mm continuous media only** (maintainer decision D25-ORI, 2026-12-06). Not for media with unequal margins; `ALN-1` on narrow tape not run |
+| QL-820NWB | `L` [H] | `M` [H] | `L` [D] | 62 mm, 2026-12-05: `H-LFM` label (F mirrored) and `H-LLM` label (F normal, the confirmation); O1 confirmed, O4 stripes and combs agree. Margin side derived from the shared DK geometry (D25-MECH) and O2; conflicting external reports kept as [X] | **`H-LLM` approved** (maintainer decisions D25-ORI, 2026-12-06): print-verified on 62 mm continuous; asymmetric media mechanically derived, not print-verified. `ALN-1` on narrow tape is a future validation task, not a prerequisite |
 | QL-700 | — | — | — | None | Not tested |
 
-Approved conclusions for QL-820NWB (D25-ORI): the documented feed order holds (raster line 0
-is printed first); under the viewing convention the first raster byte drives the right-hand
-end of the head; logical column 0 belongs at the last-byte end; bits are MSB first. On 62 mm
-both documented margins are 12 pins, so `H-LLM` and `H-RLM` give identical bytes there and the
-margin letter cannot be read from these labels. Media with unequal margins (for example `29`)
-need `BR-HW01-ALN-1` before any orientation is used for them.
+Print-verified conclusions for QL-820NWB [H] (D25-ORI): the documented feed order holds
+(raster line 0 is printed first); under the viewing convention the first raster byte drives
+the right-hand end of the head; logical column 0 belongs at the last-byte end; bits are MSB
+first. On 62 mm both documented margins are 12 pins, so `H-LLM` and `H-RLM` give identical bytes
+there and the margin letter cannot be read from these labels.
 
-The QL-820NWB result is not evidence for QL-700, any other model or any unverified media
+Mechanically derived margin side [D] (D25-MECH, [models-and-media.md §6.2.1](protocols/brother/models-and-media.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)):
+DK rolls are left-registered seen from the front, and labels exit printed side down. Turned
+over to the reading position, the reference edge stays on the left, which is the last-byte end
+(O2). Narrow media lie against the reference edge, so the small documented margin (Brother's
+"right", 6 pins on `29`) is at the last byte and the "left" margin at the first byte: margin
+letter `L`. On `29`, `H-LLM` puts the print area at positions 408–713 from the first byte, on
+the tape. This is not a narrow-media print; `BR-HW01-ALN-1` on narrow tape stays a future
+validation task.
+
+Conflicting external evidence [X], recorded and not authoritative: reports for
+`thermal-label/brother-ql` (reviewed at `9179984d15a7a3189231de01b1b972fa24da7eec`) indicate
+the opposite letter. Issue #2 (QL-800, 29 mm) reports a blank label with Brother's left margin
+at the first byte and a working one with the right margin there; commit `c962258f39` (QL-820NWBc,
+die-cut 29×90) reports content at the tape edge with no margin at the first byte. Their encoder
+was checked: its "left" margin is the first transmitted byte, so this is not a naming
+difference. The conflict is unexplained and is why the narrow-media validation is kept.
+
+The QL-820NWB result is not evidence for QL-700 or any other model: the shared mechanical
+properties apply to the QL DK family, but byte and bit order must be established per model
 (AGENTS.md §13). The encoder is unchanged: it still has no default orientation, and no driver
 uses `H-LLM` yet.
 

@@ -699,9 +699,9 @@ data = encode_prepared_image(prepared, settings)  # bytes; nothing is sent
 How a logical image column reaches a head pin is unresolved (BR-C03, BR-C12) and is settled
 only by hardware test patterns (D4-ORI, BR-HW01). The encoder therefore never chooses an
 orientation: every packing function and `RasterJobSettings` require a `RasterOrientation`, and
-there is no default. The maintainer has approved `H-LLM` for QL-820NWB on 62 mm continuous
-media only (D25-ORI, partial BR-HW01); no other model or media has an approved orientation, and
-no code applies one yet.
+there is no default. The maintainer has approved `H-LLM` for QL-820NWB (D25-ORI, partial
+BR-HW01): print-verified on 62 mm continuous media, margin side for other widths mechanically
+derived (D25-MECH). No other model has an approved orientation, and no code applies one yet.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -861,8 +861,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
   not wired into a driver or print path.
 - **Raster orientation is a hypothesis.** The encoder places the image on the head, and packs
   bits, only under an explicitly chosen `RasterOrientation`. Which of the eight hypotheses is
-  physically right is BR-HW01. It is approved only for QL-820NWB on 62 mm continuous media
-  (`H-LLM`, D25-ORI); the margin side, QL-700 and other media are open. The
+  physically right is BR-HW01. It is approved only for QL-820NWB (`H-LLM`, D25-ORI):
+  print-verified on 62 mm, margin side mechanically derived; QL-700 is open. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
 - **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only,
