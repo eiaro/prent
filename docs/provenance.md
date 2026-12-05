@@ -189,6 +189,20 @@ third-party printing library was consulted or copied, and it contains no protoco
 manufacturer values. Claims about the `usblp` driver are stated as unverified. Its Linux tests use
 a local named pipe, not captured printer traffic.
 
+Since issue #17, `src/prent/transports/usb.py` contains the USB transport. It is original code
+written for Prent from AGENTS.md, the issue, the maintainer's normative requirements (decisions
+43 and 44), the USB Printer Class definition `USBIF-PRINT-11` (class, subclass and protocol
+codes and endpoint requirements only; see [protocol-references.md](protocol-references.md#usb))
+and the public API of PyUSB 1.3.1. PyUSB is a BSD-3-Clause dependency that Prent calls; its
+source was read only to confirm call signatures, exception classes and documented behaviour
+(for example that `get_string(device, 0)` returns `None` without device traffic, that an
+unsupported kernel-driver call raises `NotImplementedError`, that `USBTimeoutError` subclasses
+`USBError`, and that `Device.write` assumes alternate setting 0 unless one is selected). No
+PyUSB code was copied, translated or used as a template, and no printer library (GPL or
+otherwise) was consulted. The transport contains no protocol code and no manufacturer values.
+Its tests use fake PyUSB objects with fictional IDs (`0x1234:0xabcd`) and endpoint numbers, not
+captured traffic.
+
 ## Records
 
 Add one row per external source that influenced code, data or fixtures.
@@ -199,6 +213,17 @@ Add one row per external source that influenced code, data or fixtures.
 | 2026-12-04 | `docs/tusj-compatibility.md` §3.5 (identifier inventory) and §5.5 (threshold observations); no code, data or fixtures | Installed `brother-ql-next` 0.12.0 from PyPI, with Pillow 10.4.0 and Python 3.12, in an isolated environment outside the repository | GPL-3.0-only | Black box under approved decision 4. `ModelsManager().iter_elements()` / `LabelsManager().iter_elements()` → `identifier` strings only (19 models, 28 media). Public `convert()` with Tusj's arguments on synthetic grey, gradient, anti-aliased text, colour and RGBA images; outputs compared for equality only, never decoded or kept. Package source not opened. Temporary scripts not committed | Agent, 2026-12-04 | Project maintainer, 2026-12-04 (procedure: D-Q01, D-Q05; results: D-BB, with PR #5). Scope: the 19 model and 28 media identifier strings as compatibility targets only, and the threshold observations in §5.5 as compatibility requirements. It does not approve any specification value, implementation logic or fixture derived from the package |
 | 2026-12-05 | `docs/protocols/brother/*`, `docs/protocol-references.md` (Brother section), `docs/tusj-compatibility.md` §9 and §12; documentation only, no code, data files or fixtures | Brother raster command references `BRO-QL-V6` (6.0), `BRO-QL600-R102` (1.02), `BRO-QL800-R101` (1.01), `BRO-QL1100-R100` (1.00), downloaded 2026-12-05 from `download.brother.com` (URLs and SHA-256 in [protocol-references.md](protocol-references.md#brother-ql)). Future references `BRO-QL820-ESCP101`, `BRO-QL820-PTT102`, `BRO-TD4-R103`: cover, copyright and terms pages only. Brother support page for the QL-1110NWB and a Brother-domain web search (for the `QL-1100NWB` question only) | © Brother Industries. V6: no reproduction in part or in full without prior approval. Others: *Condition of Use*, use and reproduction only as needed for one's own use of one's own printer, no modification, translation, adaptation or redistribution. See PV-01 to PV-04 | Read in full with `pdftotext` outside the repository. Findings rewritten in Prent's own words and re-organised per identifier and head family, with page references. Factual values recorded: command bytes, dot counts, pin offsets, status codes, USB IDs. No text, tables, figures, examples or flow charts reproduced; no PDFs committed. Arithmetic consistency checks done with a temporary uncommitted script. No GPL implementation, table or output consulted; `brother-ql-next` identifier strings used only as the list of names to map (decision 4, D-IDS) | Agent, 2026-12-05. Initial view: independent summaries of factual protocol information; usage-condition questions PV-01 to PV-04 raised | Project maintainer, 2026-12-05 (approved decision 5). Scope: independent functional specifications, command values, status codes, dimensions and parameters, and independently structured tables, for use in documentation, code and independently generated fixtures. The residual contractual uncertainty is accepted as project risk. This is not a Brother licence or legal clearance |
 | 2026-12-05 | `docs/protocols/brother/*` (supplementary facts: DK-22251, two-colour models, Editor Lite, QL-820NWB specifications) | Brother support pages: QL-800 consumables list (`colist.aspx?…prod=lpql800euk`), FAQ `faqp00100320_000` (QL-820NWB, dated 18/03/2026), FAQ `faqp00000659_005` (QL-700, dated 13/11/2020), QL-820NWB specifications (`spec.aspx?…prod=lpql820nwbeas`), all read 2026-12-05 (full URLs in [protocol-references.md](protocol-references.md#supplementary-manufacturer-sources)) | © Brother Industries; public web pages | Read once; short factual points recorded in Prent's own words. No text, images or tables reproduced | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (requested in the issue #4 decisions; approved decision 5) |
+
+| 2026-12-05 | `src/prent/transports/usb.py`, `tests/unit/test_transport_usb.py`, `docs/transport-development.md` (USB section), `docs/protocol-references.md` (USB) | USB-IF *Device Class Definition for Printing Devices* 1.1 (`USBIF-PRINT-11`, SHA-256 in protocol-references.md), downloaded 2026-12-05 and read with `pdftotext` outside the repository; PyUSB 1.3.1 wheel from PyPI, unpacked outside the repository | USB-IF specification (not committed, nothing reproduced); PyUSB: BSD-3-Clause | Specification: interface class, subclass and protocol codes and bulk-endpoint requirements, restated in Prent's own words. PyUSB: `usb/core.py`, `usb/util.py` and `usb/backend/libusb1.py` read to confirm the API and exception behaviour the transport relies on; nothing copied | Agent, 2026-12-05 | Pending maintainer review (PR for #17) |
+
+## Runtime dependencies
+
+Installed with Prent, not distributed in its wheel or sdist. Prent bundles no third-party code,
+so no third-party notice is shipped.
+
+| Package | Licence | Kind | Use | Review |
+|---|---|---|---|---|
+| PyUSB (`pyusb>=1.2.1`) | BSD-3-Clause | optional extra `usb` | USB transport (issue #17, decision 44) | Technical justification and approval: maintainer's normative requirements for #17 (AGENTS.md §16 names PyUSB as the preferred USB dependency). Licence: BSD-3-Clause, compatible with MIT; Prent does not redistribute it. Maintenance: 1.3.1 was the newest release on PyPI on 2026-12-05; pure Python, `Requires-Python >=3.9`. Compatibility: needs a native backend (libusb 1.0 preferred) installed by the operator; imported lazily, so the base installation needs neither |
 
 ## Build and development tools
 
@@ -212,6 +237,7 @@ These are used to develop Prent and are not distributed with it. Exact versions 
 | pytest | MIT | tests |
 | Ruff | MIT | lint and format |
 | mypy | MIT | type checking |
+| PyUSB | BSD-3-Clause | in the `dev` group so that tests check the real PyUSB API (no device access) |
 
 ## Open questions
 

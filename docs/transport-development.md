@@ -6,10 +6,12 @@ transport implemented, tested in simulation** (issue
 with socket doubles and loopback servers (issue [#13](https://github.com/eiaro/prent/issues/13),
 [below](#tcp-transport)). The **Linux device-file transport** is implemented and tested with
 operating-system doubles and a local named pipe (issue
-[#15](https://github.com/eiaro/prent/issues/15), [below](#device-file-transport)). The USB
-transport is a separate M3 issue ([ROADMAP](../ROADMAP.md)), not implemented. The
+[#15](https://github.com/eiaro/prent/issues/15), [below](#device-file-transport)). The **USB
+transport** is implemented and tested with a fake PyUSB (issue
+[#17](https://github.com/eiaro/prent/issues/17), [below](#usb-transport)). The
 contract is pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
-The maintainer approved the contract (decisions 33 to 40) on 2026-12-05.
+The maintainer approved the contract (decisions 33 to 40) on 2026-12-05, and the one-way
+refinement of `reading` (decision 43) on 2026-12-05.
 
 This guide is for authors of transports and for driver authors who use them. The public names
 are in [api.md](api.md#transports). The reasons behind the rules are in
@@ -28,10 +30,12 @@ driver:
 | Reading bytes, reporting partial reads | Assembling and interpreting status packets |
 | Enforcing per-operation timeouts | Deadlines across several operations (for example waiting for a status reply) |
 | Reporting transport failures with the connection's state | Classifying the *job's* outcome; page boundaries; print-completion evidence |
-| — | USB interface and endpoint selection, passed to the transport (USB issue) |
+| USB interface and endpoint selection from standard descriptors (no manufacturer rules) | Switching a printer into a mode that exposes a printer interface |
 
 Transports live in `prent.transports`, which imports only the standard library and
-`prent.core`. A test enforces this, and that the core never imports transports.
+`prent.core`. A test enforces this, and that the core never imports transports. The one
+exception is the optional PyUSB package, which `prent.transports.usb` imports only when a USB
+transport is constructed (TC-CN-07).
 
 ## Connection identifiers
 
@@ -69,7 +73,7 @@ them on 2026-12-05 as intentional validation improvements (decision 38, D11-STRI
 **USB selection** (TC-CN-05), applied by the USB transport, not by parsing: with a serial, only
 a device whose vendor ID, product ID and serial all match is used. Without a serial, the device
 is used only when exactly one device matches the IDs; several matches are an error, never an
-arbitrary choice.
+arbitrary choice. See [USB transport](#usb-transport).
 
 ## The contract
 
@@ -148,6 +152,26 @@ Write-only transports need not implement `read` at all. A transport whose `readi
 - `timeouts`: the transport enforces its `TransportTimeouts` for every blocking operation. A
   transport that cannot bound an operation says so and documents which one.
 
+`reading` describes transport-level byte reception only, not whether the printer's protocol
+offers status or what the bytes mean.
+
+`TransportCapabilities` objects are immutable. A transport's `capabilities` are constant for
+its lifetime, with one approved exception (decision 43, amending decision 33):
+
+- `reading` may change **exactly once**, from `UNKNOWN` to `SUPPORTED` or `UNSUPPORTED`, when
+  `open()` succeeds. This is for transports that can only establish it from the connection,
+  such as USB, where the endpoints are known only from the device's descriptors and
+  construction may not perform I/O.
+- The transport replaces its snapshot with a new object; it never mutates one.
+- A failed `open()` publishes nothing: `capabilities` stays the object it was.
+- Once established, `reading` keeps its value, including after `close()`.
+- `timeouts` never changes.
+
+A transport that knows `reading` without I/O (TCP, device file) reports it from construction.
+A driver that needs to read checks `require_readable` **after** `open()`, before sending job
+data; `Transmission.read` reads the capability at call time. Driver contract version 1 is
+unchanged.
+
 Discovery, persistent connections and status availability per transport and model are not
 modelled; they are added when a transport or driver needs them.
 
@@ -211,9 +235,9 @@ class TransportFactory(Protocol):
 A factory selects and constructs a transport for a parsed address, with no I/O. If it cannot
 serve the address (unsupported scheme, missing optional dependency) it raises a `PrentError`
 with `NOT_STARTED`. Drivers receive their factory and timeouts at construction, so tests inject
-`MockTransportFactory` (decision 37). `tcp_transport_factory` serves `tcp://` addresses and
-`device_file_transport_factory` serves `file://` addresses. Prent has no default factory covering
-every scheme yet: the USB transport does not exist.
+`MockTransportFactory` (decision 37). `tcp_transport_factory` serves `tcp://` addresses,
+`device_file_transport_factory` serves `file://` addresses and `usb_transport_factory` serves
+`usb://` addresses. Prent has no default factory covering every scheme: a driver chooses.
 
 ## Job transmission and submission certainty
 
@@ -502,9 +526,182 @@ as a note. Misuse (writing before `open()`, an empty or non-byte buffer) raises 
 - Only `/dev/usb/lpN` paths are accepted (decision 38). Device-file access is controlled only by
   file permissions.
 
+## USB transport
+
+Status: **implemented, tested with a fake PyUSB** (devices, descriptors, configurations,
+interfaces, endpoints and backend; issue [#17](https://github.com/eiaro/prent/issues/17)). Not
+verified with any USB device or printer: the fakes establish the transport's own logic, not how
+libusb, an operating system or a printer behaves, and transferred bytes are never evidence of
+printing (D4-PRT). Decision 44 records the choices below; the maintainer approved them before
+implementation (2026-12-05).
+
+```python
+from prent.transports import TransportTimeouts, parse_connection, usb_transport_factory
+
+transport = usb_transport_factory(parse_connection("usb://0x04f9:0x209d"), TransportTimeouts())
+with transport:  # enumerates, selects and claims here, not before
+    transport.capabilities.reading  # SUPPORTED or UNSUPPORTED from here on (decision 43)
+    accepted = transport.write(b"...")  # 1 to len(data) bytes, or raises
+```
+
+| Name | Purpose |
+|---|---|
+| `UsbTransport(address, timeouts=None)` | `ReadableTransport` for one `UsbAddress`; no I/O at construction. Also `address`, `timeouts`, `is_open`, `closed` |
+| `usb_transport_factory(address, timeouts)` | `TransportFactory` for `usb://` addresses. Other schemes raise `ConfigurationError` (`NOT_STARTED`) |
+| `prent.transports.usb.MAX_TRANSFER_SIZE` | 16384: the most bytes one `write()` or `read()` transfers |
+
+**Installation.** PyUSB is optional: `pip install "prent[usb]"` (PyUSB 1.2.1 or newer). PyUSB
+also needs a native backend, normally libusb 1.0, installed by the operator (on Windows usually
+with a WinUSB or libusb driver bound to the printer). `prent.transports.usb` imports PyUSB only
+when a transport is constructed, so `import prent` and `import prent.transports` work without
+PyUSB or libusb (TC-CN-07). Without PyUSB, construction (and so the factory) raises
+`ConfigurationError`; a missing native backend is found only by `open()`, which raises
+`TransportConnectionError` with PyUSB's `NoBackendError` chained.
+
+**Device selection** (TC-CN-05). `open()` enumerates devices with the address's vendor and
+product ID (`usb.core.find(find_all=True, ...)`); construction never does.
+
+| Address | Rule |
+|---|---|
+| No serial | Exactly one matching device is used. None: `TransportConnectionError`. Several: `ConfigurationError` asking for the serial; never the first one |
+| With serial | Each candidate's serial number string descriptor is read and compared exactly (case-sensitive, no trimming). Exactly one match is used. Several: `ConfigurationError`. A device without a serial descriptor never matches. A serial that cannot be read (permissions, no language ID, unsupported) never matches; if no device matches and a serial could not be read, `open()` raises `TransportConnectionError` naming the inaccessible devices, with the first cause chained |
+
+Devices that are not selected are released (`usb.util.dispose_resources`) before `open()`
+continues. Serial numbers of other devices are not included in messages.
+
+**Interface and endpoint selection.** Only descriptors decide, never vendor or product IDs, and
+the transport contains no manufacturer rule. From the device's **active** configuration
+(`get_active_configuration()`; never set or changed):
+
+1. Candidate settings are USB Printer Class interfaces, class 07h and subclass 01h, with
+   protocol 01h (unidirectional) or 02h (bidirectional) ([`USBIF-PRINT-11`](protocol-references.md#usb)).
+   They carry raw bytes. Vendor-specific interfaces, protocol 03h (IEEE 1284.4, a packet
+   protocol) and every other protocol value are never selected; Prent offers no mechanism to
+   select them.
+2. Only bulk endpoints count. A unidirectional setting needs exactly one bulk OUT endpoint (bulk
+   IN endpoints are ignored). A bidirectional setting needs exactly one bulk OUT and exactly one
+   bulk IN endpoint.
+3. If any candidate setting has another number of bulk endpoints, `open()` raises
+   `ConfigurationError`, even if another setting would qualify: an inconsistent printer
+   interface is rejected, not worked around. No candidate at all is a `ConfigurationError`.
+   Candidates on more than one interface number are a `ConfigurationError`: Prent does not
+   choose between interfaces.
+4. Within the interface, a bidirectional setting is preferred, then the lowest
+   `bAlternateSetting`. The result does not depend on descriptor order.
+5. If the interface has more than one alternate setting, the chosen one is selected with
+   `set_interface_altsetting` (a `SET_INTERFACE` request) after the interface is claimed,
+   because its current setting is unknown and PyUSB otherwise assumes setting 0. With a single
+   alternate setting no request is sent. The setting is not restored on `close()`.
+
+**Capabilities.** Before `open()` succeeds, `reading` is `UNKNOWN`. A successful `open()`
+replaces the snapshot with `reading=SUPPORTED` (bidirectional setting) or `UNSUPPORTED`
+(unidirectional), which is kept after `close()` (decision 43). A failed `open()` leaves
+`UNKNOWN`. `timeouts` is always `UNSUPPORTED` (below). `reading` says only that the transport
+can receive bytes; whether a printer sends status is the driver's concern. Reading a transport
+whose `reading` is `UNSUPPORTED` raises `RuntimeError`.
+
+**Lifecycle.** The transport counts as closed from the start of `open()` until it succeeds, so a
+failure leaves nothing to reopen. `open()`:
+
+1. reads the active configuration and selects the interface (above);
+2. asks whether a kernel driver is bound to that interface (`is_kernel_driver_active`). If the
+   backend does not support the question (`NotImplementedError`, as on Windows and macOS), no
+   driver is detached. If one is active, it is detached and the transport records that it did;
+3. claims only that interface (`usb.util.claim_interface`);
+4. selects the alternate setting if necessary (above);
+5. checks the `connect` limit.
+
+`close()` (and every failed `open()`) undoes exactly what this transport did, in reverse:
+releases the interface if this transport claimed it, reattaches the kernel driver if this
+transport detached it, then disposes of PyUSB's handle for the device. Every step is attempted
+even when an earlier one fails. Nothing resets the device, changes its configuration,
+reconnects or retransmits. PyUSB requests made through the device object during `open()`
+(serial number string descriptors, `SET_INTERFACE`) use the `connect` limit as their timeout
+(`Device.default_timeout`); requests libusb makes on its own use libusb's timeouts.
+
+**Writing.** `write()` makes one bulk OUT transfer (`Device.write`) of at most
+`MAX_TRANSFER_SIZE` bytes and returns the count PyUSB reports. A larger `data` is a partial
+write: `Transmission` continues with the rest. Bounding the transfer matters because PyUSB's
+timeout covers a whole transfer and reports no count when it expires: a smaller transfer keeps
+the `write` limit close to the contract's stall limit and keeps the bytes an ambiguous failure
+can cover small. *Accepted* means transferred to the device over USB, never that the printer
+printed it.
+
+**Reading.** `read(max_bytes)` makes bulk IN transfers (`Device.read`) of at most
+`min(max_bytes, MAX_TRANSFER_SIZE)` bytes within one `read` deadline and returns the first
+non-empty result as `bytes`. Zero-length results ("no data yet") are not returned: the transport
+reads again with the time left. A read never transmits job data.
+
+**Timeouts.**
+
+| Limit | Enforcement |
+|---|---|
+| `connect` | Timeout of PyUSB's string-descriptor and `SET_INTERFACE` requests during `open()`, and checked once `open()` has done its work: an `open()` that took longer releases everything and raises `TransportTimeoutError` (`NOT_STARTED`). Enumeration, kernel-driver calls and claiming are not interrupted |
+| `write` | Timeout of the one bulk transfer of each `write()` |
+| `read` | One deadline per `read()`, shared by the transfers it makes, each given the time left |
+
+Seconds are converted to whole milliseconds rounded **up**, at least 1: PyUSB treats 0 as "wait
+forever", so a positive limit never becomes 0. `capabilities.timeouts` is **`UNSUPPORTED`**:
+transfers are bounded, but enumeration, descriptor access, kernel-driver detaching and
+reattaching, claiming, releasing and disposing are calls into PyUSB and the operating system
+whose duration Prent cannot bound without threads, which it does not use.
+
+**Errors.** Every error chains the underlying exception. PyUSB's `USBError` is an `OSError` with
+the operating system's `errno`; `USBTimeoutError` is its timeout subclass.
+
+| Situation | Error | `submission` |
+|---|---|---|
+| PyUSB not installed (construction or factory) | `ConfigurationError` | `NOT_STARTED` |
+| No native USB backend (`NoBackendError`) | `TransportConnectionError` | `NOT_STARTED` |
+| Enumeration fails | `TransportConnectionError` | `NOT_STARTED` |
+| No matching device; serial mismatch; serial unreadable and no match | `TransportConnectionError` | `NOT_STARTED` |
+| Several matching devices, or several with the serial | `ConfigurationError` | `NOT_STARTED` |
+| No usable, or an ambiguous, printer interface | `ConfigurationError` | `NOT_STARTED` |
+| No active configuration; access denied; kernel driver check, detach or claim fails; interface busy; alternate setting fails | `TransportConnectionError` | `NOT_STARTED` |
+| `open()` took longer than `connect` | `TransportTimeoutError` | `NOT_STARTED` |
+| Write transfer times out (`USBTimeoutError` or `ETIMEDOUT`) | `TransportTimeoutError` | `INTERRUPTED` |
+| Device disconnected during a transfer (`ENODEV`, `ENXIO`, `ESHUTDOWN`) | `TransportConnectionError` | `INTERRUPTED` for writes |
+| Other write failure (`EIO`, `EPIPE` stall, overflow, ...) | `TransportError` | `INTERRUPTED` |
+| Write reports 0 bytes | `TransportConnectionError` | `INTERRUPTED` |
+| Write reports an impossible count (`bool`, negative, more than offered, not an `int`) | `TransportContractError` | `INTERRUPTED` |
+| Read: no byte in time / disconnected / other failure / impossible result | `TransportTimeoutError` / `TransportConnectionError` / `TransportError` / `TransportContractError` | The connection's state |
+| A cleanup step fails in `close()` | `TransportError`, on the first `close()` only; further failures as notes | The connection's state |
+| A cleanup step fails after a failed `open()` | Notes on the `open()` error, which is raised unchanged | `NOT_STARTED` |
+
+Access-denied messages say that the operator must grant access (for example with a udev rule on
+Linux) and that Prent does not change permissions.
+
+**Submission state** follows decision 35 (D11-CERT). Every `open()` failure is `NOT_STARTED`.
+The first bulk OUT transfer makes every later error on the connection `INTERRUPTED`, including a
+timeout or failure of that first transfer: libusb may have transferred part of the data before
+failing, and PyUSB reports no count for a failed transfer, so a missing count is never read as
+zero transfer. A non-`OSError` exception inside a transfer (for example `KeyboardInterrupt`) has
+the same effect. Read and cleanup failures keep the connection's state. The transport never
+reports `COMPLETED`; `Transmission` gives the job's state.
+
+**Limitations.**
+
+- Not verified with libusb, any operating system's USB stack or any printer
+  ([hardware-verification.md](hardware-verification.md#usb-transport)).
+- Enumeration, descriptor access, claiming and cleanup are not bounded
+  (`timeouts=UNSUPPORTED`).
+- A device without an active configuration is rejected; Prent never sets a configuration.
+- Composite devices with more than one raw printer interface, printers that expose only
+  vendor-specific or IEEE 1284.4 interfaces, and devices whose mode must be switched first (for
+  example a printer presenting itself as mass storage) are not served. Switching modes is a
+  driver or operator concern.
+- `read()` requests at most `max_bytes` bytes. If the device sends a larger packet, libusb
+  reports an overflow (`TransportError`) and the data is lost; a driver should read in multiples
+  of the endpoint's packet size when replies may be long.
+- `close()` is not a delivery guarantee beyond the transfers that returned a count.
+- A missing native backend is a `TransportConnectionError`, like a missing device; the two are
+  told apart by message and by the chained `NoBackendError` (TC-CN-12, partly met).
+- PyUSB's `USBError` carries `errno` values mapped by its backend; classification relies on
+  them and on `USBTimeoutError`.
+
 ## Writing a concrete transport
 
-For the USB issue (the TCP and device-file transports follow these rules):
+The TCP, device-file and USB transports follow these rules:
 
 - Implement the protocol; do not inherit from a Prent class.
 - Construct without I/O. Import optional dependencies (PyUSB) lazily, so that `import prent`
@@ -515,6 +712,9 @@ For the USB issue (the TCP and device-file transports follow these rules):
 - Report `NOT_STARTED` only when zero transfer on the connection is established.
 - Never retry a write, reconnect or resend. Bounded retries of `open()` before any byte is
   written may be added only by an approved, explicit policy.
-- Keep no printer-specific logic. Device-specific USB interface and endpoint choices are
-  supplied by the driver.
+- Keep no printer-specific logic. Choices that depend on the device (such as USB interfaces
+  and endpoints) are made from standard descriptors or supplied explicitly, never from
+  manufacturer rules.
+- Report `capabilities` from construction where possible. Only `reading` may be refined, once,
+  from `UNKNOWN` by a successful `open()` (decision 43).
 - Test with local test servers and fakes; never with real printers by default.

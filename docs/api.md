@@ -403,14 +403,17 @@ Registration in `default_registry()` affects the whole process; tests should use
 Imported from `prent.transports`; the mock from `prent.transports.mock`. `prent.transports`
 imports only the standard library and `prent.core`. The full contract and its rules are in
 [transport-development.md](transport-development.md). The concrete transports are TCP
-([issue #13](https://github.com/eiaro/prent/issues/13)) and the Linux device file
-([issue #15](https://github.com/eiaro/prent/issues/15)); the USB transport is not implemented.
+([issue #13](https://github.com/eiaro/prent/issues/13)), the Linux device file
+([issue #15](https://github.com/eiaro/prent/issues/15)) and USB
+([issue #17](https://github.com/eiaro/prent/issues/17)). The USB transport needs the optional
+PyUSB package (`pip install "prent[usb]"`), which is imported only when a USB transport is
+constructed.
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `Transport` | protocol | `capabilities`, `open()`, `write(data) -> int`, `close()`, context manager. Single use |
+| `Transport` | protocol | `capabilities`, `open()`, `write(data) -> int`, `close()`, context manager. Single use. `capabilities` is constant, except that `reading` may change once from `UNKNOWN` when `open()` succeeds (decision 43) |
 | `ReadableTransport` | protocol | `Transport` plus `read(max_bytes) -> bytes` |
-| `TransportCapabilities(*, reading, timeouts)` | frozen | Three-state `Support`, each `UNKNOWN` by default |
+| `TransportCapabilities(*, reading, timeouts)` | frozen | Three-state `Support`, each `UNKNOWN` by default. `reading` is transport-level byte reception, not printer status support |
 | `TransportTimeouts(*, connect=5.0, write=10.0, read=5.0)` | frozen | Per-operation limits in seconds; finite and positive |
 | `DEFAULT_CONNECT_TIMEOUT`, `DEFAULT_WRITE_TIMEOUT`, `DEFAULT_READ_TIMEOUT` | constants | 5.0, 10.0, 5.0 |
 | `TransportFactory` | protocol | `(address, timeouts) -> Transport`, without I/O; injected into drivers |
@@ -425,6 +428,9 @@ imports only the standard library and `prent.core`. The full contract and its ru
 | `tcp_transport_factory(address, timeouts)` | function | `TransportFactory` for `tcp://` addresses; other schemes raise `ConfigurationError` |
 | `DeviceFileTransport(address, timeouts=None)` | class | Write-only Linux `Transport` for a `DeviceFileAddress`; `ConfigurationError` on other operating systems; see [device-file transport](transport-development.md#device-file-transport) |
 | `device_file_transport_factory(address, timeouts)` | function | `TransportFactory` for `file://` addresses; other schemes, and other operating systems, raise `ConfigurationError` |
+| `UsbTransport(address, timeouts=None)` | class | USB `ReadableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](transport-development.md#usb-transport) |
+| `usb_transport_factory(address, timeouts)` | function | `TransportFactory` for `usb://` addresses; other schemes, and a missing PyUSB, raise `ConfigurationError` |
+| `MAX_TRANSFER_SIZE` | constant | `prent.transports.usb`: 16384, the most bytes one USB `write()` or `read()` transfers |
 | `MockTransport`, `MockFailure`, `MockTransportFactory`, `TransportRequest` | classes | `prent.transports.mock`: scriptable in-memory transport for tests |
 
 ### Connection identifiers
@@ -522,9 +528,9 @@ PrentError                        .submission is always NOT_STARTED for the clas
 ## Known limitations
 
 - **No driver.** Prent ships no driver, so it cannot print on its own. The concrete
-  transports are TCP, tested with socket doubles and loopback servers, and the Linux device
-  file, tested with operating-system doubles and a local named pipe; neither was tested with a
-  printer. Everything else is tested with fake drivers and the mock transport.
+  transports are TCP, tested with socket doubles and loopback servers, the Linux device
+  file, tested with operating-system doubles and a local named pipe, and USB, tested with a
+  fake PyUSB; none was tested with a printer. Everything else is tested with fake drivers and the mock transport.
 - **Shallow immutability of results.** `PrintResult` is frozen, but its `error` is a mutable
   exception object (decision 30). Do not mutate it; it keeps its traceback alive.
 - **Shallow immutability of prepared jobs.** `PreparedJob.payload` is immutable `bytes`, but
@@ -539,12 +545,20 @@ PrentError                        .submission is always NOT_STARTED for the clas
   with a host name can block in the operating system's resolver beyond `connect`, and reports
   `capabilities.timeouts` as `UNSUPPORTED` (decision 41). The device-file transport bounds its
   readiness waits but not the `open`, `write` and `close` system calls, and always reports
-  `UNSUPPORTED` (decision 42). Timeouts are set per driver object, not per `Printer`
-  (decision 37).
+  `UNSUPPORTED` (decision 42). The USB transport bounds its transfers but not enumeration,
+  claiming or cleanup, and always reports `UNSUPPORTED` (decision 44). Timeouts are set per
+  driver object, not per `Printer` (decision 37).
 - **Device file: Linux only, write-only, unverified with `usblp`.** Other operating systems are
   rejected with `ConfigurationError`. No status can be read, so the outcome is `SENT`
   (TC-ST-09). Closing is not a delivery guarantee: whether the kernel driver completes a
   transfer still in progress at close is not verified.
+- **USB: tested only with a fake PyUSB.** Not verified with libusb, any operating system's USB
+  stack or any printer. Enumeration, descriptor access, claiming and cleanup are not bounded
+  (`timeouts=UNSUPPORTED`). Only one raw USB Printer Class interface (protocol 1 or 2) is used;
+  vendor-specific and IEEE 1284.4 interfaces, unconfigured devices and devices with several
+  printer interfaces are rejected. A missing libusb backend raises `TransportConnectionError`,
+  like a missing device; the message and the chained `NoBackendError` tell them apart
+  (TC-CN-12, partly met). `reading` is known only after `open()` (decision 43).
 - **TCP close is not a delivery guarantee.** Queued bytes are sent after `close()`, and unread
   received bytes can make the operating system reset the connection and discard them.
 - **Connection strings are checked late.** `Printer` does not parse the connection; the driver
@@ -565,6 +579,8 @@ docstrings (`tests/unit/test_core_*.py`, `test_driver_contract.py`, `test_regist
 `test_printer.py`, `test_transport_*.py`, `test_transmission.py`,
 `tests/integration/test_transport_submission.py`, `test_transport_tcp_loopback.py`,
 `test_transport_device_file_fifo.py`).
+"Fake-PyUSB-tested" means tested with fake PyUSB devices, descriptors and backend: not with a
+USB device, libusb or a printer.
 "Loopback-tested" means tested against local servers on 127.0.0.1: not with a printer.
 "FIFO-tested" means tested on Linux against a local named pipe in place of `/dev/usb/lpN`: not
 with a printer or the `usblp` driver.
@@ -578,12 +594,15 @@ with a printer or the `usblp` driver.
 | TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media | Contract tested | Per-identifier dispositions from #4 (Q-21) in the Brother driver |
 | TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction | Implemented; contract tested | Driver dispositions |
 | TC-CN-01 | `parse_connection`, `TcpAddress` (IPv4 and host names, default port); `TcpTransport` connects to them | Implemented and tested; TCP loopback-tested | Brother driver |
-| TC-CN-02 | `UsbAddress` (IDs and serial) | Implemented and tested | USB transport (M3) |
+| TC-CN-02 | `UsbAddress` (IDs and serial); `UsbTransport`, `usb_transport_factory` open the device it names (decision 44) | Implemented and tested; USB fake-PyUSB-tested | Brother driver; hardware verification |
 | TC-CN-03 | `DeviceFileAddress` (`/dev/usb/lpN` only); `DeviceFileTransport`, `device_file_transport_factory` write to it on Linux (decision 42) | Implemented; tested with OS doubles; FIFO-tested | Brother driver; hardware verification with `usblp` |
 | TC-CN-04 | `PrinterConfig.connection` kept verbatim; parsed addresses keep the identifier; every Tusj form parses, `tcp://HOST:` included, except three lenient ones approved as exceptions (decision 38, D11-STRICT) | Implemented and tested | Concrete transports that receive the parsed address |
-| TC-CN-05 | Serial selection semantics documented on `UsbAddress`; serial kept exactly | Semantics defined; parsing tested | Selection in the USB transport, tested with a mock |
+| TC-CN-05 | Serial selection in `UsbTransport.open()`: exact serial match, unreadable serials never match, several candidates rejected with `ConfigurationError` | Implemented; fake-PyUSB-tested | Hardware verification with two identical printers |
+| TC-CN-07 | `prent[usb]` extra; PyUSB imported only when a `UsbTransport` is constructed; `import prent` and `prent.transports` need neither PyUSB nor libusb; clean installs with and without the extra in CI | Implemented and tested | — |
+| TC-CN-12 | Missing PyUSB: `ConfigurationError`. Missing libusb backend: `TransportConnectionError` with `NoBackendError` chained, distinct by message and cause, not by class, from a missing device | Partly met; tested | Tusj maps the chained cause, or a distinct class later if needed |
+| TC-CN-13 | A device with no raw USB Printer Class interface raises `ConfigurationError` naming the problem | Transport part implemented; fake-PyUSB-tested | Mode-specific guidance (for example Editor Lite) in the Brother driver; hardware |
 | TC-CN-06 | `TcpTransport`, `tcp_transport_factory`: raw TCP, configurable port | Implemented; loopback-tested | Brother driver; hardware verification |
-| TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41). `DeviceFileTransport` bounds readiness waits with one deadline per write but not its system calls, and reports `timeouts=UNSUPPORTED` (decision 42) | Implemented and tested; TCP loopback-tested; device file FIFO-tested | USB enforcement; `usblp` behaviour on hardware; defaults are provisional (approved 2026-12-05), not hardware-verified |
+| TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41). `DeviceFileTransport` bounds readiness waits with one deadline per write but not its system calls, and reports `timeouts=UNSUPPORTED` (decision 42). `UsbTransport` applies them to bulk transfers in whole milliseconds rounded up, never 0, but not to enumeration, claiming or cleanup, and reports `timeouts=UNSUPPORTED` (decision 44) | Implemented and tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | `usblp` and libusb behaviour on hardware; defaults are provisional (approved 2026-12-05), not hardware-verified |
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
 | TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area` | Types implemented; contract tested | Documented values per model and media |
@@ -601,16 +620,16 @@ with a printer or the `usblp` driver.
 | TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED`; passed through by `Printer.print`; `Transmission` reports `COMPLETED` only when every byte was accepted | Contract tested; simulated | Concrete transports |
 | TC-ST-02 | `PRINTED` only with `COMPLETED`, no error, and a model with `status_reporting` (decision 29) | Invariants and contract tested | Evidence rule (BR-HW06) |
 | TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Status decoding |
-| TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted; connection-scoped transport errors and job-level `Transmission` classification, including the first-write rule; `TcpTransport` reports `NOT_STARTED` only before the first `send()` call (decision 41); `DeviceFileTransport` keeps the connection's state across `EAGAIN` and reports any other `os.write()` failure as `INTERRUPTED` (decision 42) | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested | USB transport |
+| TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted; connection-scoped transport errors and job-level `Transmission` classification, including the first-write rule; `TcpTransport` reports `NOT_STARTED` only before the first `send()` call (decision 41); `DeviceFileTransport` keeps the connection's state across `EAGAIN` and reports any other `os.write()` failure as `INTERRUPTED` (decision 42); `UsbTransport` reports `INTERRUPTED` from the first bulk OUT transfer, because a failed PyUSB transfer reports no count (decision 44) | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Brother driver |
 | TC-ST-05 | Pre-submission errors are `NOT_STARTED` and raised before `submit` | Contract tested | Brother driver raises them before sending |
 | TC-ST-07 | `PrentError` base, chaining | Implemented and tested | — (holds for all later code) |
-| TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown; `TransportCapabilities.reading`, `require_readable`; TCP reports `reading=SUPPORTED`, the device file `UNSUPPORTED` | Contract tested; transports tested | USB reading capability (M3) |
+| TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown; `TransportCapabilities.reading`, `require_readable`; TCP reports `reading=SUPPORTED`, the device file `UNSUPPORTED`; USB `UNKNOWN` until `open()` succeeds, then `SUPPORTED` for a bidirectional printer interface and `UNSUPPORTED` for a unidirectional one (decision 43) | Contract tested; transports tested | Brother driver; USB status on hardware (TC-ST-06) |
 | TC-ST-09 | `DeviceFileTransport` is write-only (`reading=UNSUPPORTED`, no `read`), so device-file status is not read (D4-DEV) | Implemented and tested | Brother driver reports `SENT` over it; BR-HW09 stays a future improvement |
-| TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write; `TcpTransport` and `DeviceFileTransport` never reconnect, reopen or repeat a write | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested | USB transport |
+| TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write; `TcpTransport`, `DeviceFileTransport` and `UsbTransport` never reconnect, reopen, reset or repeat a write | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Brother driver |
 | TC-CN-10 | Immutable `Printer`, thread-safe registry, stateless driver contract | Contract tested (threads) | Thread-safe transports and drivers |
-| TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection`; a TCP connection test is `TcpTransport.open()` then `close()`; a device-file test (presence and write access) is `DeviceFileTransport.open()` then `close()` | Contract tested; TCP loopback-tested; device file FIFO-tested | Driver implementation; USB test |
+| TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection`; a TCP connection test is `TcpTransport.open()` then `close()`; a device-file test (presence and write access) is `DeviceFileTransport.open()` then `close()`; a USB test (selection, interface and claim, serial included) is `UsbTransport.open()` then `close()` | Contract tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Driver implementation |
 | TC-IM-06 | `Driver.prepare` must be deterministic | Contract only, tested with a fake driver | Image preparation |
 | TC-IM-08 | `Printer.prepare` returns `PreparedJob.image` (a new object) and `geometry` | Contract tested | Image preparation with Pillow |
 | TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32) | Contract tested | Image preparation |
 | TC-ST-10 | `Printer.status()`, `PrinterStatus` | Contract tested | Status decoding and transports |
-| TC-PK-05 | Core imports only the standard library | Tested | — |
+| TC-PK-05 | Core imports only the standard library; transports import PyUSB only lazily | Tested | — |

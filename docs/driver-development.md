@@ -288,7 +288,10 @@ Condition codes are stable, machine-readable identifiers that you define and doc
 calls `query_status` only when the model's `status_reporting` is `SUPPORTED`. Raise
 `UnsupportedCapabilityError` when status cannot be read over the given connection (for example
 over a write-only transport; TC-ST-08). Use `require_readable(transport)`, which raises that
-error for a transport whose `reading` is not `SUPPORTED`.
+error for a transport whose `reading` is not `SUPPORTED`. Call it **after** `open()`: a transport
+may report `reading` as `UNKNOWN` until it is open and refine it once when `open()` succeeds
+(the USB transport does; decision 43). Before sending job data, check readability the same way
+if the submission needs to read.
 
 ## Registering a driver
 

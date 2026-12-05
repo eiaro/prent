@@ -26,9 +26,12 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
     "Typing :: Typed",
 ]
-# No runtime dependencies yet. Pillow (imaging) and PyUSB (optional USB
-# transport extra) are planned; see docs/architecture.md.
+# No mandatory runtime dependencies. Pillow (imaging) is planned; see
+# docs/architecture.md. PyUSB is optional: install prent[usb] for the USB transport.
 dependencies = []
+
+[project.optional-dependencies]
+usb = ["pyusb>=1.2.1"]
 
 [project.urls]
 Homepage = "https://github.com/eiaro/prent"
@@ -38,6 +41,8 @@ Changelog = "https://github.com/eiaro/prent/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
+    # The real PyUSB API is checked by the USB transport tests; they never touch a device.
+    "pyusb>=1.2.1",
     "pytest>=8.3",
     "ruff>=0.15",
     "mypy>=1.15",

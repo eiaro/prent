@@ -75,7 +75,7 @@ jobs:
           sdist = next(dist.glob("prent-*.tar.gz"))
           zf = zipfile.ZipFile(wheel)
           names = zf.namelist()
-          for required in ("prent/__init__.py", "prent/py.typed"):
+          for required in ("prent/__init__.py", "prent/py.typed", "prent/transports/usb.py"):
               assert required in names, f"{required} missing from {wheel.name}"
           assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE missing"
           assert not any(n.startswith("tests/") for n in names), "tests leaked into wheel"
@@ -84,6 +84,9 @@ jobs:
           )
           assert meta["License-Expression"] == "MIT", meta["License-Expression"]
           assert "Typing :: Typed" in meta.get_all("Classifier"), "Typing :: Typed missing"
+          requires = meta.get_all("Requires-Dist") or []
+          assert requires == ["pyusb>=1.2.1; extra == 'usb'"], requires
+          assert meta.get_all("Provides-Extra") == ["usb"], meta.get_all("Provides-Extra")
           with tarfile.open(sdist) as tar:
               members = tar.getnames()
           assert any(m.endswith("/LICENSE") for m in members), "LICENSE missing from sdist"
@@ -93,7 +96,35 @@ jobs:
           # --seed installs pip; the install itself uses pip, not uv.
           uv venv --seed "$RUNNER_TEMP/clean"
           "$RUNNER_TEMP/clean/bin/python" -m pip install --disable-pip-version-check dist/prent-*.whl
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/python" -c "import prent; print(prent.__version__)"
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/python" - <<'EOF'
+          import importlib.util, prent, prent.transports
+          from prent.transports import UsbAddress, UsbTransport
+          assert importlib.util.find_spec("usb") is None, "PyUSB installed without the usb extra"
+          try:
+              UsbTransport(UsbAddress("usb://0x1234:0xabcd"))
+          except prent.ConfigurationError as exc:
+              assert "prent[usb]" in str(exc), exc
+          else:
+              raise AssertionError("UsbTransport needs PyUSB")
+          print("without usb extra:", prent.__version__)
+          EOF
+      - name: Install wheel with the usb extra in a clean environment
+        run: |
+          uv venv --seed "$RUNNER_TEMP/clean-usb"
+          wheel=$(ls dist/prent-*.whl)
+          "$RUNNER_TEMP/clean-usb/bin/python" -m pip install --disable-pip-version-check "${wheel}[usb]"
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean-usb/bin/python" - <<'EOF'
+          import sys
+          import prent
+          from prent.core.support import Support
+          from prent.transports import UsbAddress, UsbTransport
+          assert "usb" not in sys.modules, "importing prent loaded PyUSB"
+          transport = UsbTransport(UsbAddress("usb://0x1234:0xabcd"))  # no device I/O
+          assert "usb.core" in sys.modules
+          assert transport.capabilities.reading is Support.UNKNOWN
+          transport.close()  # never opened: no enumeration
+          print("with usb extra:", prent.__version__)
+          EOF
       - uses: actions/upload-artifact@v7
         with:
           name: dist
