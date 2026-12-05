@@ -364,7 +364,12 @@ def test_transmission_read_failure_after_completion_stays_completed(
 
 
 def test_transmission_interrupted_by_connection_loss(listener: socket.socket) -> None:
-    """TC-ST-04, TC-CN-09: loss mid-job is INTERRUPTED and the job is never resent."""
+    """TC-ST-04, TC-CN-09: loss mid-job is INTERRUPTED and the job is never resent.
+
+    The peer provably received bytes, but ``bytes_sent`` may still be 0: on macOS a ``send()``
+    that has already transmitted data can fail with a reset instead of returning its partial
+    count. That is why a failure after ``send()`` was invoked is never ``NOT_STARTED``.
+    """
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     payload = bytes(64 * 1024 * 1024)
 
@@ -381,9 +386,11 @@ def test_transmission_interrupted_by_connection_loss(listener: socket.socket) ->
         with pytest.raises(TransportConnectionError) as info:  # noqa: PT012 - chunked send loop
             while transmission.remaining_bytes:
                 transmission.send(min(1024 * 1024, transmission.remaining_bytes))
-        assert reader.finish()
+        received = reader.finish()
+    assert received  # bytes reached the peer, whatever send() reported
     assert info.value.submission is INTERRUPTED
-    assert 0 < transmission.bytes_sent < len(payload)
+    assert transmission.state is INTERRUPTED
+    assert transmission.bytes_sent < len(payload)
     with pytest.raises(RuntimeError, match="never resends"):
         transmission.send()
 

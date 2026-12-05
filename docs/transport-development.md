@@ -378,8 +378,10 @@ first invoked on the connection (for example a `read()` failure, or a `write()` 
 `settimeout()`). Once `send()` has been invoked, the transport cannot know what the operating
 system queued or transmitted, so every later error on the connection is `INTERRUPTED`: a
 generic `OSError` or a timeout from the very first `send()`, a zero or impossible return value,
-and a non-`OSError` exception inside `send()` (for example `KeyboardInterrupt`). The transport
-never reports `COMPLETED`; `Transmission` gives the job's state.
+and a non-`OSError` exception inside `send()` (for example `KeyboardInterrupt`). This is not
+hypothetical: on macOS (CI, loopback) a `send()` whose bytes had already reached the peer failed
+with a connection reset instead of returning its partial count. The transport never reports
+`COMPLETED`; `Transmission` gives the job's state.
 
 **Limitations.**
 
