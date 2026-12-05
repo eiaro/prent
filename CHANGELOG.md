@@ -302,9 +302,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   BR-HW01: print-verified on 62 mm; the asymmetric margin side is mechanically derived from the
   shared DK roll registration and label exit (D25-MECH), with conflicting external reports kept
   as [X]. QL-700 stays open, and the encoder is unchanged.
-- Evidence tag [X] (external observation, never authoritative) and a provenance review of
-  `thermal-label/brother-ql` and its harness: consulted for reported observations only; no code,
-  tables or output used.
+- Provenance decision 6: reviewed, permissively licensed implementations may be used as
+  technical references, with evidence tags [E] (external implementation reference) and [X]
+  (external hardware observation); corroborated external evidence may inform provisional
+  decisions; code, tables and output are never copied. A review of `thermal-label/brother-ql`
+  and its harness keeps that project to [X] hardware reports only.
+- `br_hw01_send.py` writes and flushes a `send-intent` event before transmitting and refuses a
+  payload with an unmatched intent, treating it as possibly transmitted.
 - Manual BR-HW01 scripts `tests/hardware/br_hw01_generate.py` and `br_hw01_send.py`: generate
   one payload with its SHA-256, and send it once through an existing transport, refusing a
   payload that was already sent. Not collected by pytest; never run in CI.

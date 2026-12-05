@@ -123,7 +123,8 @@ Every finding in this directory carries one of these tags:
 | **[M]** | Manufacturer-documented: stated in the cited Brother reference |
 | **[D]** | Independently derived by Prent from [M] facts: arithmetic, unit conversion, consistency checks, or an interpretation of notation that is explained where it is used |
 | **[H]** | Hardware observation by Prent: a physical print or a direct physical observation recorded in [hardware-verification.md](../../hardware-verification.md). First records: QL-820NWB, issue #25 |
-| **[X]** | External observation reported by another project or its users, unverified by Prent. Recorded, never authoritative, never used to choose a value |
+| **[E]** | External implementation reference: what a reviewed, permissively licensed implementation does or documents ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
+| **[X]** | External hardware observation reported by another project or its users, unverified by Prent ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
 | **[T]** | Tusj regression observation (tusj-compatibility.md §5.4): compared here, never used as a source |
 | **[U]** | Unresolved: undocumented, ambiguous or conflicting. Needs a decision, more documentation or hardware |
 

@@ -20,6 +20,8 @@ legal compliance beyond what the recorded evidence supports.
   use beyond that requires a documented, approved assessment first.
 - Third-party copyright and licence notices are preserved, and listed in a `NOTICE`/third-party
   file when the first third-party material is added.
+- Permissively licensed implementations may be consulted as technical references after a
+  recorded provenance review (decision 6). Their code, tables and output are not copied.
 - If provenance or licensing is uncertain, the affected work stops and the uncertainty is
   recorded under *Open questions*.
 
@@ -136,6 +138,49 @@ Consequences:
 - The manufacturer PDFs are not committed or mirrored.
 - Values are described as "according to Brother's reference *X*", never as certified or
   endorsed (PV-04).
+
+### 6. Reviewed external implementations as technical references
+
+Approved by the project maintainer; recorded 2026-12-06 (issue #25). Proposed during the
+review of `thermal-label/brother-ql` and amended by the maintainer.
+
+A **permissively licensed** external implementation (MIT, BSD, Apache-2.0, ISC or similar) may
+be used as a technical reference once a **provenance review** is recorded under *Records*. The
+review pins the source to a commit SHA, records its licence and copyright notices, and traces
+where its technical tables and protocol choices come from.
+
+Two kinds of external evidence, each with its own tag:
+
+- **[E] external implementation reference:** what a reviewed implementation does or documents
+  (for example its command sequence, or how it interprets a manufacturer table).
+- **[X] external hardware observation:** what the project or its users report seeing on a
+  physical printer (issue reports, bench notes).
+
+Permitted:
+
+- Consulting [E] and [X] to find questions, compare interpretations of the manufacturer
+  documentation, check Prent's own derivations and choose which hardware tests to run.
+- Letting **corroborated** external evidence inform a **provisional** decision. Corroborated
+  means it agrees with at least one independent source: Brother documentation [M], a Prent
+  derivation [D], a Prent hardware observation [H], or another external source with separate
+  provenance. A provisional decision is labelled as such and names its [E]/[X] evidence.
+
+Not permitted:
+
+- Copying, translating, mechanically restructuring or modelling Prent code on the external
+  code, and copying its tables, test vectors, fixtures or encoded output into Prent.
+  Incorporating any external code needs a separate approved assessment (AGENTS.md §3).
+- Treating [E] or [X] as hardware verification. Support levels such as *Tested on hardware*
+  need Prent's own [H] records (hardware-verification.md). [E] and [X] never override [M] or
+  [H]; a conflict is recorded, not resolved by choosing a side.
+- Using as [E] any part that a review traces to GPL or LGPL code, or whose origin is unknown.
+  Such parts may at most be recorded as [X] observations, under the limits of decision 4.
+
+Source-specific restrictions recorded in a review stay in force. **`thermal-label/brother-ql`**
+(review of 2026-12-06): several of its tables and protocol choices are documented as taken from
+or checked against GPL-3.0 and LGPL-2.1 implementations, and one attribution was removed. Its
+code, tables and protocol choices are therefore **not** usable as [E]. Only its users' and
+maintainer's hardware reports are kept, as [X], and they are not authoritative.
 
 ## Current state (0.1.0.dev0)
 
@@ -254,7 +299,7 @@ Add one row per external source that influenced code, data or fixtures.
 | 2026-12-05 | `src/prent/imaging.py`, `src/prent/drivers/brother_ql_raster/preparation.py`, `tests/unit/test_imaging.py`, `tests/unit/test_brother_ql_raster_preparation.py` | Pillow's public `PIL.Image` API (`Image`, `new`, `convert`, `alpha_composite`, `point`, `paste`, `copy`, `has_transparency_data`, `n_frames`, `info`, `mode`, `size`, `tobytes`, `frombytes`, `merge`, `putpalette`); Pillow 13.0.0 and 10.4.0 wheels from PyPI, licence file and metadata read; the catalogue's documented dot values (previous row) | Pillow: MIT-CMU (13.0.0 `License-Expression`; 10.4.0 declares the equivalent HPND classifier) | Called, not copied. The API usage follows Pillow's documented behaviour (the documented `"L"` conversion, D-Q17; `point` with a lookup table to mode `"1"`; `alpha_composite`). The agent did not re-read Pillow's documentation pages during this issue; every behaviour relied on was confirmed with temporary, uncommitted experiments against Pillow 13.0.0 and by the committed tests, which also run against Pillow 10.4.0. Pillow's source was not read. No GPL printer implementation, output or fixture was consulted | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (PR #22 review). Scope: the Pillow API use and dependency review as recorded here |
 | 2026-12-05 | `src/prent/drivers/brother_ql_raster/commands.py`, `raster.py`, `job.py`, `diagnostics.py`, the `RasterCommandSet` values in `models.py`; `tests/unit/test_brother_ql_raster_commands.py`, `_raster.py`, `_job.py`, `_diagnostics.py` | The approved Brother summaries in `docs/protocols/brother/` (raster-protocol.md §1–§4, §6, §9; models-and-media.md §6.2; status-and-transports.md §1.3), which cite `BRO-QL-V6` and `BRO-QL800-R101` by section and page; the previous rows for the catalogue and preparation | Functional values under approved decision 5 | Command bytes, invalidate counts, command applicability per model and the uncompressed line length entered as Prent's own code with source comments. Test patterns and orientation hypotheses designed for Prent; expected bytes derived by hand from the documented pin tables. No PDF re-read, nothing reproduced; no GPL implementation, table, output or capture consulted. Provisional choices recorded as P23-ORI to P23-DIE, not as facts | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (approved at the start of issue #25) |
 | 2026-12-05 | `src/prent/drivers/brother_ql_raster/commands.py` (`select_no_compression`), `job.py`, the `select_compression` values in `models.py`; `tests/unit/test_brother_ql_raster_commands.py`, `_job.py`, `_diagnostics.py`; findings.md P25-CMP, raster-protocol.md §9 | `BRO-QL800-R101` 1.01, re-downloaded 2026-12-05 from Brother's URL in protocol-references.md into a scratch directory outside the repository; SHA-256 matched the recorded `66c4949f…fefbf`. Text extracted locally with `pdftotext` (layout mode). Read: §2.1 p.5–6 (job structure), §2.2.3 p.12 (sample description), `ESC @` p.28, `ESC i a`/`ESC i !` p.29, `M` p.33. The existing summary for V6 (QL-700) | Functional values under approved decision 5 | Established that `M` marks no default and that `ESC @` is not documented to reset compression; added the documented value `M 00` as Prent's own code with a source comment. Nothing reproduced beyond the command bytes and short quoted phrases; the PDF is not committed. No GPL implementation, table, output or capture consulted | Agent, 2026-12-05 | Project maintainer, 2026-12-06 (issue #25) |
-| 2026-12-06 | `docs/hardware-verification.md` (Results so far, [X] paragraph), `docs/protocols/brother/findings.md` D25-ORI; documentation only, no code, data or fixtures | `thermal-label/brother-ql` at `9179984d15a7a3189231de01b1b972fa24da7eec` (issues #1, #2, #6, #10; PRs #3, #5; commits `c962258f39`, `69f9bdc31e`) and `thermal-label/harness` at `a0602a151a588391bb9f89a02f6616b128454712`, read in a scratch directory outside the repository | brother-ql: MIT (© 2026 Mannes Brak). harness: no licence. Its tables and several protocol choices are documented as taken from or checked against `pklaus/brother_ql` (GPL-3.0), `fuzeman/brother-label` (GPL-3.0) and `nbuchwitz/ptouch` (LGPL-2.1); one `brother_ql` attribution was removed in `69f9bdc31e` | Provenance review, and the reported hardware observations recorded as [X] (external, not authoritative). Encoder code was read only to establish what its reports mean (which data byte its "left" margin is). No code, table, test vector or output copied, translated or used to choose a value | Agent, 2026-12-06 | Project maintainer, 2026-12-06 (issue #25: keep the reports as [X]) |
+| 2026-12-06 | `docs/hardware-verification.md` (Results so far, [X] paragraph), `docs/protocols/brother/findings.md` D25-ORI; documentation only, no code, data or fixtures | `thermal-label/brother-ql` at `9179984d15a7a3189231de01b1b972fa24da7eec` (issues #1, #2, #6, #10; PRs #3, #5; commits `c962258f39`, `69f9bdc31e`) and `thermal-label/harness` at `a0602a151a588391bb9f89a02f6616b128454712`, read in a scratch directory outside the repository | brother-ql: MIT (© 2026 Mannes Brak). harness: no licence. Its tables and several protocol choices are documented as taken from or checked against `pklaus/brother_ql` (GPL-3.0), `fuzeman/brother-label` (GPL-3.0) and `nbuchwitz/ptouch` (LGPL-2.1); one `brother_ql` attribution was removed in `69f9bdc31e` | Provenance review, and the reported hardware observations recorded as [X] (external, not authoritative). Encoder code was read only to establish what its reports mean (which data byte its "left" margin is). No code, table, test vector or output copied, translated or used to choose a value | Agent, 2026-12-06 | Project maintainer, 2026-12-06 (issue #25: reports kept as [X]; restrictions under decision 6) |
 
 ## Runtime dependencies
 
@@ -284,13 +329,6 @@ These are used to develop Prent and are not distributed with it. Exact versions 
 ## Open questions
 
 None blocking. Record new uncertainties here and stop the affected work until they are resolved.
-
-- **External permissive implementations as evidence (proposed decision 6, not adopted).** The
-  issue #25 review proposed allowing permissively licensed external implementations as
-  secondary evidence for recorded hardware observations only, never for code, tables or
-  output, tagged [X]. The maintainer kept the `thermal-label/brother-ql` reports as [X] without
-  adopting a general rule. Until a rule is adopted, each such source needs its own review
-  record, as above.
 
 ### Resolved by approved decision 5 (2026-12-05)
 
