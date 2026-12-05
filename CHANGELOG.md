@@ -51,9 +51,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decisions, requirements TC-CN-14 (configurable port 9100 default) and TC-PJ-08 (three-valued
   compression), risks R-17 to R-20, questions Q-18 to Q-22, and §12 summarising the issue #4
   results.
+- Core SDK domain model (`prent.core`, issue #7), exported from `prent`. These are
+  protocol-independent, immutable, validated types and rules:
+  - three-state capability support (`Support`), `ModelCapabilities` and `ModelProfile`;
+  - `Resolution` with independent horizontal and vertical DPI, exact millimetre-to-dot
+    conversion with an explicit `Rounding` rule, and `PrintableArea` in dots;
+  - physical `Media` in millimetres (`MediaForm`, `Color`) and the model/media compatibility rule
+    `require_media_compatible`;
+  - `PrintOptions` (copies, `CutMode`, `CompressionMode`, `Threshold`) and
+    `resolve_compression` (disabled, preferred, required);
+  - `PrintOutcome` (`sent`, `printed`, `failed`, `unknown`), `SubmissionState`, `PrintResult`
+    with enforced invariants, and `PrinterCondition`;
+  - `PrinterConfig`;
+  - the public exception hierarchy rooted at `PrentError`. Every error carries an explicit
+    submission state. Invalid or inconsistent `PrintResult` construction raises
+    `InvalidPrintResultError`, which is both a `PrentError` and a `ValueError`.
+
+  Only the domain model exists. There is still no driver, transport, image preparation or
+  printing API.
+- Public API documentation (`docs/api.md`), with traceability to the TC requirement IDs. Unit
+  tests name these IDs in their docstrings.
+- Maintainer decision D7-Q05 (BR-Q05), recorded in the architecture, Brother findings,
+  models-and-media and Tusj compatibility documents. Supported model/media combinations are
+  accepted. Unsupported and unknown combinations are rejected. There is no override in v0.1.0.
+- Maintainer decisions for issue #7, recorded in `docs/architecture.md` (decisions 17 to 21):
+  - Default threshold τ = 1/2 and default cut mode `NONE`. Tusj passes τ = 180/255 and
+    `EACH_LABEL` explicitly.
+  - Cut-at-end, rotation, dithering, colour mode and quality are deferred.
+  - The connection error is named `TransportConnectionError`.
+  - Invalid `PrintResult` construction raises `InvalidPrintResultError`.
+  - The print execution contract direction is recorded for the driver contract issue. It is not
+    implemented.
+  - Feed and margin are resolved by the driver, not by a universal field. TC-MD-02 stays
+    open.
 
 ### Changed
 
 - License copyright holder set to Ronny Eia.
+- `docs/architecture.md`: the core is marked as implemented, and architectural decisions 11 to
+  21 are added.
+- AGENTS.md §15: the exception list names `TransportConnectionError` instead of
+  `ConnectionError`, and adds `InvalidPrintResultError`.
+- `docs/provenance.md`: the current state now describes the core source code.
 
 [Unreleased]: https://github.com/eiaro/prent/commits/main

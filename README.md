@@ -9,16 +9,18 @@ Brother QL is the first planned driver family; Zebra and Intermec/Honeywell are 
 Prent is MIT-licensed and independently maintained.
 
 > [!WARNING]
-> **Pre-release scaffold.** Prent `0.1.0.dev0` contains no printer drivers, no transports
-> and no printing API. It cannot print anything yet. Do not depend on it in production.
-> See [ROADMAP.md](ROADMAP.md) for the planned milestones.
+> **Pre-release.** Prent `0.1.0.dev0` contains only the protocol-independent core domain model.
+> It has no printer drivers, no transports and no printing API, and it cannot print anything
+> yet. Do not depend on it in production. See [ROADMAP.md](ROADMAP.md) for the planned
+> milestones.
 
 ## Status
 
 | Area | Status |
 |---|---|
 | Project scaffolding, packaging, CI | Implemented |
-| Core SDK (configuration, capabilities, media, jobs, outcomes) | Planned |
+| Core SDK domain model (configuration, capabilities, media, geometry, options, outcomes, errors) | Implemented, tested in simulation ([API](docs/api.md)) |
+| `Printer` facade, driver contract and registry | Planned |
 | Transports (TCP, USB, Linux device file, mock) | Planned |
 | Brother QL raster driver | Planned |
 | Physical hardware verification | Not started |
@@ -66,6 +68,7 @@ translated or used as a template.
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Public API: core domain model](docs/api.md)
 - [Protocol references](docs/protocol-references.md)
 - [Source provenance](docs/provenance.md)
 - [Hardware verification](docs/hardware-verification.md)

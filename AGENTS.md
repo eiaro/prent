@@ -623,10 +623,13 @@ Potential categories:
 - `InvalidPrintOptionsError`
 - `ImageValidationError`
 - `TransportError`
-- `ConnectionError`
+- `TransportConnectionError` (not `ConnectionError`, which would shadow the Python built-in)
 - `TransportTimeoutError`
 - `ProtocolError`
 - `PrinterError`
+- `InvalidPrintResultError` (also a `ValueError`; invalid or inconsistent `PrintResult` construction)
+
+The implemented hierarchy is documented in `docs/api.md`.
 
 Preserve original exceptions using exception chaining where appropriate.
 

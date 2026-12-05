@@ -222,9 +222,13 @@ The Tusj-referenced combinations (TC-ID-02, TC-ID-04):
 
 ## 5. Disposition rule proposed for undocumented combinations
 
-Still a proposal (BR-Q05). It is needed before the Brother media registry, not before the core
-SDK. Under D4-CONF, conflicting items fall in the "unknown" class. The proposal is consistent with AGENTS.md §9 ("unknown capabilities must not
-be represented as supported") and TC-ID-07/TC-ID-08:
+**Decided (D7-Q05, 2026-12-05, issue #7):** supported combinations are accepted, unsupported
+combinations are rejected, and unknown combinations are rejected by default. A future explicit
+override for unknown combinations must never bypass known physical constraints or missing
+critical protocol parameters; none is implemented in v0.1.0. The classification below is the
+rule the Brother media registry applies. Under D4-CONF, conflicting items fall in the
+"unknown" class. The rule is consistent with AGENTS.md §9 ("unknown capabilities must not be
+represented as supported") and TC-ID-07/TC-ID-08:
 
 - **X** (explicitly excluded) → *unsupported* on that model.
 - **—** (not listed) → *unknown / unverified*: not offered as supported. It is distinguishable

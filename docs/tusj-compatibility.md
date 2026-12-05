@@ -11,6 +11,11 @@ manufacturer-documentation questions to §9, the decisions in §1.4 (D4-…), re
 and TC-PJ-08, risks R-17 to R-20, questions Q-18 to Q-22, and §12. The maintainer approved
 these additions on 2026-12-05.
 
+Issue [#7](https://github.com/eiaro/prent/issues/7) (2026-12-05) recorded decisions D7-Q05,
+D7-DEF, D7-EXEC and D7-FEED in §1.4. The core types that serve these requirements are mapped in
+[api.md](api.md#requirement-traceability). The domain types alone do not satisfy any
+requirement end to end.
+
 The requirements are numbered so that later Prent issues and tests can refer to them. Each one
 traces to the Tusj source that creates the need for it.
 
@@ -121,6 +126,17 @@ maintainer approved this use on 2026-12-04.
 | D4-DEV | Linux device-file status is optional and does not block v0.1.0. |
 | D4-FEED | The 35-dot feed margin follows the documented model-specific semantics. |
 | D4-CONF | Conflicting manufacturer specifications are not resolved by guessing. |
+
+**Issue #7 decisions (2026-12-05).** Full text of D7-Q05 in
+[protocols/brother/findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05);
+the others in [architecture.md](architecture.md#architectural-decisions) (decisions 18, 20, 21).
+
+| Ref | Decision |
+|---|---|
+| D7-Q05 | Model/media compatibility (BR-Q05): supported combinations are accepted; unsupported and unknown combinations are rejected. No override in v0.1.0; a future explicit override must never bypass known physical constraints or missing critical protocol parameters. |
+| D7-DEF | Prent's default threshold is exactly τ = 1/2 and its default cut mode is `NONE`. Tusj passes τ = 180/255 (D-T180) and `EACH_LABEL` explicitly. |
+| D7-EXEC | Print execution contract direction for the driver contract issue: failures known to occur before submission may raise; operational failures after submission may have begun normally return a `PrintResult` (TC-ST-04, R-05, R-06). See [architecture.md](architecture.md#print-execution-contract-decision-20). |
+| D7-FEED | Feed and margin are resolved by the driver from media, model and options, with no universal feed-margin field. TC-MD-02 stays open. See [architecture.md](architecture.md#feed-and-margin-decision-21). |
 
 ## 2. How Tusj uses the printer library today
 
@@ -588,7 +604,7 @@ through.
 | Q-18 | What is `QL-1100NWB`? No Brother reference, USB product ID or status model code exists for it (BR-Q01). Its disposition is unknown, and it must not be mapped to QL-1100 or QL-1110NWB without evidence. *(Added by #4.)* | **Decided (D4-1100NWB):** stays unresolved, no alias | TC-ID-07, R-12 |
 | Q-19 | Compression semantics: does a compression request mean *prefer* or *require*? Brother documents no compression on QL-700 (BR-Q09). *(Added by #4.)* | **Resolved (D4-CMP)** | TC-PJ-04, TC-PJ-08, R-17 |
 | Q-20 | What evidence gives `printed`, given that "printing completed" can precede physical completion (BR-Q12)? *(Added by #4.)* | **Principle decided (D4-PRT)**; exact rule from BR-HW06 | TC-ST-02, TC-ST-04, R-18 |
-| Q-21 | Disposition of identifiers and pairs without documentation (`18`, `39x90`, `62red`; undocumented model + media pairs), and confirmation of the identifier-to-media name correspondence (BR-Q02, BR-Q05). *(Added by #4.)* | maintainer (needed before the Brother media registry; not a core blocker) | TC-ID-07, TC-ID-08, R-19 |
+| Q-21 | Disposition of identifiers and pairs without documentation (`18`, `39x90`, `62red`; undocumented model + media pairs), and confirmation of the identifier-to-media name correspondence (BR-Q02, BR-Q05). *(Added by #4.)* | maintainer (needed before the Brother media registry; not a core blocker). The rule for unsupported and unknown pairs is decided (D7-Q05); the per-identifier dispositions remain open | TC-ID-07, TC-ID-08, R-19 |
 | Q-22 | May values from Brother's references be used in Prent code and fixtures, given the documents' usage conditions (provenance PV-01 to PV-04)? *(Added by #4.)* | **Resolved (D4-PV)**: yes, for functional values | all #4-dependent implementation |
 
 ## 10. Traceability summary
