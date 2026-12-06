@@ -312,9 +312,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Manual BR-HW01 scripts `tests/hardware/br_hw01_generate.py` and `br_hw01_send.py`: generate
   one payload with its SHA-256, and send it once through an existing transport, refusing a
   payload that was already sent. Not collected by pytest; never run in CI.
+- Brother QL black-box reference dataset (issue #27): 624 observations [B] of 12 official
+  Brother Linux driver sets as a test fixture, with its provenance, regeneration procedure and a
+  review of every observation (`docs/protocols/brother/blackbox-reference.md`): 50 applicable,
+  47 conflicting, 491 deferred, 36 excluded. New findings BR-C21 to BR-C26 and questions BR-Q18
+  to BR-Q21, decided by the maintainer: the [B] evidence class and the provenance record are
+  approved (D27-BB); the laboratory's bit numbering is confirmed (D27-COORD); BR-C02 and BR-C04
+  stay unresolved (D27-C02). The driver licence review (PV-05) stays open. The dataset keeps
+  `review_required: true`. Regression tests in `tests/protocol/` check the dataset's structure
+  and dispositions, and that Prent's catalogue, preparation and encoder reproduce the
+  applicable geometry and leave the raster unchanged under the cutter and feed settings. The
+  issue #27 design decisions for copies, feed, padding and driver equivalence (D27-COPY to
+  D27-NOINFER) are recorded. No runtime code changes.
 
 ### Changed
 
+- Brother QL raster orientation decided (D27-ORI, issue #27): `H-RLM` is the implementation
+  rule, with the official drivers' raster output as the reference, on the evidence of 311
+  consistent asymmetric black-box observations. It supersedes the margin letter of D25-ORI and
+  its mechanical deduction (D25-MECH); the 62 mm QL-820NWB prints are consistent with it.
+  Physical prints are ordinary integration tests, not an approval gate. No runtime code
+  changes: the encoder still takes an explicit orientation.
 - Brother QL raster jobs for QL-820NWB now select no compression explicitly (`M 00`, after
   `ESC i d`), because the reference documents no default compression mode and does not say that
   `ESC @` resets it (P25-CMP, issue #25). `RasterCommandSet` gains

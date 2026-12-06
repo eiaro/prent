@@ -1,0 +1,543 @@
+"""Regression tests against the Brother QL black-box reference dataset (issue #27).
+
+The dataset holds [B] observations of what 12 official Brother Linux driver sets emit. It is
+neither a manufacturer specification [M] nor hardware verification [H]. The review, the
+coordinates A1-A2 (confirmed by the laboratory, BR-Q18), the name mapping A3 and every
+disposition are explained in
+docs/protocols/brother/blackbox-reference.md; tests/support/brother_ql_blackbox.py holds the
+executable review rules.
+
+What is tested:
+
+1. The fixture is the reviewed file, keeps ``review_required``, and is structurally complete,
+   unique and internally consistent.
+2. Every one of the 624 observations has exactly one disposition, and the totals and the list
+   of conflicts are the reviewed ones.
+3. Applicable geometry: for the implemented models and media, Prent's catalogue, preparation
+   and encoder, fed with independently generated images, reproduce the observed raster range,
+   bit order and column order, and only under the orientation hypotheses named here.
+4. Orientation (D27-ORI): ``H-RLM``, the implementation rule, reproduces the OEM drivers'
+   raster output on every implemented QL-700 and QL-820NWB layout; ``H-LLM`` only on the
+   symmetric ones, where the two are byte-identical.
+5. Applicable driver options: the cutter and feed settings change control codes only, never a
+   raster line, as the drivers' "no-cut" and "feed-10mm" profiles do.
+
+Deferred and excluded observations are only accounted for (2); they test nothing Prent does.
+No test needs CUPS, a driver, a capture or a printer.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from brother_ql_blackbox import (
+    COMPRESSION_DOCUMENTED,
+    CONTINUOUS,
+    DOCUMENTED_PINS,
+    FAMILIES,
+    FIXTURE,
+    FIXTURE_SHA256,
+    HEAD_PINS,
+    IMPLEMENTED_MEDIA,
+    IMPLEMENTED_MODELS,
+    PRINTABLE_LENGTH,
+    BaselineObservation,
+    DatasetError,
+    Disposition,
+    FunctionalObservation,
+    Observation,
+    Placement,
+    Reason,
+    documented_pins,
+    fixture_sha256,
+    load,
+    placement,
+    review,
+)
+from PIL import Image
+
+from prent import Rounding, mm_to_dots
+from prent.drivers.brother_ql_raster import (
+    CUT_EACH_LABEL,
+    NO_CUT,
+    ORIENTATION_HYPOTHESES,
+    PreparedImage,
+    RasterJobSettings,
+    RasterOrientation,
+    encode_prepared_image,
+    get_model,
+    orientation_hypothesis,
+    prepare_image,
+    resolve,
+)
+from prent.drivers.brother_ql_raster.raster import pack_raster_line, raster_rows
+
+DATASET = load()
+
+# The reviewed totals (blackbox-reference.md §5). A regenerated dataset that changes them must be
+# reviewed again before these numbers are updated.
+EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
+EXPECTED_DISPOSITIONS = {
+    Disposition.APPLICABLE: 50,
+    Disposition.CONFLICTING: 47,
+    Disposition.DEFERRED: 491,
+    Disposition.EXCLUDED: 36,
+}
+EXPECTED_REASONS = {
+    ("baseline", Reason.A_GEOMETRY): 38,
+    ("baseline", Reason.C_LENGTH): 10,
+    ("baseline", Reason.C_PINS): 27,
+    ("baseline", Reason.C_LENGTH_XREF): 2,
+    ("baseline", Reason.C_PINS_XREF): 8,
+    ("baseline", Reason.D_NOT_IMPLEMENTED): 314,
+    ("baseline", Reason.D_NO_IDENTIFIER): 18,
+    ("functional", Reason.A_RASTER_INVARIANT): 12,
+    ("functional", Reason.D_COMPRESSION): 21,
+    ("functional", Reason.D_NOT_IMPLEMENTED): 48,
+    ("functional", Reason.D_QUALITY): 36,
+    ("functional", Reason.X_MIRROR): 36,
+    ("multipage", Reason.D_MULTIPAGE): 54,
+}
+
+# Every (model, laboratory media) pair with a conflict, and its reasons (blackbox-reference.md
+# §6; findings BR-C02, BR-C04, BR-C22 to BR-C26). BR-C21 (margin side) is resolved by D27-ORI:
+# its 311 observations are supporting evidence, not conflicts.
+EXPECTED_CONFLICTS: dict[tuple[str, str], tuple[Reason, ...]] = {
+    # BR-C22: 54x29 on the QL-800 family.
+    **{(model, "54x29"): (Reason.C_PINS,) for model in ("QL-800", "QL-810W", "QL-820NWB")},
+    # BR-C23 and BR-C24: printable length of 60x86 and 29x42.
+    **{
+        (model, media): (Reason.C_LENGTH,)
+        for model in ("QL-800", "QL-810W", "QL-820NWB", "QL-1100", "QL-1110NWB")
+        for media in ("60x86", "29x42")
+    },
+    # The same lengths from the QL-700 driver, which V6 does not document for these pages:
+    # compared with the QL800 reference, the other 720-pin family.
+    **{("QL-700", media): (Reason.C_LENGTH_XREF,) for media in ("60x86", "29x42")},
+    # BR-C26: the V6-1296 drivers offer 103 mm pages with the 102 mm layout; only the QL1100
+    # reference documents 103 mm (58 / 1200 / 38).
+    **{
+        (model, media): (Reason.C_PINS_XREF,)
+        for model in ("QL-1050", "QL-1060N")
+        for media in ("103X1", "103x164")
+    },
+    # BR-C25: 102 mm continuous on 1296-pin heads.
+    **{
+        (model, "102X1"): (Reason.C_PINS,)
+        for model in ("QL-1050", "QL-1060N", "QL-1100", "QL-1110NWB")
+    },
+    # BR-C02 and BR-C04: the QL-1100 family uses the V6-1296 layout.
+    **{
+        (model, media): (Reason.C_PINS,)
+        for model in ("QL-1100", "QL-1110NWB")
+        for media in ("62X1", "62x29", "62x100", "23x23")
+    },
+}  # fmt: skip
+
+FEED_10MM_DOTS = mm_to_dots(10, 300, rounding=Rounding.HALF_UP)  # 118 dots, an independent choice
+RASTER_LINE = 3 + 90  # g 00 5A + 90 data bytes (720-pin head, uncompressed)
+
+
+def ident(observation: Observation) -> str:
+    return observation.ident
+
+
+def section(observation: Observation) -> str:
+    if isinstance(observation, BaselineObservation):
+        return "baseline"
+    if isinstance(observation, FunctionalObservation):
+        return "functional"
+    return "multipage"
+
+
+# ---------------------------------------------------------------------------------------------
+# 1. Fixture identity, structure and internal consistency
+# ---------------------------------------------------------------------------------------------
+
+
+def test_fixture_is_the_reviewed_file() -> None:
+    assert fixture_sha256() == FIXTURE_SHA256, (
+        "the black-box fixture changed: review it again as described in "
+        "docs/protocols/brother/blackbox-reference.md §2 before updating FIXTURE_SHA256"
+    )
+
+
+def test_review_requirement_is_kept() -> None:
+    # Removing it needs explicit maintainer approval (issue #27).
+    assert DATASET.review_required is True
+    assert DATASET.schema_version == 1
+    assert "not a hardware specification" in DATASET.note
+
+
+def test_section_sizes() -> None:
+    sizes = {
+        "baseline": len(DATASET.baseline),
+        "functional": len(DATASET.functional),
+        "multipage": len(DATASET.multipage),
+    }
+    assert sizes == EXPECTED_SECTIONS
+    assert len(DATASET.observations) == 624
+
+
+def test_observation_keys_are_unique() -> None:
+    baseline = Counter((o.model, o.media_name, o.pattern) for o in DATASET.baseline)
+    functional = Counter((o.model, o.profile, o.pattern) for o in DATASET.functional)
+    multipage = Counter((o.model, o.case) for o in DATASET.multipage)
+    for counts in (baseline, functional, multipage):
+        assert counts.most_common(1)[0][1] == 1
+
+
+def test_baseline_is_complete() -> None:
+    # Continuous pages carry three patterns, die-cut pages one; every documented media of
+    # every model in the dataset is observed (models-and-media.md §4).
+    patterns: dict[tuple[str, str], set[str]] = {}
+    for o in DATASET.baseline:
+        patterns.setdefault((o.model, o.media_name), set()).add(o.pattern)
+    for (_, media_name), seen in patterns.items():
+        continuous = media_name.endswith("X1")
+        assert seen == ({"T01", "T02", "T03"} if continuous else {"T01"}), media_name
+    for model, family in FAMILIES.items():
+        observed = {o.media for o in DATASET.baseline if o.model == model}
+        assert set(DOCUMENTED_PINS[family]) <= observed, model
+
+
+def test_functional_profiles_are_complete() -> None:
+    patterns: dict[tuple[str, str], set[str]] = {}
+    for o in DATASET.functional:
+        patterns.setdefault((o.model, o.profile), set()).add(o.pattern)
+    assert all(seen == {"T01", "T02", "T03"} for seen in patterns.values())
+    # mirror, no-cut and quality are observed on every driver set.
+    for profile in ("mirror", "no-cut", "quality"):
+        assert {m for m, p in patterns if p == profile} == set(FAMILIES)
+
+
+@pytest.mark.parametrize("observation", DATASET.baseline, ids=ident)
+def test_baseline_is_internally_consistent(observation: BaselineObservation) -> None:
+    o = observation
+    assert o.head_pins == HEAD_PINS[FAMILIES[o.model]]
+    assert 0 <= o.first_active_bit <= o.last_active_bit < o.head_pins
+    assert o.last_active_bit - o.first_active_bit + 1 == o.active_width
+    assert o.active_height > 0
+    assert o.observed_orientation == "mirror-horizontal"
+
+
+def test_identical_captures_have_identical_observations() -> None:
+    seen: dict[str, object] = {}
+    for o in DATASET.observations:
+        if isinstance(o, BaselineObservation):
+            value: object = (
+                o.media_name,
+                o.pattern,
+                o.head_pins,
+                o.first_active_bit,
+                o.last_active_bit,
+                o.active_width,
+                o.active_height,
+            )
+        elif isinstance(o, FunctionalObservation):
+            value = (o.profile, o.pattern, o.observed_compression, o.raster_relationship)
+        else:
+            value = (o.case, o.observed_sequence)
+        assert seen.setdefault(o.capture_sha256, value) == value, o.ident
+
+
+def test_each_input_image_belongs_to_one_page_and_pattern() -> None:
+    owners: dict[str, set[tuple[str, str]]] = {}
+    for o in DATASET.baseline:
+        owners.setdefault(o.input_png_sha256, set()).add((o.media_name, o.pattern))
+    assert all(len(pages) == 1 for pages in owners.values())
+
+
+@pytest.mark.parametrize("observation", DATASET.functional, ids=ident)
+def test_functional_is_internally_consistent(observation: FunctionalObservation) -> None:
+    o = observation
+    assert (o.observed_compression == 2) == (o.profile == "compressed")
+    assert (o.raster_relationship == "horizontal-mirror") == (o.profile == "mirror")
+    if o.profile == "compressed":
+        # The drivers offer TIFF compression only where the references document it
+        # (raster-protocol.md §4.3). The converse is not inferred (D27-NOINFER).
+        assert o.model in COMPRESSION_DOCUMENTED
+
+
+def test_multipage_sequences() -> None:
+    assert {o.observed_sequence for o in DATASET.multipage} == {"ABC", "AAA", "AABBCC"}
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        pytest.param(lambda raw: raw.pop("review_required"), id="missing-key"),
+        pytest.param(
+            lambda raw: raw["baseline_observations"][0].update(evidence="H"), id="not-black-box"
+        ),
+        pytest.param(
+            lambda raw: raw["baseline_observations"][0].update(hardware_verified=True),
+            id="claims-hardware",
+        ),
+        pytest.param(
+            lambda raw: raw["functional_observations"][0].update(observed_compression=1),
+            id="reserved-compression",
+        ),
+        pytest.param(
+            lambda raw: raw["multipage_observations"][0].update(model="QL-9999"),
+            id="unknown-model",
+        ),
+    ],
+)
+def test_loader_rejects_unreviewed_structure(
+    tmp_path: Path, mutation: Callable[[dict[str, Any]], object]
+) -> None:
+    raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    mutation(raw)
+    path = tmp_path / "observations.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(DatasetError):
+        load(path)
+
+
+# ---------------------------------------------------------------------------------------------
+# 2. Dispositions
+# ---------------------------------------------------------------------------------------------
+
+
+def test_every_observation_has_one_disposition() -> None:
+    dispositions = Counter(review(o).disposition for o in DATASET.observations)
+    assert dispositions == EXPECTED_DISPOSITIONS
+    assert sum(dispositions.values()) == 624
+
+
+def test_reason_totals() -> None:
+    reasons = Counter(
+        (section(o), reason) for o in DATASET.observations for reason in review(o).reasons
+    )
+    assert reasons == EXPECTED_REASONS
+
+
+def test_conflicts_are_the_reviewed_ones() -> None:
+    conflicts = {
+        (o.model, o.media_name): review(o).reasons
+        for o in DATASET.baseline
+        if review(o).disposition is Disposition.CONFLICTING
+    }
+    assert conflicts == EXPECTED_CONFLICTS
+
+
+@pytest.mark.parametrize(
+    ("raw", "bbox"),
+    [
+        (bytes.fromhex("8000"), (0, 0, 1, 1)),
+        (bytes.fromhex("0100"), (7, 0, 8, 1)),
+        (bytes.fromhex("0080"), (8, 0, 9, 1)),
+    ],
+)
+def test_bit_numbering_is_the_laboratory_decoders(raw: bytes, bbox: tuple[int, ...]) -> None:
+    # BR-Q18: the laboratory verified its decoder with Pillow, Image.frombytes("1", (16, 1), raw):
+    # bit 0 is the MSB of the first byte (A1). These tests count positions the same way.
+    assert Image.frombytes("1", (16, 1), raw).getbbox() == bbox
+    assert line_range(raw) == (bbox[0], bbox[2] - 1)
+
+
+def test_no_driver_puts_the_left_margin_at_bit_zero() -> None:
+    # BR-C21, resolved by D27-ORI: on every documented asymmetric layout, in all 12 driver sets,
+    # Brother's "right" margin is at raster bit 0 (A1). Not one observation has the "left" one.
+    placements = Counter(
+        placement(o, pins) for o in DATASET.baseline if (pins := documented_pins(o)) is not None
+    )
+    assert placements == {Placement.RIGHT: 311, Placement.SYMMETRIC: 51, Placement.NEITHER: 27}
+
+
+def test_documented_tables_match_the_prent_catalogue() -> None:
+    # The review compares observations with the same values Prent implements.
+    for model in IMPLEMENTED_MODELS:
+        family = FAMILIES[model]
+        for media in IMPLEMENTED_MEDIA:
+            geometry = resolve(model, media).geometry
+            pins = geometry.pins
+            layout = (pins.left_margin_pins, pins.print_pins, pins.right_margin_pins)
+            assert layout == DOCUMENTED_PINS[family][media]
+            assert get_model(model).family.head_pins == HEAD_PINS[family]
+            if media not in CONTINUOUS:
+                assert geometry.printable_area.length_dots == PRINTABLE_LENGTH[media]
+
+
+# ---------------------------------------------------------------------------------------------
+# 3 and 4. Geometry, bit order and orientation of the implemented combinations
+# ---------------------------------------------------------------------------------------------
+
+GEOMETRY_CASES = [
+    o for o in DATASET.baseline if o.model in IMPLEMENTED_MODELS and o.media in IMPLEMENTED_MEDIA
+]
+
+
+def probe_image(width: int, length: int) -> Image.Image:
+    """An independent input: row 0 has only column 0 black, every other row is black.
+
+    The black rows show the print-area range; row 0 shows where logical column 0 lands.
+    """
+    image = Image.new("1", (width, length), 0)
+    image.paste(1, (1, 0, width, 1))
+    return image
+
+
+def line_range(line: bytes) -> tuple[int, int] | None:
+    """First and last set bit position, counted MSB first from the first byte (A1)."""
+    value = int.from_bytes(line, "big")
+    if not value:
+        return None
+    bits = 8 * len(line)
+    return bits - value.bit_length(), bits - (value & -value).bit_length()
+
+
+def raster_metrics(lines: Sequence[bytes]) -> tuple[int, int, int, int]:
+    """``(first, last, height, column 0)`` in the dataset's terms, from raster line data."""
+    ranges = [r for line in lines if (r := line_range(line)) is not None]
+    column_zero = line_range(lines[0])
+    assert column_zero is not None
+    assert column_zero[0] == column_zero[1]
+    return (
+        min(r[0] for r in ranges),
+        max(r[1] for r in ranges),
+        len(ranges),
+        column_zero[0],
+    )
+
+
+def observed_metrics(o: BaselineObservation) -> tuple[int, int, int, int]:
+    # A2: mirror-horizontal puts the input's column 0 at the last active bit.
+    return (o.first_active_bit, o.last_active_bit, o.active_height, o.last_active_bit)
+
+
+def prepared_probe(o: BaselineObservation) -> PreparedImage:
+    assert o.media is not None
+    combination = resolve(o.model, o.media)
+    length = o.active_height
+    prepared = prepare_image(
+        probe_image(combination.printable_area.width_dots, length), combination
+    )
+    assert prepared.padding_dots == 0  # every observed length is at least the minimum
+    return prepared
+
+
+def packed_lines(prepared: PreparedImage, orientation: RasterOrientation) -> Iterator[bytes]:
+    combination = prepared.combination
+    cache: dict[bytes, bytes] = {}
+    for row in raster_rows(prepared):
+        if row not in cache:
+            cache[row] = pack_raster_line(
+                row,
+                layout=combination.geometry.pins,
+                family=combination.model.family,
+                orientation=orientation,
+            )
+        yield cache[row]
+
+
+def job_raster_lines(job: bytes, count: int) -> list[bytes]:
+    """The data of the *count* ``g`` lines that precede the final ``1A`` of a job."""
+    assert job[-1:] == b"\x1a"
+    block = job[-1 - count * RASTER_LINE : -1]
+    lines = [block[i : i + RASTER_LINE] for i in range(0, len(block), RASTER_LINE)]
+    assert all(line[:3] == b"\x67\x00\x5a" for line in lines)
+    return [line[3:] for line in lines]
+
+
+def consistent_hypotheses(o: BaselineObservation) -> set[str]:
+    prepared = prepared_probe(o)
+    expected = observed_metrics(o)
+    return {
+        hypothesis.name
+        for hypothesis in ORIENTATION_HYPOTHESES
+        if raster_metrics(list(packed_lines(prepared, hypothesis))) == expected
+    }
+
+
+def is_symmetric(o: BaselineObservation) -> bool:
+    pins = documented_pins(o)
+    assert pins is not None
+    return pins[0] == pins[2]
+
+
+@pytest.mark.parametrize("observation", GEOMETRY_CASES, ids=ident)
+def test_prent_reproduces_observed_geometry(observation: BaselineObservation) -> None:
+    """Prent reproduces the observation under exactly the hypotheses named here.
+
+    Width and bit order leave only MSB first; the mirrored input leaves column 0 at the
+    last-byte end; the margin at bit 0 is Brother's "right" one wherever the margins differ.
+    """
+    consistent = consistent_hypotheses(observation)
+    assert consistent == ({"H-LLM", "H-RLM"} if is_symmetric(observation) else {"H-RLM"})
+
+
+@pytest.mark.parametrize(
+    "observation", [o for o in GEOMETRY_CASES if o.media in CONTINUOUS], ids=ident
+)
+def test_production_encoder_reproduces_observed_geometry(observation: BaselineObservation) -> None:
+    # End to end through the job encoder (continuous media only, as implemented in #23).
+    prepared = prepared_probe(observation)
+    for name in consistent_hypotheses(observation):
+        settings = RasterJobSettings(
+            orientation=orientation_hypothesis(name), cutter=CUT_EACH_LABEL, printer_recovery=True
+        )
+        job = encode_prepared_image(prepared, settings)
+        lines = job_raster_lines(job, prepared.length_dots)
+        assert raster_metrics(lines) == observed_metrics(observation)
+
+
+@pytest.mark.parametrize("observation", GEOMETRY_CASES, ids=ident)
+def test_implementation_rule_reproduces_the_drivers(observation: BaselineObservation) -> None:
+    """``H-RLM`` (D27-ORI) reproduces every implemented layout of the OEM drivers; ``H-LLM``
+    only the symmetric ones, where the two give identical bytes.
+
+    The OEM driver's raster output is the reference (D27-ORI): physical prints are integration
+    tests, not part of this check.
+    """
+    consistent = consistent_hypotheses(observation)
+    assert "H-RLM" in consistent
+    assert ("H-LLM" in consistent) is is_symmetric(observation)
+    assert review(observation).disposition is Disposition.APPLICABLE
+
+
+# ---------------------------------------------------------------------------------------------
+# 5. Driver options that leave the raster unchanged
+# ---------------------------------------------------------------------------------------------
+
+INVARIANT_CASES = [o for o in DATASET.functional if review(o).disposition is Disposition.APPLICABLE]
+
+
+def asymmetric_label(width: int, length: int) -> Image.Image:
+    """An independent 62 mm input with no symmetry: a diagonal and a solid corner block."""
+    image = Image.new("1", (width, length), 1)
+    for y in range(length):
+        image.putpixel((y * (width - 1) // (length - 1), y), 0)
+    image.paste(0, (0, 0, 40, 24))
+    return image
+
+
+@pytest.mark.parametrize("observation", INVARIANT_CASES, ids=ident)
+def test_option_changes_control_codes_only(observation: FunctionalObservation) -> None:
+    assert observation.raster_relationship == "unchanged"
+    assert observation.observed_compression == 0
+    combination = resolve(observation.model, "62")
+    prepared = prepare_image(
+        asymmetric_label(combination.printable_area.width_dots, 150), combination
+    )
+    for hypothesis in ORIENTATION_HYPOTHESES:
+        baseline = RasterJobSettings(
+            orientation=hypothesis, cutter=CUT_EACH_LABEL, printer_recovery=True
+        )
+        if observation.profile == "no-cut":
+            variant = replace(baseline, cutter=NO_CUT)
+        else:
+            assert observation.profile == "feed-10mm"
+            variant = replace(baseline, margin_dots=FEED_10MM_DOTS)
+        reference = encode_prepared_image(prepared, baseline)
+        changed = encode_prepared_image(prepared, variant)
+        assert changed != reference
+        lines = prepared.length_dots
+        assert job_raster_lines(changed, lines) == job_raster_lines(reference, lines)

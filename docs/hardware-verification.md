@@ -11,10 +11,12 @@ verify. The Brother QL model and media catalogue (issue #19) is unit-tested agai
 documented values only. The uncompressed raster encoder (issue #23) is byte-tested under named
 orientation hypotheses only. BR-HW01 diagnostics have started on a QL-820NWB with 62 mm
 continuous tape (issue #25, records below). From them, and from the shared DK mechanical geometry
-(D25-MECH), the maintainer approved `H-LLM` as the QL-820NWB production orientation (D25-ORI):
-print-verified [H] on 62 mm continuous tape only; the margin side for asymmetric media is
-mechanically derived [D], not print-verified. BR-HW01 is **partly resolved**, and the encoder
-still requires an explicit hypothesis. Nothing is verified for QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
+(D25-MECH), the maintainer first approved `H-LLM` for QL-820NWB (D25-ORI). On 2026-12-06 that
+was superseded by D27-ORI (issue #27): `H-RLM` is the implementation rule, with the official
+drivers' raster output [B] as the reference. The physical orientation of the head is irrelevant
+to that decision. The 62 mm prints below are consistent with it, and further prints are
+ordinary integration tests, not an approval gate. No record below changes. The encoder still
+requires an explicit orientation; no driver applies the rule yet. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
 QL-700 die-cut margin, BR-C07) remain open.
 
 ## Rules
@@ -220,8 +222,8 @@ explicit hypothesis and BR-HW01 is open.
 
 | Model | Column-0 end (`y`) | Bit order (`z`) | Margin side (`x`) | Evidence | State |
 |---|---|---|---|---|---|
-| QL-820NWB | `L` [H] | `M` [H] | `L` [D] | 62 mm, 2026-12-05: `H-LFM` label (F mirrored) and `H-LLM` label (F normal, the confirmation); O1 confirmed, O4 stripes and combs agree. Margin side derived from the shared DK geometry (D25-MECH) and O2; conflicting external reports kept as [X] | **`H-LLM` approved** (maintainer decisions D25-ORI, 2026-12-06): print-verified on 62 mm continuous; asymmetric media mechanically derived, not print-verified. `ALN-1` on narrow tape is a future validation task, not a prerequisite |
-| QL-700 | — | — | — | None | Not tested |
+| QL-820NWB | `L` [H] | `M` [H] | `R` [B] (D27-ORI; the derived `L` [D] is superseded) | 62 mm, 2026-12-05: `H-LFM` label (F mirrored) and `H-LLM` label (F normal, the confirmation; byte-identical to `H-RLM`); O1 confirmed, O4 stripes and combs agree. Margin side from the official drivers' raster output, 311 asymmetric observations [B] | **`H-RLM` is the implementation rule** (D27-ORI, 2026-12-06). The 62 mm prints are consistent with it. `ALN-1` on 29 mm is an ordinary integration test |
+| QL-700 | `L` [B] | `M` [B] | `R` [B] | No print; official driver output only | `H-RLM` by D27-ORI; prints are integration tests |
 
 Print-verified conclusions for QL-820NWB [H] (D25-ORI): the documented feed order holds
 (raster line 0 is printed first); under the viewing convention the first raster byte drives
@@ -229,14 +231,14 @@ the right-hand end of the head; logical column 0 belongs at the last-byte end; b
 first. On 62 mm both documented margins are 12 pins, so `H-LLM` and `H-RLM` give identical bytes
 there and the margin letter cannot be read from these labels.
 
-Mechanically derived margin side [D] (D25-MECH, [models-and-media.md §6.2.1](protocols/brother/models-and-media.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)):
+Mechanically derived margin side [D], **superseded by D27-ORI** and kept as a record (D25-MECH, [models-and-media.md §6.2.1](protocols/brother/models-and-media.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)):
 DK rolls are left-registered seen from the front, and labels exit printed side down. Turned
 over to the reading position, the reference edge stays on the left, which is the last-byte end
 (O2). Narrow media lie against the reference edge, so the small documented margin (Brother's
 "right", 6 pins on `29`) is at the last byte and the "left" margin at the first byte: margin
 letter `L`. On `29`, `H-LLM` puts the print area at positions 408–713 from the first byte, on
-the tape. This is not a narrow-media print; `BR-HW01-ALN-1` on narrow tape stays a future
-validation task.
+the tape. This is not a narrow-media print, and the OEM raster output contradicts it
+(BR-C21); D27-ORI withdrew the letter `L`.
 
 Conflicting external evidence [X], recorded and not authoritative: reports for
 `thermal-label/brother-ql` (reviewed at `9179984d15a7a3189231de01b1b972fa24da7eec`) indicate
@@ -244,12 +246,22 @@ the opposite letter. Issue #2 (QL-800, 29 mm) reports a blank label with Brother
 at the first byte and a working one with the right margin there; commit `c962258f39` (QL-820NWBc,
 die-cut 29×90) reports content at the tape edge with no margin at the first byte. Their encoder
 was checked: its "left" margin is the first transmitted byte, so this is not a naming
-difference. The conflict is unexplained and is why the narrow-media validation is kept.
+difference. These reports agree with the OEM driver output and with D27-ORI.
 
-The QL-820NWB result is not evidence for QL-700 or any other model: the shared mechanical
-properties apply to the QL DK family, but byte and bit order must be established per model
-(AGENTS.md §13). The encoder is unchanged: it still has no default orientation, and no driver
-uses `H-LLM` yet.
+Black-box evidence [B], issue #27, not a hardware result: all 12 official Brother
+Linux driver sets observed in Prent's laboratory, QL-820NWB's included, put Brother's "right"
+margin at raster bit 0 on every asymmetric layout, for example positions 6 to 311 on `29`
+([protocols/brother/blackbox-reference.md §7](protocols/brother/blackbox-reference.md#7-orientation-issue-25-reassessed-decision-d27-ori)).
+Only `H-RLM` reproduces them. The same observations agree with the print-verified components:
+column 0 at the last-byte end and MSB first. They contradict only the derived margin letter
+(BR-C21). The maintainer resolved it on that evidence (D27-ORI, BR-Q19): `H-RLM` is the
+implementation rule, because Prent must produce raster data equivalent to the OEM driver's
+for equivalent inputs. `BR-HW01-ALN-1` on 29 mm and QL-700 prints are ordinary integration
+tests. A print that disagreed with the OEM output would be recorded as a new finding.
+
+The QL-820NWB prints are not evidence for QL-700 or any other model (AGENTS.md §13). The rule
+rests, per model, on that model's OEM driver output (the 12 models of the dataset). The encoder
+is unchanged: it still has no default orientation, and no driver applies `H-RLM` yet.
 
 ## Device-file transport
 
