@@ -699,9 +699,9 @@ data = encode_prepared_image(prepared, settings)  # bytes; nothing is sent
 How a logical image column reaches a head pin is unresolved (BR-C03, BR-C12) and is settled
 only by hardware test patterns (D4-ORI, BR-HW01). The encoder therefore never chooses an
 orientation: every packing function and `RasterJobSettings` require a `RasterOrientation`, and
-there is no default. The maintainer has approved `H-LLM` for QL-820NWB (D25-ORI, partial
-BR-HW01): print-verified on 62 mm continuous media, margin side for other widths mechanically
-derived (D25-MECH). No other model has an approved orientation, and no code applies one yet.
+there is no default. The maintainer has decided the orientation rule `H-RLM` (D27-ORI): the
+official drivers' raster output is the reference, and the 62 mm QL-820NWB prints are consistent
+with it. No code applies the rule yet; the driver will.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -859,10 +859,10 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **No driver.** Prent ships no driver, so it cannot print on its own. The Brother QL model
   and media catalogue (issue #19), image preparation (#21) and the raster encoder (#23) are
   not wired into a driver or print path.
-- **Raster orientation is a hypothesis.** The encoder places the image on the head, and packs
-  bits, only under an explicitly chosen `RasterOrientation`. Which of the eight hypotheses is
-  physically right is BR-HW01. It is approved only for QL-820NWB (`H-LLM`, D25-ORI):
-  print-verified on 62 mm, margin side mechanically derived; QL-700 is open. The
+- **Raster orientation is explicit.** The encoder places the image on the head, and packs
+  bits, only under an explicitly chosen `RasterOrientation`. The rule is decided (`H-RLM`,
+  D27-ORI, from the official drivers' raster output) but not yet applied by any code; physical
+  prints are integration tests. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
 - **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only,

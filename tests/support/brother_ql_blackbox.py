@@ -13,12 +13,14 @@ review:
   be compared with the documentation, not with itself;
 - :func:`review` gives each of the 624 observations exactly one disposition with its reasons.
 
-Interpretation assumptions (blackbox-reference.md §3, BR-Q18), not stated by the export:
+Coordinates (blackbox-reference.md §3; BR-Q18, confirmed by the laboratory 2026-12-06):
 
 - A1: bit positions count along the uncompressed raster line in transmission order, position
   0 being the most significant bit of the first data byte.
-- A2: ``mirror-horizontal`` means the input image's column 0 lies at ``last_active_bit``.
-- A3: the laboratory's media and model names map to Prent identifiers as in
+- A2: ``mirror-horizontal`` reverses the image columns, not the raster row order: the input
+  image's column 0 lies at ``last_active_bit``.
+- A3 (a name correspondence, not confirmed by the export): the laboratory's media and model
+  names map to Prent identifiers as in
   :data:`MEDIA_NAMES` and :data:`MODEL_NAMES` (a name correspondence [D], BR-Q02).
 
 Test support only: nothing here is imported by ``src/prent``.
@@ -561,11 +563,10 @@ class Disposition(enum.StrEnum):
     CONFLICTING = "conflicting"
     """Contradicts a documented value [M] or a recorded Prent decision; recorded, not resolved."""
     DEFERRED = "deferred"
-    """Consistent with the documentation, but concerns a model, media or feature Prent does not
-    implement yet."""
+    """Not contradicted, but concerns a model, media, identifier or feature Prent does not
+    implement or document yet."""
     EXCLUDED = "excluded"
-    """Never a basis for Prent behaviour: outside Prent's scope, or a driver offering that no
-    reference documents."""
+    """Never a basis for Prent behaviour: outside Prent's scope as a printer SDK."""
 
 
 class Reason(enum.StrEnum):
@@ -573,19 +574,22 @@ class Reason(enum.StrEnum):
 
     A_GEOMETRY = "A-GEOMETRY"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
-    C_D25_MARGIN = "C-D25-MARGIN"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
+    C_PINS_XREF = "C-PINS-XREF"
+    C_LENGTH_XREF = "C-LENGTH-XREF"
     D_NOT_IMPLEMENTED = "D-NOT-IMPLEMENTED"
+    D_NO_IDENTIFIER = "D-NO-IDENTIFIER"
+    D_UNDOCUMENTED = "D-UNDOCUMENTED"
     D_COMPRESSION = "D-COMPRESSION"
     D_QUALITY = "D-QUALITY"
     D_MULTIPAGE = "D-MULTIPAGE"
-    X_NO_IDENTIFIER = "X-NO-IDENTIFIER"
-    X_UNDOCUMENTED = "X-UNDOCUMENTED"
     X_MIRROR = "X-MIRROR"
 
 
-_CONFLICT_REASONS = frozenset({Reason.C_D25_MARGIN, Reason.C_PINS, Reason.C_LENGTH})
+_CONFLICT_REASONS = frozenset(
+    {Reason.C_PINS, Reason.C_LENGTH, Reason.C_PINS_XREF, Reason.C_LENGTH_XREF}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,27 +607,40 @@ def review(observation: Observation) -> Review:
     return Review(Disposition.DEFERRED, (Reason.D_MULTIPAGE,))
 
 
+def cross_reference_pins(observation: BaselineObservation) -> Pins | None:
+    """For a page the model's reference does not list: the layout documented for that media by
+    another family with the same head width, if one lists it."""
+    media = observation.media
+    if media is None:
+        return None
+    family = FAMILIES[observation.model]
+    for other, pins in DOCUMENTED_PINS.items():
+        if other != family and HEAD_PINS[other] == HEAD_PINS[family] and media in pins:
+            return pins[media]
+    return None
+
+
 def _review_baseline(observation: BaselineObservation) -> Review:
     media = observation.media
     if media is None:
-        return Review(Disposition.EXCLUDED, (Reason.X_NO_IDENTIFIER,))
+        # No compatibility identifier yet; nothing documents its pins (BR-Q02).
+        return Review(Disposition.DEFERRED, (Reason.D_NO_IDENTIFIER,))
     family = FAMILIES[observation.model]
-    if media not in DOCUMENTED_MEDIA[family]:
-        return Review(Disposition.EXCLUDED, (Reason.X_UNDOCUMENTED,))
-    pins = DOCUMENTED_PINS[family][media]
+    documented = media in DOCUMENTED_MEDIA[family]
+    pins = DOCUMENTED_PINS[family][media] if documented else cross_reference_pins(observation)
+    if pins is None:
+        return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
     reasons: list[Reason] = []
-    where = placement(observation, pins)
-    if where is Placement.NEITHER:
-        reasons.append(Reason.C_PINS)
+    if placement(observation, pins) is Placement.NEITHER:
+        reasons.append(Reason.C_PINS if documented else Reason.C_PINS_XREF)
     length = PRINTABLE_LENGTH.get(media)
     if length is not None and observation.active_height != length:
-        reasons.append(Reason.C_LENGTH)
-    # D25-ORI derives Brother's "left" margin at the first byte for QL-820NWB. Every observation
-    # of a documented asymmetric layout tests that derivation, whatever else conflicts.
-    if observation.model == "QL-820NWB" and pins[0] != pins[2] and where is not Placement.LEFT:
-        reasons.append(Reason.C_D25_MARGIN)
+        reasons.append(Reason.C_LENGTH if documented else Reason.C_LENGTH_XREF)
     if reasons:
         return Review(Disposition.CONFLICTING, tuple(reasons))
+    if not documented:
+        # Consistent with another reference, but not documented for this model (D7-Q05).
+        return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
     if observation.model in IMPLEMENTED_MODELS and media in IMPLEMENTED_MEDIA:
         return Review(Disposition.APPLICABLE, (Reason.A_GEOMETRY,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))

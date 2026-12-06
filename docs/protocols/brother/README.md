@@ -10,9 +10,9 @@ media registry for QL-700 and QL-820NWB with seven monochrome media (issue
 [#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`), image
 preparation (#21), and uncompressed single-page raster encoding for continuous media under
 explicit, unverified orientation hypotheses, with BR-HW01 diagnostic payloads (#23). No status
-decoding or printing is implemented. The raster orientation is print-verified only for
-QL-820NWB on 62 mm continuous tape (#25), and black-box observations of the official drivers
-contradict its derived margin side (#27, BR-C21).
+decoding or printing is implemented. The raster orientation is decided (D27-ORI, #27): `H-RLM`
+is the implementation rule, with the official drivers' raster output as the reference; the
+62 mm QL-820NWB prints (#25) are consistent with it.
 
 These pages contain **no copied text, tables, screenshots or diagrams** from Brother's manuals.
 The numbers in them are factual values (byte codes, dot counts) re-arranged by Prent per
@@ -128,7 +128,7 @@ Every finding in this directory carries one of these tags:
 | **[H]** | Hardware observation by Prent: a physical print or a direct physical observation recorded in [hardware-verification.md](../../hardware-verification.md). First records: QL-820NWB, issue #25 |
 | **[E]** | External implementation reference: what a reviewed, permissively licensed implementation does or documents ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
 | **[X]** | External hardware observation reported by another project or its users, unverified by Prent ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
-| **[B]** | Black-box observation by Prent: what an official Brother driver emits, observed in Prent's laboratory ([blackbox-reference.md](blackbox-reference.md)). Evidence about driver output, not a manufacturer specification and never hardware verification. Does not establish support, and a missing driver option establishes nothing. A conflict with [M], [D] or [H] is recorded, not resolved by choosing a side. *Proposed in issue #27, awaiting maintainer approval (BR-Q21)* |
+| **[B]** | Black-box observation by Prent: what an official Brother driver emits, observed in Prent's laboratory ([blackbox-reference.md](blackbox-reference.md)). Evidence about driver output, not a manufacturer specification and never hardware verification. Does not establish support, and a missing driver option establishes nothing. A conflict with [M], [D] or [H] is recorded, not resolved by choosing a side. *Approved by the maintainer 2026-12-06 (issue #27, D27-BB)* |
 | **[T]** | Tusj regression observation (tusj-compatibility.md §5.4): compared here, never used as a source |
 | **[U]** | Unresolved: undocumented, ambiguous or conflicting. Needs a decision, more documentation or hardware |
 

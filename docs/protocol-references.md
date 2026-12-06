@@ -17,7 +17,8 @@ adds uncompressed single-page raster encoding for continuous media on those two 
 (`commands.py`, `raster.py`, `job.py`), from the command values summarised in
 [raster-protocol.md](protocols/brother/raster-protocol.md); raster orientation is not
 established (BR-HW01). Status decoding and execution are not implemented yet. Issue #27 adds the
-black-box reference dataset below as test evidence only; no runtime value comes from it.
+black-box reference dataset below as test evidence; no runtime value comes from it yet. On its
+evidence the maintainer decided the raster orientation rule `H-RLM` (D27-ORI).
 
 ## Entry format
 
@@ -112,7 +113,7 @@ verification. Review, provenance and regeneration:
 
 | ID | Fixture | Content | Produced by | Schema | SHA-256 | Reviewed for |
 |---|---|---|---|---|---|---|
-| `PRENT-LAB-BB1` | `tests/fixtures/brother_ql/blackbox/observations.json` | 624 conformant observations (417 baseline geometry, 153 functional, 54 multi-page) of 12 official Brother Linux driver sets: QL-550/570/580N/650TD/700/1050/1060N/800/810W/820NWB/1100/1110NWB | `prent-lab`, `make reference` → `exports/prent-ci/observations.json`, exported 2026-12-06 | 1, `review_required: true` | `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf` | Every observation against the pin tables, die-cut lengths, compression support and decisions in `protocols/brother/`; BR-C21 to BR-C25 |
+| `PRENT-LAB-BB1` | `tests/fixtures/brother_ql/blackbox/observations.json` | 624 conformant observations (417 baseline geometry, 153 functional, 54 multi-page) of 12 official Brother Linux driver sets: QL-550/570/580N/650TD/700/1050/1060N/800/810W/820NWB/1100/1110NWB | `prent-lab`, `make reference` → `exports/prent-ci/observations.json`, exported 2026-12-06 | 1, `review_required: true` | `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf` | Every observation against the pin tables, die-cut lengths, compression support and decisions in `protocols/brother/`; BR-C21 (resolved by D27-ORI), BR-C22 to BR-C26 |
 
 No raw capture, command stream or driver material is committed; captures appear only as SHA-256
 digests. Driver package versions are recorded in the laboratory, not here (V-6).

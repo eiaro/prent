@@ -2,7 +2,8 @@
 
 The dataset holds [B] observations of what 12 official Brother Linux driver sets emit. It is
 neither a manufacturer specification [M] nor hardware verification [H]. The review, the
-interpretation assumptions A1-A3 and every disposition are explained in
+coordinates A1-A2 (confirmed by the laboratory, BR-Q18), the name mapping A3 and every
+disposition are explained in
 docs/protocols/brother/blackbox-reference.md; tests/support/brother_ql_blackbox.py holds the
 executable review rules.
 
@@ -15,8 +16,9 @@ What is tested:
 3. Applicable geometry: for the implemented models and media, Prent's catalogue, preparation
    and encoder, fed with independently generated images, reproduce the observed raster range,
    bit order and column order, and only under the orientation hypotheses named here.
-4. Conflicts with decision D25-ORI are pinned: under ``H-LLM``, the approved QL-820NWB
-   orientation, Prent places asymmetric media where no official driver does.
+4. Orientation (D27-ORI): ``H-RLM``, the implementation rule, reproduces the OEM drivers'
+   raster output on every implemented QL-700 and QL-820NWB layout; ``H-LLM`` only on the
+   symmetric ones, where the two are byte-identical.
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
    raster line, as the drivers' "no-cut" and "feed-10mm" profiles do.
 
@@ -82,19 +84,19 @@ DATASET = load()
 # reviewed again before these numbers are updated.
 EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 35,
-    Disposition.CONFLICTING: 60,
-    Disposition.DEFERRED: 465,
-    Disposition.EXCLUDED: 64,
+    Disposition.APPLICABLE: 50,
+    Disposition.CONFLICTING: 47,
+    Disposition.DEFERRED: 491,
+    Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
-    ("baseline", Reason.A_GEOMETRY): 23,
-    ("baseline", Reason.C_D25_MARGIN): 24,
+    ("baseline", Reason.A_GEOMETRY): 38,
     ("baseline", Reason.C_LENGTH): 10,
     ("baseline", Reason.C_PINS): 27,
-    ("baseline", Reason.D_NOT_IMPLEMENTED): 306,
-    ("baseline", Reason.X_NO_IDENTIFIER): 18,
-    ("baseline", Reason.X_UNDOCUMENTED): 10,
+    ("baseline", Reason.C_LENGTH_XREF): 2,
+    ("baseline", Reason.C_PINS_XREF): 8,
+    ("baseline", Reason.D_NOT_IMPLEMENTED): 314,
+    ("baseline", Reason.D_NO_IDENTIFIER): 18,
     ("functional", Reason.A_RASTER_INVARIANT): 12,
     ("functional", Reason.D_COMPRESSION): 21,
     ("functional", Reason.D_NOT_IMPLEMENTED): 48,
@@ -104,18 +106,9 @@ EXPECTED_REASONS = {
 }
 
 # Every (model, laboratory media) pair with a conflict, and its reasons (blackbox-reference.md
-# §6 and §7; findings BR-C02, BR-C04, BR-C21 to BR-C25).
-_D25 = (Reason.C_D25_MARGIN,)
+# §6; findings BR-C02, BR-C04, BR-C22 to BR-C26). BR-C21 (margin side) is resolved by D27-ORI:
+# its 311 observations are supporting evidence, not conflicts.
 EXPECTED_CONFLICTS: dict[tuple[str, str], tuple[Reason, ...]] = {
-    # BR-C21: QL-820NWB asymmetric media against the derived margin side of D25-ORI.
-    **{
-        ("QL-820NWB", media): _D25
-        for media in (
-            "12X1", "29X1", "38X1", "50X1", "54X1",
-            "12Dia", "17x54", "17x87", "23x23", "24Dia", "29x90", "39x48", "52x29",
-        )
-    },
-    ("QL-820NWB", "29x42"): (Reason.C_LENGTH, Reason.C_D25_MARGIN),
     # BR-C22: 54x29 on the QL-800 family.
     **{(model, "54x29"): (Reason.C_PINS,) for model in ("QL-800", "QL-810W", "QL-820NWB")},
     # BR-C23 and BR-C24: printable length of 60x86 and 29x42.
@@ -123,7 +116,16 @@ EXPECTED_CONFLICTS: dict[tuple[str, str], tuple[Reason, ...]] = {
         (model, media): (Reason.C_LENGTH,)
         for model in ("QL-800", "QL-810W", "QL-820NWB", "QL-1100", "QL-1110NWB")
         for media in ("60x86", "29x42")
-        if (model, media) != ("QL-820NWB", "29x42")
+    },
+    # The same lengths from the QL-700 driver, which V6 does not document for these pages:
+    # compared with the QL800 reference, the other 720-pin family.
+    **{("QL-700", media): (Reason.C_LENGTH_XREF,) for media in ("60x86", "29x42")},
+    # BR-C26: the V6-1296 drivers offer 103 mm pages with the 102 mm layout; only the QL1100
+    # reference documents 103 mm (58 / 1200 / 38).
+    **{
+        (model, media): (Reason.C_PINS_XREF,)
+        for model in ("QL-1050", "QL-1060N")
+        for media in ("103X1", "103x164")
     },
     # BR-C25: 102 mm continuous on 1296-pin heads.
     **{
@@ -326,9 +328,24 @@ def test_conflicts_are_the_reviewed_ones() -> None:
     assert conflicts == EXPECTED_CONFLICTS
 
 
+@pytest.mark.parametrize(
+    ("raw", "bbox"),
+    [
+        (bytes.fromhex("8000"), (0, 0, 1, 1)),
+        (bytes.fromhex("0100"), (7, 0, 8, 1)),
+        (bytes.fromhex("0080"), (8, 0, 9, 1)),
+    ],
+)
+def test_bit_numbering_is_the_laboratory_decoders(raw: bytes, bbox: tuple[int, ...]) -> None:
+    # BR-Q18: the laboratory verified its decoder with Pillow, Image.frombytes("1", (16, 1), raw):
+    # bit 0 is the MSB of the first byte (A1). These tests count positions the same way.
+    assert Image.frombytes("1", (16, 1), raw).getbbox() == bbox
+    assert line_range(raw) == (bbox[0], bbox[2] - 1)
+
+
 def test_no_driver_puts_the_left_margin_at_bit_zero() -> None:
-    # BR-C21: on every documented asymmetric layout, in all 12 driver sets, Brother's "right"
-    # margin is at raster bit 0 (assumption A1). Not one observation has the "left" margin there.
+    # BR-C21, resolved by D27-ORI: on every documented asymmetric layout, in all 12 driver sets,
+    # Brother's "right" margin is at raster bit 0 (A1). Not one observation has the "left" one.
     placements = Counter(
         placement(o, pins) for o in DATASET.baseline if (pins := documented_pins(o)) is not None
     )
@@ -472,21 +489,18 @@ def test_production_encoder_reproduces_observed_geometry(observation: BaselineOb
         assert raster_metrics(lines) == observed_metrics(observation)
 
 
-@pytest.mark.parametrize(
-    "observation", [o for o in GEOMETRY_CASES if o.model == "QL-820NWB"], ids=ident
-)
-def test_d25_production_orientation_against_the_drivers(observation: BaselineObservation) -> None:
-    """``H-LLM`` (D25-ORI) matches the drivers on symmetric media only (BR-C21).
+@pytest.mark.parametrize("observation", GEOMETRY_CASES, ids=ident)
+def test_implementation_rule_reproduces_the_drivers(observation: BaselineObservation) -> None:
+    """``H-RLM`` (D27-ORI) reproduces every implemented layout of the OEM drivers; ``H-LLM``
+    only the symmetric ones, where the two give identical bytes.
 
-    Symmetric 62 mm media are applicable. On asymmetric media ``H-LLM`` puts Brother's "left"
-    margin at the first data byte, where none of the drivers puts it: the observation is a
-    recorded conflict, awaiting the maintainer's decision (BR-Q19), not a failure to fix here.
+    The OEM driver's raster output is the reference (D27-ORI): physical prints are integration
+    tests, not part of this check.
     """
-    verdict = review(observation)
-    matches = "H-LLM" in consistent_hypotheses(observation)
-    assert matches is is_symmetric(observation)
-    expected = Disposition.APPLICABLE if matches else Disposition.CONFLICTING
-    assert verdict.disposition is expected
+    consistent = consistent_hypotheses(observation)
+    assert "H-RLM" in consistent
+    assert ("H-LLM" in consistent) is is_symmetric(observation)
+    assert review(observation).disposition is Disposition.APPLICABLE
 
 
 # ---------------------------------------------------------------------------------------------
