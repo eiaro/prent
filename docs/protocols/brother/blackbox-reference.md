@@ -1,6 +1,8 @@
 # Brother QL black-box reference dataset: review
 
 *Issue [#27](https://github.com/eiaro/prent/issues/27), 2026-12-06.* Reviewed by the agent.
+Dispositions updated for the catalogue expansion of issue
+[#29](https://github.com/eiaro/prent/issues/29) (§13); the observations are unchanged.
 The maintainer decided BR-Q18 to BR-Q21 on 2026-12-06 (§10). PV-05 (driver licence review)
 is still open. The dataset itself is unchanged and keeps `review_required: true`; only the
 maintainer may remove that flag.
@@ -144,12 +146,12 @@ deferred, or conflicting where the documentation contradicts them.
 | Reason | Disposition | Rule |
 |---|---|---|
 | `A-GEOMETRY` | applicable | Implemented model and media; Prent reproduces the geometry under the implementation rule `H-RLM` (D27-ORI, §11) |
-| `A-RASTER-INVARIANT` | applicable | `no-cut` or `feed-10mm` on QL-700 or QL-820NWB: the option changes no raster line, in the drivers or in Prent |
+| `A-RASTER-INVARIANT` | applicable | `no-cut` or `feed-10mm` on a model whose 62 mm geometry Prent implements and whose jobs it encodes: the option changes no raster line, in the drivers or in Prent |
 | `C-PINS` | conflicting | The print area matches the model's documented pin layout in neither direction |
 | `C-LENGTH` | conflicting | Die-cut printable length differs from the documented one |
 | `C-PINS-XREF` | conflicting | Page not documented for the model. Its pins contradict the layout that the other reference with the same head width documents for the media |
 | `C-LENGTH-XREF` | conflicting | As `C-PINS-XREF`, for the printable length |
-| `D-NOT-IMPLEMENTED` | deferred | Documented and consistent; model or media not implemented |
+| `D-NOT-IMPLEMENTED` | deferred | Documented and consistent; model, media or job encoding not implemented (after #29: functional profiles on QL-550, whose jobs the encoder rejects, and on the QL-1100 family, whose 62 mm geometry is unresolved) |
 | `D-NO-IDENTIFIER` | deferred | Page with no compatibility identifier yet (`90X1`, `38x90`); no documented pin layout to compare with |
 | `D-UNDOCUMENTED` | deferred | Page not documented for the model, and consistent with another reference (none in this dataset) |
 | `D-COMPRESSION` | deferred | TIFF compression: Prent never compresses (P25-CMP, D4-CMP) |
@@ -162,11 +164,13 @@ A deferred or conflicting page that no reference documents for the model is stil
 
 ### 5.1 Totals (all 624)
 
+After issue #29 (§13):
+
 | Disposition | Baseline | Functional | Multipage | Total |
 |---|---|---|---|---|
-| applicable | 38 | 12 | 0 | **50** |
+| applicable | 352 | 45 | 0 | **397** |
 | conflicting | 47 | 0 | 0 | **47** |
-| deferred | 332 | 105 | 54 | **491** |
+| deferred | 18 | 72 | 54 | **144** |
 | excluded | 0 | 36 | 0 | **36** |
 | **Total** | **417** | **153** | **54** | **624** |
 
@@ -174,18 +178,23 @@ Reason totals (each observation here has one reason):
 
 | Reason | Count |
 |---|---|
-| `A-GEOMETRY` | 38 |
-| `A-RASTER-INVARIANT` | 12 |
+| `A-GEOMETRY` | 352 |
+| `A-RASTER-INVARIANT` | 45 |
 | `C-PINS` | 27 |
 | `C-LENGTH` | 10 |
 | `C-PINS-XREF` | 8 |
 | `C-LENGTH-XREF` | 2 |
-| `D-NOT-IMPLEMENTED` | 314 baseline + 48 functional |
+| `D-NOT-IMPLEMENTED` | 15 functional |
 | `D-NO-IDENTIFIER` | 18 |
 | `D-COMPRESSION` | 21 |
 | `D-QUALITY` | 36 |
 | `D-MULTIPAGE` | 54 |
 | `X-MIRROR` | 36 |
+
+Issue #29 activated 347 deferred observations: the 314 baseline `D-NOT-IMPLEMENTED` became
+`A-GEOMETRY`, and 33 of the 48 functional ones became `A-RASTER-INVARIANT`. The conflicts are
+unchanged. At the end of issue #27 the totals were 50 applicable, 47 conflicting, 491 deferred
+and 36 excluded; the tables in §5.2 and §5.3 show that state, and §13 the change.
 
 The previous review round (PR #28, first commit) counted 35 applicable, 60 conflicting, 465
 deferred and 64 excluded. The changes are:
@@ -198,7 +207,8 @@ deferred and 64 excluded. The changes are:
 
 ### 5.2 Baseline (417)
 
-Counts are observations. Continuous pages carry three patterns each, die-cut pages one.
+State at the end of issue #27. Issue #29 made every `D-NOT-IMPLEMENTED` row below applicable
+(§13). Counts are observations. Continuous pages carry three patterns each, die-cut pages one.
 
 | Disposition (reason) | Models | Pages | Count |
 |---|---|---|---|
@@ -220,6 +230,8 @@ Counts are observations. Continuous pages carry three patterns each, die-cut pag
 | **Total** | | | **417** |
 
 ### 5.3 Functional (153) and multipage (54)
+
+State at the end of issue #27; for issue #29 see §13.
 
 | Disposition (reason) | Models | Profile or case | Count |
 |---|---|---|---|
@@ -392,38 +404,68 @@ Still open:
 | `test_every_observation_has_one_disposition`, `test_reason_totals`, `test_conflicts_are_the_reviewed_ones` | §5 totals and the full conflict list; every observation is accounted for |
 | `test_bit_numbering_is_the_laboratory_decoders` (3 cases) | The laboratory's Pillow verification of A1, and that the tests count bit positions the same way |
 | `test_no_driver_puts_the_left_margin_at_bit_zero` | The 311 / 51 / 27 placement split across all 389 documented baseline observations, against the documented pin tables |
-| `test_documented_tables_match_the_prent_catalogue` | The review's documented values are those of Prent's catalogue for the implemented combinations |
-| `test_prent_reproduces_observed_geometry` (38 cases) | Every applicable baseline observation. Prent prepares and packs a probe image that the test generates itself, under all eight hypotheses. Exactly the expected ones reproduce the first bit, last bit, height and column-0 position: `H-RLM` alone on asymmetric layouts, `H-LLM` and `H-RLM` on symmetric ones |
-| `test_production_encoder_reproduces_observed_geometry` (36 cases) | The same, through `encode_prepared_image` (continuous media) |
-| `test_implementation_rule_reproduces_the_drivers` (38 cases) | D27-ORI on QL-700 and QL-820NWB: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
-| `test_option_changes_control_codes_only` (12 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
+| `test_documented_tables_match_the_prent_catalogue` | The review's documented values are those of Prent's catalogue for all 208 implemented combinations |
+| `test_prent_reproduces_observed_geometry` (352 cases) | Every applicable baseline observation. Prent prepares and packs a probe image that the test generates itself, under all eight hypotheses. Exactly the expected ones reproduce the first bit, last bit, height and column-0 position: `H-RLM` alone on asymmetric layouts, `H-LLM` and `H-RLM` on symmetric ones |
+| `test_production_encoder_reproduces_observed_geometry` (198 cases) | The same, through `encode_prepared_image` (continuous media; not QL-550, whose jobs the encoder rejects) |
+| `test_implementation_rule_reproduces_the_drivers` (352 cases) | D27-ORI on all 12 models: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
+| `test_catalogued_orientation_reproduces_the_drivers` (352 cases) | Each model's catalogued `raster_orientation` is `H-RLM` and reproduces its driver's output |
+| `test_option_changes_control_codes_only` (45 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
+| `test_catalogue_implements_exactly_the_dataset_models`, `test_supported_exactly_where_the_review_finds_it_implemented` (12), `test_every_unresolved_media_has_conflicting_driver_output`, `test_every_supported_combination_is_observed` (12) | The catalogue and the review agree (§13): supported exactly when documented, implemented and consistent; unresolved only where a conflict exists, rejected as unknown naming the finding; every supported combination covered by the model's own driver output |
 
 The tests encode Prent's own input images; they never compare a fixture value with itself.
 Deferred and excluded observations are only accounted for.
 
 ## 12. Coverage
 
-Model coverage. "Implemented" means that Prent's catalogue and encoder cover the model (#19,
-#23). None of it is a support claim (D19-IDS).
+Model coverage after issue #29. "Implemented" means that Prent's catalogue covers the model
+and its encoder can encode continuous jobs for it (#19, #23, #29). None of it is a hardware
+support claim (D19-IDS).
 
-| Model | Reference [M] | Documented media | [B] pages observed | Implemented in Prent | Hardware [H] |
+| Model | Reference [M] | Documented media | [B] pages observed | Supported in Prent | Hardware [H] |
 |---|---|---|---|---|---|
-| QL-550, QL-570, QL-580N, QL-650TD | V6 | 17 | 18 each (17 documented + `38x90`) | No | None |
-| QL-700 | V6 | 17 | 20 (17 + `38x90`, `29x42`, `60x86`) | Yes: 7 media, continuous encoding | None |
-| QL-1050, QL-1060N | V6 | 20 | 24 each (20 + `38x90`, `90X1`, `103X1`, `103x164`) | No | None |
-| QL-800, QL-810W | QL800 | 20 | 21 each (20 + `38x90`) | No | None |
-| QL-820NWB | QL800 | 20 | 21 (20 + `38x90`) | Yes: 7 media, continuous encoding | 62 mm continuous orientation (#25) |
-| QL-1100, QL-1110NWB | QL1100 | 24 | 25 each (24 + `38x90`) | No | None |
+| QL-550, QL-570, QL-580N, QL-650TD | V6 | 17 | 18 each (17 documented + `38x90`) | 17 media each; QL-550 jobs rejected by the encoder (no `ESC i K`) | None |
+| QL-700 | V6 | 17 | 20 (17 + `38x90`, `29x42`, `60x86`) | 17 media | None |
+| QL-1050, QL-1060N | V6 | 20 | 24 each (20 + `38x90`, `90X1`, `103X1`, `103x164`) | 19 media each (not `102`, BR-C25) | None |
+| QL-800, QL-810W | QL800 | 20 | 21 each (20 + `38x90`) | 17 media each (not `29x42`, `54x29`, `60x86`) | None |
+| QL-820NWB | QL800 | 20 | 21 (20 + `38x90`) | 17 media (as QL-800) | 62 mm continuous orientation (#25) |
+| QL-1100, QL-1110NWB | QL1100 | 24 | 25 each (24 + `38x90`) | 17 media each (not `62`, `62x29`, `62x100`, `23x23`, `102`, `29x42`, `60x86`) | None |
 | QL-500, QL-560, QL-600, QL-710W, QL-720NW, QL-1115NWB | as documented | as documented | Not in the dataset | No | None |
 | QL-1100NWB | none | none | Not in the dataset | No | None |
 
-Media coverage of the implemented combinations:
-
-| Media | QL-700: [M] / [B] / Prent | QL-820NWB: [M] / [B] / Prent / [H] |
-|---|---|---|
-| `62` | Documented / reproduced under `H-LLM` and `H-RLM` / encoded under an explicit hypothesis | Documented / reproduced under `H-LLM` and `H-RLM` / encoded under an explicit hypothesis / print-verified (`H-LLM`, byte-identical to `H-RLM`) |
-| `12`, `29`, `38`, `50`, `54` | Documented / reproduced by the rule `H-RLM` (D27-ORI) / encoded under an explicit orientation | Documented / reproduced by the rule `H-RLM` (D27-ORI) / encoded under an explicit orientation / not printed yet (integration test) |
-| `62x29` | Documented / reproduced under `H-LLM` and `H-RLM` / prepared and packed; die-cut jobs not encoded (BR-C07) | Documented / reproduced under `H-LLM` and `H-RLM` / prepared and packed; die-cut jobs not encoded / not printed |
+Every supported combination has applicable [B] observations from the model's own driver. Die-cut
+and round media are prepared and packed; die-cut jobs are not encoded (BR-C07, #23 scope).
 
 Not in the dataset: `18`, `39x90`, `62red` and the two-colour profile (no driver page), and
 600 dpi output.
+
+## 13. Catalogue expansion (issue #29)
+
+*2026-12-06.* Issue #29 implemented the geometry of every model in the dataset
+([models-and-media.md §9](models-and-media.md#9-catalogue-issue-29)). The dataset is unchanged
+and keeps `review_required: true`. The review rules in `tests/support/brother_ql_blackbox.py`
+now take Prent's scope as the 12 models, the 21 implemented media, the geometry Prent keeps
+unresolved per family (`UNRESOLVED_GEOMETRY`) and the models whose jobs the encoder rejects
+(`ENCODER_REJECTS`: QL-550). A test checks each of these sets against the catalogue.
+
+Newly applicable observations (347):
+
+| From | To | Models | Count |
+|---|---|---|---|
+| `D-NOT-IMPLEMENTED` (baseline) | `A-GEOMETRY` | QL-550, QL-570, QL-580N, QL-650TD, QL-800, QL-810W | 6 × 29 = 174 |
+| `D-NOT-IMPLEMENTED` (baseline) | `A-GEOMETRY` | QL-1050, QL-1060N | 2 × 31 = 62 |
+| `D-NOT-IMPLEMENTED` (baseline) | `A-GEOMETRY` | QL-1100, QL-1110NWB | 2 × 29 = 58 |
+| `D-NOT-IMPLEMENTED` (baseline) | `A-GEOMETRY` | QL-700, QL-820NWB: the 10 die-cut and round pages | 2 × 10 = 20 |
+| `D-NOT-IMPLEMENTED` (functional) | `A-RASTER-INVARIANT` | `no-cut` on QL-570, QL-580N, QL-650TD, QL-800, QL-810W, QL-1050, QL-1060N | 7 × 3 = 21 |
+| `D-NOT-IMPLEMENTED` (functional) | `A-RASTER-INVARIANT` | `feed-10mm` on QL-800, QL-810W, QL-1050, QL-1060N | 4 × 3 = 12 |
+
+Still deferred: `no-cut` on QL-550 (the encoder rejects its jobs) and `no-cut` and `feed-10mm`
+on QL-1100/1110NWB (62 mm unresolved, BR-C02): 15 observations. The functional tests use the
+model's documented cutting: auto cut every label, or cut at end only on QL-650TD (no `ESC i A`).
+
+Every one of the 352 applicable baseline observations is reproduced under `H-RLM`, the rule each
+catalogued model carries, and under no other hypothesis on asymmetric layouts. All 47
+conflicting observations stay conflicting. Their combinations are *unknown* in the catalogue:
+models-and-media.md §9.4 gives the reasoning for each, and why none could be resolved without a
+print or a maintainer decision. No catalogue value is taken from the driver output where it
+contradicts the documentation, and no value is carried over from another model's driver: the
+V-6 byte-identical driver sets support only their own models' combinations.

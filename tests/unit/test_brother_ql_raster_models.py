@@ -253,3 +253,189 @@ def test_models_and_media_are_immutable() -> None:
         model.die_cut_margin_dots = 0  # type: ignore[misc]
     with pytest.raises(TypeError):
         model.family.media_geometry["62"] = model.family.media_geometry["12"]  # type: ignore[index]
+
+
+# ---------------------------------------------------------------------------
+# The 12 black-box models (issue #29)
+# ---------------------------------------------------------------------------
+
+# models-and-media.md §1, §2; raster-protocol.md §4.3, §5: family, head pins, raster line
+# bytes, minimum and maximum continuous length, two-colour, compression.
+PROFILES = {
+    "QL-550": ("V6-720", 720, 90, 295, 11811, Support.UNSUPPORTED, Support.UNSUPPORTED),
+    "QL-570": ("V6-720", 720, 90, 150, 11811, Support.UNSUPPORTED, Support.UNKNOWN),
+    "QL-580N": ("V6-720", 720, 90, 150, 11811, Support.UNSUPPORTED, Support.SUPPORTED),
+    "QL-650TD": ("V6-720", 720, 90, 295, 11811, Support.UNSUPPORTED, Support.UNKNOWN),
+    "QL-700": ("V6-720", 720, 90, 150, 11811, Support.UNSUPPORTED, Support.UNSUPPORTED),
+    "QL-800": ("R101-720", 720, 90, 150, 11811, Support.UNKNOWN, Support.UNSUPPORTED),
+    "QL-810W": ("R101-720", 720, 90, 150, 11811, Support.UNKNOWN, Support.SUPPORTED),
+    "QL-820NWB": ("R101-720", 720, 90, 150, 11811, Support.UNKNOWN, Support.SUPPORTED),
+    "QL-1050": ("V6-1296", 1296, 162, 295, 35433, Support.UNSUPPORTED, Support.SUPPORTED),
+    "QL-1060N": ("V6-1296", 1296, 162, 295, 35433, Support.UNSUPPORTED, Support.SUPPORTED),
+    "QL-1100": ("R100-1296", 1296, 162, 301, 35434, Support.UNSUPPORTED, Support.SUPPORTED),
+    "QL-1110NWB": ("R100-1296", 1296, 162, 301, 35434, Support.UNSUPPORTED, Support.SUPPORTED),
+}
+
+# BR-C07 names QL-500/550/560/570/580N/700; the others use the general value 0.
+DIE_CUT_MARGIN_UNRESOLVED = {"QL-550", "QL-570", "QL-580N", "QL-700"}
+
+
+@pytest.mark.parametrize("model", list(PROFILES))
+def test_profile_of_every_black_box_model(model: str) -> None:
+    family, pins, line_bytes, minimum, maximum, two_color, compression = PROFILES[model]
+    brother_model = get_model(model)
+    capabilities = brother_model.capabilities
+    assert brother_model.family.name == family
+    assert brother_model.family.head_pins == pins == capabilities.max_print_width_dots
+    assert brother_model.family.raster_line_bytes == line_bytes == pins // 8
+    assert capabilities.resolution == Resolution(300, 300)
+    assert (capabilities.min_length_dots, capabilities.max_length_dots) == (minimum, maximum)
+    assert capabilities.two_color is two_color
+    assert capabilities.compression is compression
+    assert capabilities.continuous_media is Support.SUPPORTED
+    assert capabilities.die_cut_media is Support.SUPPORTED
+    assert capabilities.automatic_cutting is Support.SUPPORTED
+    assert capabilities.status_reporting is Support.SUPPORTED
+    assert (brother_model.continuous_margin_min_dots, brother_model.continuous_margin_max_dots) == (
+        35,
+        1500,
+    )
+    if model in DIE_CUT_MARGIN_UNRESOLVED:
+        assert brother_model.die_cut_margin_dots == Unresolved("BR-C07", "BR-HW10")
+    else:
+        assert brother_model.die_cut_margin_dots == 0
+
+
+@pytest.mark.parametrize("model", list(PROFILES))
+def test_every_black_box_model_carries_the_d27_ori_rule(model: str) -> None:
+    """D27-ORI: H-RLM, right margin at the first byte, column 0 at the last byte, MSB first."""
+    orientation = get_model(model).raster_orientation
+    assert orientation is not None
+    assert orientation.name == "H-RLM"
+
+
+def test_list_models_is_the_black_box_set() -> None:
+    assert [model.identifier for model in list_models()] == list(PROFILES)
+
+
+# models-and-media.md §6.2 and §6.3, 1296-pin heads: (pins), printable length or None.
+V6_1296 = {
+    "12": ((1116, 106, 74), None),
+    "29": ((940, 306, 50), None),
+    "38": ((827, 413, 56), None),
+    "50": ((686, 554, 56), None),
+    "54": ((662, 590, 44), None),
+    "62": ((544, 696, 56), None),
+    "17x54": ((1087, 165, 44), 566),
+    "17x87": ((1087, 165, 44), 956),
+    "23x23": ((976, 236, 84), 202),
+    "29x90": ((940, 306, 50), 991),
+    "39x48": ((821, 425, 50), 495),
+    "52x29": ((674, 578, 44), 271),
+    "62x29": ((544, 696, 56), 271),
+    "62x100": ((544, 696, 56), 1109),
+    "102x51": ((76, 1164, 56), 526),
+    "102x152": ((76, 1164, 56), 1660),
+    "d12": ((1046, 94, 156), 94),
+    "d24": ((975, 236, 85), 236),
+    "d58": ((584, 618, 94), 618),
+}
+R100_1296 = {
+    **{
+        media: V6_1296[media]
+        for media in (
+            "12", "29", "38", "50", "54", "17x54", "17x87", "29x90", "39x48", "52x29",
+            "102x51", "102x152", "d12", "d24", "d58",
+        )
+    },
+    "103": ((58, 1200, 38), None),
+    "103x164": ((58, 1200, 38), 1822),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("model", "table"),
+    [
+        ("QL-1050", V6_1296),
+        ("QL-1060N", V6_1296),
+        ("QL-1100", R100_1296),
+        ("QL-1110NWB", R100_1296),
+    ],
+)
+def test_1296_pin_geometry(
+    model: str, table: dict[str, tuple[tuple[int, int, int], int | None]]
+) -> None:
+    """TC-MD-01, TC-MD-05: each 1296-pin family from its own reference."""
+    assert set(get_model(model).family.media_geometry) == set(table)
+    for media, (pins, length) in table.items():
+        geometry = _geometry(model, media)
+        layout = geometry.pins
+        assert (layout.left_margin_pins, layout.print_pins, layout.right_margin_pins) == pins
+        assert layout.total_pins == 1296
+        assert geometry.printable_area == PrintableArea(width_dots=pins[1], length_dots=length)
+
+
+# Documented label arithmetic exceptions (findings.md BR-C05, BR-C20): kept as documented.
+LABEL_ARITHMETIC_EXCEPTIONS = {("R100-1296", "102x51"), ("R100-1296", "103x164")}
+
+
+@pytest.mark.parametrize("model", list(PROFILES))
+def test_reference_arithmetic_of_every_implemented_media(model: str) -> None:
+    brother_model = get_model(model)
+    family = brother_model.family
+    for media, geometry in family.media_geometry.items():
+        area = geometry.printable_area
+        assert geometry.pins.total_pins == family.head_pins, media
+        assert geometry.pins.print_pins == area.width_dots
+        assert geometry.tape_width_dots == area.width_dots + 2 * geometry.width_offset_dots
+        assert (geometry.label_length_dots is None) is (area.length_dots is None)
+        if geometry.label_length_dots is None:
+            continue
+        assert geometry.length_offset_dots is not None
+        assert area.length_dots is not None
+        consistent = (
+            geometry.label_length_dots == area.length_dots + 2 * geometry.length_offset_dots
+        )
+        assert consistent is ((family.name, media) not in LABEL_ARITHMETIC_EXCEPTIONS), media
+
+
+def test_br_c05_and_br_c20_values_are_the_documented_ones() -> None:
+    assert _geometry("QL-1100", "102x51").length_offset_dots == 36  # QL1100; V6 gives 35
+    assert _geometry("QL-1050", "102x51").length_offset_dots == 35
+    assert _geometry("QL-1100", "103x164").label_length_dots == 1941
+    assert _geometry("QL-1100", "103x164").length_offset_dots == 59
+
+
+def test_103_mm_print_information_width() -> None:
+    """ESC i z and status width 104 for 103 mm media (raster-protocol.md §2); every other
+    media sends its nominal width."""
+    assert _geometry("QL-1100", "103").print_information_width_mm == 104
+    assert _geometry("QL-1100", "103x164").print_information_width_mm == 104
+    for model in PROFILES:
+        for media, geometry in get_model(model).family.media_geometry.items():
+            if not media.startswith("103"):
+                assert geometry.print_information_width_mm is None
+
+
+@pytest.mark.parametrize(
+    ("media", "form", "width", "length"),
+    [
+        ("103", MediaForm.CONTINUOUS, 103, None),
+        ("17x54", MediaForm.DIE_CUT, 17, 54),
+        ("62x100", MediaForm.DIE_CUT, 62, 100),
+        ("102x152", MediaForm.DIE_CUT, 102, 152),
+        ("103x164", MediaForm.DIE_CUT, 103, 164),
+        ("d12", MediaForm.ROUND, 12, 12),
+        ("d24", MediaForm.ROUND, 24, 24),
+        ("d58", MediaForm.ROUND, 58, 58),
+    ],
+)
+def test_added_media_physical_definition(
+    media: str, form: MediaForm, width: int, length: int | None
+) -> None:
+    """TC-MD-01: nominal sizes by which the references name the media."""
+    definition = get_media(media)
+    assert definition.form is form
+    assert definition.width_mm == width
+    assert definition.length_mm == length
+    assert definition.colors == (Color.BLACK,)

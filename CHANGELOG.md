@@ -324,6 +324,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applicable geometry and leave the raster unchanged under the cutter and feed settings. The
   issue #27 design decisions for copies, feed, padding and driver equivalence (D27-COPY to
   D27-NOINFER) are recorded. No runtime code changes.
+- Brother QL catalogue expansion (issue #29): model profiles for the 12 models of the black-box
+  reference dataset (QL-550, QL-570, QL-580N, QL-650TD, QL-700, QL-800, QL-810W, QL-820NWB,
+  QL-1050, QL-1060N, QL-1100, QL-1110NWB), each from its own reference, and 21 media (adding
+  `103`, `17x54`, `17x87`, `23x23`, `29x90`, `39x48`, `52x29`, `62x100`, `102x51`,
+  `102x152`, `103x164`, `d12`, `d24`, `d58`). 208 supported model/media combinations, up from
+  14. Per-family geometry tables for V6-720/R101-720, V6-1296 and R100-1296.
+  - `BrotherModel.raster_orientation`: `H-RLM`, the D27-ORI rule, on every implemented model.
+  - `HeadFamily.unresolved_media`: documented media with conflicting geometry (BR-C02, BR-C04,
+    BR-C22 to BR-C25) are rejected as unknown, with the finding in the error note.
+  - `MediaGeometry.print_information_width_mm`: `ESC i z` width 104 for 103 mm media, used by
+    the encoder.
+  - Black-box review: 347 deferred observations activated as regression tests (397
+    applicable, 47 conflicting, 144 deferred, 36 excluded), with tests that the catalogue
+    supports exactly the combinations the review finds documented, implemented and
+    consistent. The dataset is unchanged.
+  - Documentation: models-and-media.md §9 (catalogue, evidence per property, unresolved
+    geometry), blackbox-reference.md §12 and §13.
 
 ### Changed
 

@@ -297,7 +297,10 @@ def _control_codes(
 ) -> bytes:
     """The control codes of the (only) page, in the references' order (§9)."""
     model = combination.model
-    width_mm = combination.media.width_mm
+    # The reference's media width byte where it differs from the nominal width (103 mm media
+    # report and take 104, raster-protocol.md §2); otherwise the nominal width.
+    information_width = combination.geometry.print_information_width_mm
+    width_mm = combination.media.width_mm if information_width is None else information_width
     if width_mm.denominator != 1:
         raise ConfigurationError(
             f"media {combination.media.identifier!r} has no whole-millimetre width for ESC i z"

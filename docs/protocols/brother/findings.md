@@ -276,18 +276,18 @@ item is reported as unsupported or unknown (D4-CONF).
 | Gap | Blocks | Unblocked by |
 |---|---|---|
 | BR-C01 | Raster encoding for QL-600, QL-710W, QL-720NW | BR-HW01 on one of those models |
-| BR-C02 | `62`, `62x29`, `62x100` on QL-1100, QL-1110NWB, QL-1115NWB | Hardware on a QL-1100-family unit, or a corrected Brother document |
+| BR-C02 | `62`, `62x29`, `62x100` on QL-1100, QL-1110NWB, QL-1115NWB | Hardware on a QL-1100-family unit, or a corrected Brother document. *#29:* the combinations are *unknown* in the catalogue (D27-C02) |
 | BR-Q03 | `103x164` disposition on QL-1115NWB | Maintainer visual check of QL1100 p.20/p.24 |
 | BR-C14 | Cut every *n* and cut at end on QL-560 | Hardware, or treat as unsupported |
 | BR-C13 | Compression on QL-570 (and the serial/LAN wording for QL-580N/1060N) | Not blocking under *preferred* (falls back to uncompressed); *required* is rejected while unknown |
 | BR-C07 | Die-cut margin value on V6 models, **including QL-700 with `62x29`** (a Tusj target). The registry (#19) records it as unresolved (`Unresolved("BR-C07", "BR-HW10")`); only the documented printable geometry is implemented | BR-HW10 |
 | BR-C15 | Wrong-media detection on V6 models (QL-700) | BR-HW03 |
-| BR-C05, BR-C17, BR-C18, BR-C20 | Preview feed or media-match check for `102x51`, `102x152`, `60x86`, `103x164` on the families named | Hardware, or keep the documented value per family |
+| BR-C05, BR-C17, BR-C18, BR-C20 | Preview feed or media-match check for `102x51`, `102x152`, `60x86`, `103x164` on the families named | Hardware, or keep the documented value per family. *#29:* the documented value is kept per family; the drivers reproduce the printable geometry of `102x51` and `103x164` [B] |
 | BR-Q01 | `QL-1100NWB` (D4-1100NWB) | New evidence only |
-| BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence beyond the seven initial media (D19-Q02) | Maintainer decision or new evidence |
+| BR-Q02 | `18`, `39x90`, and confirmation of the name correspondence beyond the seven initial media (D19-Q02) | Maintainer decision or new evidence. *#29:* the §3 correspondence is applied to the 14 added media, where the drivers' page names match it ([models-and-media.md §9.2](models-and-media.md#92-media-and-name-correspondence)); confirmation requested in review |
 | BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
-| BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. Per-pair dispositions for QL-700 and QL-820NWB with all 28 media identifiers are implemented (#19) |
-| BR-C22 to BR-C26 | `54x29` (QL-800 family), `60x86`, `29x42`, `102` on 1296-pin heads, 103 mm on QL-1050/1060N | A maintainer decision on the [B] evidence, or hardware |
+| BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. Per-pair dispositions with all 28 media identifiers are implemented for QL-700 and QL-820NWB (#19) and the 10 other black-box models (#29) |
+| BR-C22 to BR-C26 | `54x29` (QL-800 family), `60x86`, `29x42`, `102` on 1296-pin heads, 103 mm on QL-1050/1060N | A maintainer decision on the [B] evidence, or hardware. *#29:* kept *unknown* in the catalogue, each with its reasoning ([models-and-media.md §9.4](models-and-media.md#94-geometry-kept-unresolved)) |
 
 ### 7.3 Hardware verification requirements
 

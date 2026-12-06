@@ -16,9 +16,15 @@ patterns (BR-HW01), never by choosing a value:
    (:class:`BitOrder`).
 
 A :class:`RasterOrientation` names one answer to all three: a *hypothesis*. Every function
-that packs a line takes one explicitly; there is no default and no production orientation.
-The eight hypotheses are :data:`ORIENTATION_HYPOTHESES`. Expected bytes computed under a
-hypothesis are arithmetic, not verified Brother behaviour.
+that packs a line takes one explicitly; there is no default. The eight hypotheses are
+:data:`ORIENTATION_HYPOTHESES`. Expected bytes computed under a hypothesis are arithmetic, not
+verified Brother behaviour.
+
+Decision D27-ORI (issue #27) settles the three questions for the 12 models whose official
+driver output was observed: ``H-RLM`` reproduces that output and is the implementation rule.
+The catalogue records it per model as
+:attr:`~prent.drivers.brother_ql_raster.models.BrotherModel.raster_orientation` (issue #29);
+callers still pass it explicitly.
 
 Positions on a line are counted from the first data byte: position *p* is in byte ``p // 8``,
 at bit ``0x80 >> (p % 8)`` (MSB first) or ``1 << (p % 8)`` (LSB first).
@@ -129,7 +135,8 @@ ORIENTATION_HYPOTHESES: tuple[RasterOrientation, ...] = tuple(
     for column in LineEnd
     for bits in BitOrder
 )
-"""All eight hypotheses, in a fixed order. None of them is established (BR-HW01)."""
+"""All eight hypotheses, in a fixed order. ``H-RLM`` is the implementation rule for the
+catalogued models (D27-ORI); the others remain for diagnostics (BR-HW01)."""
 
 
 def orientation_hypothesis(name: str) -> RasterOrientation:

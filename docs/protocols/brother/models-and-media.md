@@ -7,13 +7,16 @@ hardware.
 Serves: TC-ID-04, TC-ID-07, TC-MD-01 to TC-MD-07, TC-IM-03, TC-IM-05, TC-IM-13; Q-02, Q-03,
 Q-12, Q-13, Q-14.
 
-**Implementation (issue #19).** The values for QL-700 (V6-720) and QL-820NWB (R101-720) with
-the media `12`, `29`, `38`, `50`, `54`, `62` and `62x29` are implemented as data in
-`src/prent/drivers/brother_ql_raster/`, under decisions D19-SCOPE to D19-GEO
-([findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). So are the §3 dispositions of
-all 28 media identifiers for those two models. Every other model and media in this page is
-documentation only. The implemented data is a catalogue: no driver, encoder or print path uses it
-yet, and none of it has been verified on hardware.
+**Implementation (issues #19 and #29).** Issue #19 implemented QL-700 (V6-720) and QL-820NWB
+(R101-720) with the media `12`, `29`, `38`, `50`, `54`, `62` and `62x29`, under decisions
+D19-SCOPE to D19-GEO ([findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). Issue #29
+extended the catalogue to the 12 models of the black-box reference dataset and to 21 media,
+with 208 supported model/media combinations (§9). The §3 dispositions of all 28 media
+identifiers are implemented for every catalogued model. QL-500, QL-560, QL-600, QL-710W,
+QL-720NW, QL-1115NWB and QL-1100NWB, and the media `18`, `39x90`, `62red`, `102`, `29x42`,
+`54x29` and `60x86`, are documentation only. The catalogue feeds image preparation and the
+uncompressed continuous-media encoder (#21, #23); no driver is registered, and only the 62 mm
+QL-820NWB orientation labels have been printed on hardware (D25-ORI).
 
 ## 1. Reference families
 
@@ -245,11 +248,12 @@ represented as supported") and TC-ID-07/TC-ID-08:
   specification*: kept so stored configurations still load (MG-01), and rejected at print time
   with an actionable error (R-01, R-03).
 
-As implemented for QL-700 and QL-820NWB (#19, D19-IDS): a combination is *supported* only when
-the reference lists the media for the model **and** Prent implements the media. A media that
-the reference lists but Prent does not implement yet (for example `62x100`) is rejected as
-*unknown*, with a note that names the reason. `QL-700` + `102` is *unsupported*; `QL-820NWB` +
-`102` is *unknown* (D19-102).
+As implemented (#19, D19-IDS; extended to 12 models in #29): a combination is *supported* only
+when the reference lists the media for the model **and** Prent implements the media's geometry
+for the model's head family. A listed media whose geometry is unresolved (§9.4) is rejected as
+*unknown*, with a note that names the finding; a listed media that Prent does not implement is
+rejected as *unknown* with that reason. `QL-700` + `102` is *unsupported*; `QL-820NWB` + `102`
+is *unknown* (D19-102).
 
 ## 6. Geometry
 
@@ -431,4 +435,113 @@ models was observed. The drivers agree with the pin tables in §6.2 and the die-
 BR-C04. Their margin side decided the orientation rule (BR-C21, D27-ORI)
 ([findings.md §1](findings.md#1-conflicts-and-defects-in-the-references)). [B] changes no
 disposition in §4 and §5: a page a driver offers is not a documented combination, and a page
-it lacks is not an exclusion (D27-NOINFER).
+it lacks is not an exclusion (D27-NOINFER). Issue #29 used the consistent observations to
+decide which documented geometry Prent implements (§9).
+
+## 9. Catalogue (issue #29)
+
+*Added 2026-12-06.* Prent's catalogue covers the 12 models whose official driver output is in
+the black-box reference dataset
+([blackbox-reference.md §13](blackbox-reference.md#13-catalogue-expansion-issue-29)). The rule:
+
+- A model is catalogued when a reference documents it and its driver output [B] is in the
+  dataset, so that D27-ORI applies to it.
+- A media is supported on a model when the model's reference lists it, the reference's geometry
+  for the model's head family is consistent, and the model's own driver output reproduces that
+  geometry under `H-RLM`. No value is carried over from another family, reference or model.
+- Where the documentation and the driver output conflict, or the documentation is internally
+  inconsistent, the combination stays *unknown* (D4-CONF) and its error names the finding.
+
+### 9.1 Models
+
+| Family | Reference | Models | Head pins | Min / max continuous length, dots |
+|---|---|---|---|---|
+| V6-720 | V6 | QL-550, QL-650TD | 720 | 295 / 11811 |
+| V6-720 | V6 | QL-570, QL-580N, QL-700 | 720 | 150 / 11811 |
+| V6-1296 | V6 | QL-1050, QL-1060N | 1296 | 295 / 35433 |
+| R101-720 | QL800 | QL-800, QL-810W, QL-820NWB | 720 | 150 / 11811 |
+| R100-1296 | QL1100 | QL-1100, QL-1110NWB | 1296 | 301 / 35434 |
+
+Each profile records its reference's capabilities (two-colour, compression, cutter commands) and
+job framing (invalidate count, `ESC i a`, `ESC i !`, `ESC i A`, `ESC i K`, `M`) from
+[raster-protocol.md](raster-protocol.md) §1.1, §1.2, §4.3 and §6, and the die-cut margin value
+(§6.4: unresolved, BR-C07, on QL-550, QL-570, QL-580N and QL-700; 0 on the others). Every model
+carries `raster_orientation` = `H-RLM` (D27-ORI).
+
+Not catalogued: QL-500, QL-560, QL-600, QL-710W, QL-720NW and QL-1115NWB (documented, but not in
+the dataset, so D27-ORI does not cover them; QL-600 to QL-720NW also BR-C01), and QL-1100NWB
+(undocumented, BR-Q01).
+
+### 9.2 Media and name correspondence
+
+The 21 implemented media: `12`, `29`, `38`, `50`, `54`, `62`, `103`, `17x54`, `17x87`, `23x23`,
+`29x90`, `39x48`, `52x29`, `62x29`, `62x100`, `102x51`, `102x152`, `103x164`, `d12`, `d24`,
+`d58`. Their physical sizes are the references' nominal names in millimetres; round labels have
+the diameter as width and length.
+
+The correspondence of the 14 identifiers added in #29 to the references' media (§3) is the one
+proposed in §3 [D]. It is supported by the drivers' page names [B]: each rectangular identifier
+is the drivers' page name exactly, `103` is `103X1`, and `d12`/`d24`/`d58` are `12Dia`/`24Dia`/
+`58Dia` (blackbox-reference.md §3, A3). D19-Q02 approved seven identifiers; the other 14 are
+applied here for the maintainer to confirm in review (BR-Q02). `39x90` is still not read as
+38 × 90 mm, and `18` has no correspondence.
+
+`103` and `103x164` take width **104** in `ESC i z` (`MediaGeometry.print_information_width_mm`,
+raster-protocol.md §2 [D] from QL1100's example and status table [M]); every other media sends
+its nominal width.
+
+### 9.3 Supported combinations: 208
+
+| Models | Supported media | Count per model |
+|---|---|---|
+| QL-550, QL-570, QL-580N, QL-650TD, QL-700 | the 17 V6-720 media of §4 | 17 |
+| QL-1050, QL-1060N | the 17 V6-720 media + `102x51` `102x152` | 19 |
+| QL-800, QL-810W, QL-820NWB | the 17 V6-720 media | 17 |
+| QL-1100, QL-1110NWB | `12` `29` `38` `50` `54` `103` `17x54` `17x87` `29x90` `39x48` `52x29` `102x51` `102x152` `103x164` `d12` `d24` `d58` | 17 |
+
+5 × 17 + 2 × 19 + 3 × 17 + 2 × 17 = **208** (before #29: 2 × 7 = 14). The Tusj combinations
+of §4 are unchanged: QL-700 and QL-820NWB with `62`, `29`, `12`, `38`, `50`, `54` and `62x29`.
+
+Every supported combination is covered by at least one applicable observation of the model's
+own driver, and the tests check that the catalogue supports exactly the combinations the review
+finds documented, implemented and consistent.
+
+### 9.4 Geometry kept unresolved
+
+| Family | Media | Finding | Documented [M] | Driver output [B] | Why not resolved |
+|---|---|---|---|---|---|
+| R101-720 | `54x29` | BR-C22 | 59 / 602 / 59 | 70 at bit 0, 596 wide, 54 at the far end | The driver area is shifted, not contained in the documented one, and the three driver sets are byte-identical (one source, V-6). No derivation explains it |
+| R101-720, R100-1296 | `29x42` | BR-C24 | printable length 425 (label 495 = 425 + 2 × 35) | 426 lines | 426 equals the nominal 42 mm (496 dots) minus 2 × 35 [D]: consistent with a page size computed from the nominal name, which D27-NOPAGE does not inherit. Not proven; no print |
+| R101-720, R100-1296 | `60x86` | BR-C23 | printable length 954 (label 1024 = 954 + 2 × 35) | 944 lines | No derivation found. A shorter length could be a driver page-size restriction or a hardware requirement |
+| V6-1296, R100-1296 | `102` | BR-C25 | 76 / 1164 / 56 (V6 and QL1100 agree) | 74 / 1146 / 76: 18 dots narrower at bit 0 | The driver area lies inside the documented one, and the same drivers print the documented 1164 dots on 102 mm die-cut labels. That points to a driver restriction, but the directives conflict here: the OEM output is the geometry reference, and CUPS restrictions are not inherited. Needs a print or a maintainer decision |
+| R100-1296 | `62`, `62x29`, `62x100` | BR-C02 | rows sum to 1284 and 1306 pins | the V6-1296 layout, in bytes identical to the QL-1050 driver | D27-C02 |
+| R100-1296 | `23x23` | BR-C04 | 975 / 236 / 85 | the V6 layout 976 / 236 / 84 | D27-C02 |
+
+BR-C26 (103 mm pages offered by the QL-1050/1060N drivers) needs no entry: V6 does not document
+103 mm media, so those combinations are *unknown* by §5 whatever the drivers offer
+(D27-NOINFER).
+
+Documented inconsistencies that affect no raster data are kept as each family's reference gives
+them (§6.1, documented dots authoritative): BR-C05 (`102x51` length offset 36 on R100-1296) and
+BR-C20 (`103x164` label length 1941 against 1822 + 2 × 59). The drivers reproduce both media's
+printable width, placement and length.
+
+### 9.5 Evidence per property
+
+| Property | Evidence |
+|---|---|
+| Head width, raster line bytes, pin layouts, tape and label sizes, offsets, printable lengths, length limits, margin ranges, command applicability, compression and two-colour capability | Documented [M], per reference and page (§1, §2, §6; raster-protocol.md) |
+| Identifier-to-media correspondence beyond the first seven; `ESC i z` width 104 for 103 mm; cutter presence from command support; "documented" vs "unknown" for unlisted pairs | Derived [D] |
+| Placement of the print area in raster data (`H-RLM`), printable width and length of every supported combination, continuous output without padding | Black-box-observed [B]: the official drivers' raster output for the same model |
+| Feed order, column-0 end and bit order on QL-820NWB with 62 mm tape | Hardware-verified [H] (D25-ORI) |
+
+Nothing else is hardware-verified. In particular no supported combination on the 10 added
+models has been printed.
+
+### 9.6 Limitations
+
+- Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).
+- QL-550 jobs are rejected by the encoder: V6 defines no `ESC i K` for it, so the cut-at-end
+  setting cannot be made explicit. QL-650TD has no `ESC i A`; only cut at end can be requested.
+- QL-570 and QL-650TD compression is *unknown* (BR-C13; serial only), never sent.
+- 600 dpi mode, two-colour output and multi-page jobs are out of scope.

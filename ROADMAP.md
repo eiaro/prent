@@ -93,7 +93,8 @@ implemented and tested with a fake PyUSB (issue #17).
 ### M4 — Brother QL driver
 
 The model and media registry is implemented as data for QL-700 and QL-820NWB with the media
-`12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19). Monochrome image preparation and
+`12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19), and extended to the 12 models of the
+black-box reference dataset with 21 media and 208 supported combinations (issue #29). Monochrome image preparation and
 Brother geometry validation and padding are implemented (issue #21). Uncompressed single-page
 raster encoding for continuous media, with explicit orientation hypotheses and BR-HW01
 diagnostic payloads, is implemented (issue #23). No driver is registered yet.

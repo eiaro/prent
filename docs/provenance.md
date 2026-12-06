@@ -257,6 +257,15 @@ value cites its reference and page. Its identifier strings come from the approve
 under decisions 1 and 4. No GPL printer library, table or output was consulted, and it contains
 no encoder, status decoder or other protocol code.
 
+Issue #29 extended the catalogue to 12 models and 21 media. The added values (pin layouts,
+sizes, offsets, length limits, command applicability and capability states for QL-550, QL-570,
+QL-580N, QL-650TD, QL-800, QL-810W, QL-1050, QL-1060N, QL-1100 and QL-1110NWB) come from the
+same approved Brother summaries, under decision 5, each citing its reference and page. The
+black-box dataset `PRENT-LAB-BB1` was used only to decide which documented values to implement
+and to test them: no catalogue value is copied from it, and it contains no driver code. PV-05
+(the licence review of the observed driver packages) is still open; licence compliance is not
+claimed. No GPL printer library, table or output was consulted.
+
 Since issue #21, `src/prent/imaging.py` and `src/prent/drivers/brother_ql_raster/preparation.py`
 contain monochrome image preparation and Brother geometry validation. They are original code
 written for Prent from the maintainer's normative requirements for #21 (architecture decisions
