@@ -15,14 +15,14 @@ Combination                                     Disposition
 documented for the model and implemented        ``SUPPORTED``: accepted
 explicitly excluded by the model's reference    ``UNSUPPORTED``: rejected
 not listed for the model, or not documented     ``UNKNOWN``: rejected
-documented, but its geometry is unresolved      ``UNKNOWN``: rejected, naming the finding
 documented, but the media is not implemented    ``UNKNOWN``: rejected
 ==============================================  ===============================================
 
-``SUPPORTED`` means that the combination's documented geometry is available and that the
-official driver's raster output [B] reproduces it (issue #29). It is not a claim that Prent can
-print it: this release has no registered Brother driver or execution path, and nothing here is
-hardware-verified.
+``SUPPORTED`` means that the reference identifies the media for the model and that its raster
+geometry is established: documented and reproduced by the official driver's raster output [B],
+or, where the two conflict, taken from that output (D29-OEM, issue #29). It is not a claim that
+Prent can print it: this release has no registered Brother driver or execution path, and
+nothing here is hardware-verified.
 """
 
 from __future__ import annotations
@@ -240,13 +240,6 @@ def _disposition(model: BrotherModel, entry: CompatibilityIdentifier) -> tuple[S
             Support.UNKNOWN,
             f"{reference} does not list media {media!r} for {model.identifier}; unknown "
             "combinations are rejected (D7-Q05)",
-        )
-    finding = model.family.unresolved_media.get(media)
-    if finding is not None:
-        return (
-            Support.UNKNOWN,
-            f"{reference} lists media {media!r} for {model.identifier}, but its geometry is "
-            f"unresolved ({finding}); unknown combinations are rejected (D4-CONF, D7-Q05)",
         )
     if media not in _MEDIA or media not in model.family.media_geometry:
         return (

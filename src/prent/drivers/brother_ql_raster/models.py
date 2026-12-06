@@ -28,6 +28,7 @@ from prent.drivers.brother_ql_raster.evidence import Unresolved
 from prent.drivers.brother_ql_raster.geometry import (
     HEAD_720_GEOMETRY,
     R100_1296_GEOMETRY,
+    R101_720_GEOMETRY,
     V6_1296_GEOMETRY,
     MediaGeometry,
 )
@@ -68,10 +69,10 @@ class HeadFamily:
     """Models that share one print head width and one geometry table in one reference.
 
     - ``media_geometry`` holds only the media Prent implements for the family.
-    - ``unresolved_media`` maps media that the reference lists for the family, but whose
-      geometry Prent does not implement, to the finding that keeps them unresolved
-      (``docs/protocols/brother/findings.md``). Combinations with them are rejected as
-      unknown (D4-CONF, D7-Q05).
+    - ``observed_geometry`` maps the media whose raster geometry follows the official driver
+      output [B] instead of conflicting documentation (D29-OEM) to the finding that records the
+      documented value (``docs/protocols/brother/findings.md``). It is not evidence of a
+      physical hardware limit.
     """
 
     name: str
@@ -80,7 +81,7 @@ class HeadFamily:
     raster_line_bytes: int
     """Data bytes of one uncompressed raster line (``g`` command)."""
     media_geometry: Mapping[str, MediaGeometry]
-    unresolved_media: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    observed_geometry: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 V6_720 = HeadFamily(
@@ -97,12 +98,7 @@ V6_1296 = HeadFamily(
     head_pins=1296,  # V6 §3.2.5 p.12
     raster_line_bytes=162,  # V6 §5 `g` p.24
     media_geometry=V6_1296_GEOMETRY,
-    unresolved_media=MappingProxyType(
-        {
-            # 76 / 1164 / 56 documented; the drivers print 1146 dots, 74 at bit 0.
-            "102": "BR-C25",
-        }
-    ),
+    observed_geometry=MappingProxyType({"102": "BR-C25"}),
 )
 
 R101_720 = HeadFamily(
@@ -110,17 +106,8 @@ R101_720 = HeadFamily(
     reference=BRO_QL800_R101,
     head_pins=720,  # QL800 §2.3.5 p.23
     raster_line_bytes=90,  # QL800 `g` p.34
-    media_geometry=HEAD_720_GEOMETRY,
-    unresolved_media=MappingProxyType(
-        {
-            # Printable length 425 documented; the drivers emit 426 lines.
-            "29x42": "BR-C24",
-            # 59 / 602 / 59 documented; the drivers print 596 dots, 70 at bit 0.
-            "54x29": "BR-C22",
-            # Printable length 954 documented; the drivers emit 944 lines.
-            "60x86": "BR-C23",
-        }
-    ),
+    media_geometry=R101_720_GEOMETRY,
+    observed_geometry=MappingProxyType({"29x42": "BR-C24", "54x29": "BR-C22", "60x86": "BR-C23"}),
 )
 
 R100_1296 = HeadFamily(
@@ -129,14 +116,13 @@ R100_1296 = HeadFamily(
     head_pins=1296,  # QL1100 §2.3.5 p.23
     raster_line_bytes=162,  # QL1100 `g` p.35
     media_geometry=R100_1296_GEOMETRY,
-    unresolved_media=MappingProxyType(
+    # BR-C02 and BR-C04 resolved by the QL-1100/1110NWB driver output (D29-OEM, superseding
+    # D27-C02 for raster geometry).
+    observed_geometry=MappingProxyType(
         {
-            # The documented rows do not sum to 1296 pins; the drivers' identical output to the
-            # QL-1050 driver does not resolve them (D27-C02).
             "62": "BR-C02",
             "62x29": "BR-C02",
             "62x100": "BR-C02",
-            # 975 / 236 / 85 documented; the drivers use the V6 layout (D27-C02).
             "23x23": "BR-C04",
             "102": "BR-C25",
             "29x42": "BR-C24",

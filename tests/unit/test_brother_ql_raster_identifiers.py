@@ -39,12 +39,12 @@ IMPLEMENTED_MODELS = (
     "QL-550", "QL-570", "QL-580N", "QL-650TD", "QL-700", "QL-800", "QL-810W", "QL-820NWB",
     "QL-1050", "QL-1060N", "QL-1100", "QL-1110NWB",
 )  # fmt: skip
-# Media with resolved geometry on at least one implemented model (issue #29), in inventory
-# order. Not implemented: 102, 29x42, 54x29, 60x86 (BR-C22 to BR-C25), and the undocumented
-# identifiers.
+# Every documented media (issue #29), in inventory order. Not implemented: the undocumented
+# identifiers 18, 62red and 39x90.
 IMPLEMENTED_MEDIA = (
-    "12", "29", "38", "50", "54", "62", "103", "17x54", "17x87", "23x23", "29x90", "39x48",
-    "52x29", "62x29", "62x100", "102x51", "102x152", "103x164", "d12", "d24", "d58",
+    "12", "29", "38", "50", "54", "62", "102", "103", "17x54", "17x87", "23x23", "29x42",
+    "29x90", "39x48", "52x29", "54x29", "60x86", "62x29", "62x100", "102x51", "102x152",
+    "103x164", "d12", "d24", "d58",
 )  # fmt: skip
 UNDOCUMENTED_MEDIA = {"18": "BR-Q02", "39x90": "BR-Q02", "62red": "BR-Q04"}
 
@@ -76,7 +76,7 @@ def test_model_statuses_distinguish_documented_from_implemented() -> None:
 
 
 def test_media_statuses_distinguish_documented_from_implemented() -> None:
-    """TC-ID-07: 21 implemented, 4 documented only, 3 undocumented."""
+    """TC-ID-07: 25 implemented, none documented only, 3 undocumented."""
     statuses = {entry.identifier: entry.status for entry in MEDIA_IDENTIFIERS}
     for identifier, status in statuses.items():
         if identifier in IMPLEMENTED_MEDIA:
@@ -86,8 +86,8 @@ def test_media_statuses_distinguish_documented_from_implemented() -> None:
         else:
             assert status is IdentifierStatus.DOCUMENTED, identifier
     counts = [entry.status for entry in MEDIA_IDENTIFIERS]
-    assert counts.count(IdentifierStatus.IMPLEMENTED) == 21
-    assert counts.count(IdentifierStatus.DOCUMENTED) == 4
+    assert counts.count(IdentifierStatus.IMPLEMENTED) == 25
+    assert counts.count(IdentifierStatus.DOCUMENTED) == 0
 
 
 def test_model_references_match_the_reference_families() -> None:

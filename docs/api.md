@@ -514,14 +514,14 @@ media_support("QL-700", "102")  # Support.UNSUPPORTED
 | `DRIVER_IDENTIFIER` | constant | `"brother_ql_raster"` (decision 31). Not registered |
 | `MODEL_IDENTIFIERS`, `MEDIA_IDENTIFIERS` | tuples of `CompatibilityIdentifier` | The complete inventory, 19 models and 28 media, in inventory order (tusj-compatibility.md §3.5), each with an `IdentifierStatus`, the `references` that list it and, when undocumented, the open `finding` |
 | `IdentifierStatus` | enum | `IMPLEMENTED`, `DOCUMENTED` (a reference specifies it; not implemented), `UNDOCUMENTED` (no specification; no alias assumed) |
-| `list_models()`, `list_media()` | functions | The 12 implemented models and 21 implemented media (below), in inventory order (TC-ID-06) |
+| `list_models()`, `list_media()` | functions | The 12 implemented models and 25 implemented media (below), in inventory order (TC-ID-06) |
 | `model_identifier(id)`, `media_identifier(id)` | functions | Inventory entry of a known identifier; `UnknownModelError` / `UnknownMediaError` otherwise |
 | `get_model(id)` | function | `BrotherModel` of an implemented model. A known but unimplemented model raises `UnsupportedModelError`, never `UnknownModelError` |
 | `get_media(id)` | function | Physical `Media` of an implemented media. A known but unimplemented media raises `UnsupportedMediaError`, never `UnknownMediaError` |
 | `media_support(model, media)` | function | D7-Q05 disposition (`Support`) of an implemented model with a known media |
 | `resolve(model, media)` | function | `ResolvedCombination` (`model`, `media`, `geometry`, `printable_area`) for a supported combination; raises as described below |
 | `BrotherModel` | frozen | `profile` (core `ModelProfile`), `family`, `continuous_margin_min_dots` / `_max_dots`, `die_cut_margin_dots` (`int` or `Unresolved`), `documented_media`, `excluded_media`, `commands`, `raster_orientation` (`H-RLM` for every implemented model, D27-ORI; `None` default, added in #29); `media_documentation(media)` |
-| `HeadFamily` | frozen | `name`, `reference`, `head_pins`, `raster_line_bytes`, `media_geometry`, `unresolved_media` (listed media whose geometry stays unresolved, mapped to the finding; empty default, added in #29) |
+| `HeadFamily` | frozen | `name`, `reference`, `head_pins`, `raster_line_bytes`, `media_geometry`, `observed_geometry` (media whose raster geometry follows the drivers' output instead of conflicting documentation, D29-OEM, mapped to the finding that records the documented value; empty default, added in #29) |
 | `MediaGeometry`, `PinLayout` | frozen | Documented dots per media and head family: tape width, width offset, pins (left margin, print area, right margin), printable area, die-cut label length and length offset, and `print_information_width_mm` (the `ESC i z` width where it differs from the nominal width: 104 for 103 mm media; `None` default, added in #29) |
 | `MediaDocumentation` | enum | `DOCUMENTED`, `EXCLUDED`, `NOT_DOCUMENTED`: what the model's reference says about a media |
 | `Unresolved` | frozen | Stands in for a value the references do not establish: `finding`, `verification` |
@@ -545,10 +545,11 @@ feed margin of 35 to 1500 dots.
 | QL-1100, QL-1110NWB | R100-1296 (`BRO-QL1100-R100`) | 1296 / 162 | 301–35434 | supported | unsupported | 0 |
 
 **Media.** Physical sizes are the nominal sizes the references name the media by, all black
-only: continuous `12`, `29`, `38`, `50`, `54`, `62`, `103`; die-cut `17x54`, `17x87`, `23x23`,
-`29x90`, `39x48`, `52x29`, `62x29`, `62x100`, `102x51`, `102x152`, `103x164`; round `d12`,
-`d24`, `d58`. Their dot geometry is per head family; the tables, the 208 supported combinations
-and the media kept *unknown* because their geometry is unresolved are in
+only: continuous `12`, `29`, `38`, `50`, `54`, `62`, `102`, `103`; die-cut `17x54`, `17x87`,
+`23x23`, `29x42`, `29x90`, `39x48`, `52x29`, `54x29`, `60x86`, `62x29`, `62x100`, `102x51`,
+`102x152`, `103x164`; round `d12`, `d24`, `d58`. Their dot geometry is per head family; the
+tables, the 233 supported combinations and the geometry taken from the drivers' output
+(D29-OEM) are in
 [models-and-media.md §6 and §9](protocols/brother/models-and-media.md#9-catalogue-issue-29).
 The seven media of issue #19 on the 720-pin head:
 
@@ -574,14 +575,14 @@ the physical side is not recorded (D27-BITPOS).
 | Model known, not implemented (for example `QL-500`, `QL-1100NWB`) | `UnsupportedModelError` |
 | Media not in the inventory | `UnknownMediaError` |
 | Media excluded by the model's reference (`QL-700` + `102`, `102x51`, `102x152`) | `IncompatibleMediaError`, `support = UNSUPPORTED` |
-| Media not listed for the model, or undocumented (`QL-820NWB` + `102`; `18`, `39x90`, `62red`) | `IncompatibleMediaError`, `support = UNKNOWN` |
-| Media listed for the model, geometry unresolved (for example `QL-820NWB` + `54x29`, BR-C22; `QL-1100` + `62`, BR-C02) | `IncompatibleMediaError`, `support = UNKNOWN`, the note names the finding |
+| Media not listed for the model, or undocumented (`QL-820NWB` + `102`; `QL-1050` + `103`, BR-C26; `18`, `39x90`, `62red`) | `IncompatibleMediaError`, `support = UNKNOWN` |
 | Media listed for the model but not implemented | `IncompatibleMediaError`, `support = UNKNOWN` |
 | Media listed and implemented | `ResolvedCombination` |
 
 Every `IncompatibleMediaError` from `resolve` carries a note (`__notes__`) with the documented
-reason. A supported combination means that its documented geometry is available and reproduced
-by the model's official driver output [B], not that Prent can print it.
+reason. A supported combination means that the model's reference identifies the media and its
+raster geometry is established (documented and reproduced by the model's official driver output
+[B], or taken from that output where the two conflict, D29-OEM), not that Prent can print it.
 
 ## Image preparation
 
@@ -966,7 +967,7 @@ with a printer or the `usblp` driver.
 | TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41). `DeviceFileTransport` bounds readiness waits with one deadline per write but not its system calls, and reports `timeouts=UNSUPPORTED` (decision 42). `UsbTransport` applies them to bulk transfers in whole milliseconds rounded up, never 0, but not to enumeration, claiming or cleanup, and reports `timeouts=UNSUPPORTED` (decision 44) | Implemented and tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | `usblp` and libusb behaviour on hardware; defaults are provisional (approved 2026-12-05), not hardware-verified |
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
-| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for 21 media on four head families | Types implemented; contract tested; Brother values tested | Brother driver; other media |
+| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for 25 media on four head families | Types implemented; contract tested; Brother values tested | Brother driver; other media |
 | TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on QL-820NWB, unresolved on QL-700, BR-C07) and the die-cut length offset. The #23 encoder sends a continuous margin of 35 dots by default (`RasterJobSettings.margin_dots`). Decision 21: no universal field | Brother values tested; margin command byte-tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
 | TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for the 12 implemented Brother models | Implemented and tested | Brother driver |
 | TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; Brother limits per model (for example 150 and 11811 dots for QL-700 and QL-820NWB) | Implemented and tested | Brother driver |

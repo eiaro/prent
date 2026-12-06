@@ -339,6 +339,7 @@ V6_1296 = {
     "d12": ((1046, 94, 156), 94),
     "d24": ((975, 236, 85), 236),
     "d58": ((584, 618, 94), 618),
+    "102": ((76, 1146, 74), None),  # BR-C25 [B]
 }
 R100_1296 = {
     **{
@@ -350,7 +351,20 @@ R100_1296 = {
     },
     "103": ((58, 1200, 38), None),
     "103x164": ((58, 1200, 38), 1822),
+    # Raster geometry from the QL-1100/1110NWB driver output (D29-OEM).
+    "62": ((544, 696, 56), None),  # BR-C02
+    "62x29": ((544, 696, 56), 271),  # BR-C02
+    "62x100": ((544, 696, 56), 1109),  # BR-C02
+    "23x23": ((976, 236, 84), 202),  # BR-C04
+    "102": ((76, 1146, 74), None),  # BR-C25
+    "29x42": ((940, 306, 50), 426),  # BR-C24
+    "60x86": ((556, 672, 68), 944),  # BR-C23
 }  # fmt: skip
+R101_720_ADDED = {
+    "29x42": ((408, 306, 6), 426),  # BR-C24
+    "54x29": ((54, 596, 70), 271),  # BR-C22
+    "60x86": ((24, 672, 24), 944),  # BR-C23
+}
 
 
 @pytest.mark.parametrize(
@@ -375,8 +389,30 @@ def test_1296_pin_geometry(
         assert geometry.printable_area == PrintableArea(width_dots=pins[1], length_dots=length)
 
 
-# Documented label arithmetic exceptions (findings.md BR-C05, BR-C20): kept as documented.
-LABEL_ARITHMETIC_EXCEPTIONS = {("R100-1296", "102x51"), ("R100-1296", "103x164")}
+# Documented label arithmetic exceptions (findings.md BR-C05, BR-C20), and media whose raster
+# geometry follows the drivers while the physical sizes stay as documented (D29-OEM).
+LABEL_ARITHMETIC_EXCEPTIONS = {
+    ("R100-1296", "102x51"),
+    ("R100-1296", "103x164"),
+    ("R101-720", "29x42"),
+    ("R101-720", "60x86"),
+    ("R100-1296", "29x42"),
+    ("R100-1296", "60x86"),
+}
+WIDTH_ARITHMETIC_EXCEPTIONS = {
+    ("R101-720", "54x29"),
+    ("V6-1296", "102"),
+    ("R100-1296", "102"),
+}
+
+
+def test_r101_720_driver_geometry() -> None:
+    """QL800-only media with raster geometry from the QL-800-family driver output."""
+    for media, (pins, length) in R101_720_ADDED.items():
+        geometry = _geometry("QL-810W", media)
+        layout = geometry.pins
+        assert (layout.left_margin_pins, layout.print_pins, layout.right_margin_pins) == pins
+        assert geometry.printable_area.length_dots == length
 
 
 @pytest.mark.parametrize("model", list(PROFILES))
@@ -387,7 +423,10 @@ def test_reference_arithmetic_of_every_implemented_media(model: str) -> None:
         area = geometry.printable_area
         assert geometry.pins.total_pins == family.head_pins, media
         assert geometry.pins.print_pins == area.width_dots
-        assert geometry.tape_width_dots == area.width_dots + 2 * geometry.width_offset_dots
+        width_consistent = (
+            geometry.tape_width_dots == area.width_dots + 2 * geometry.width_offset_dots
+        )
+        assert width_consistent is ((family.name, media) not in WIDTH_ARITHMETIC_EXCEPTIONS)
         assert (geometry.label_length_dots is None) is (area.length_dots is None)
         if geometry.label_length_dots is None:
             continue

@@ -8,7 +8,7 @@ references say. It is the source for the Prent issues that build the model regis
 registry, raster encoder, status decoder and transports. Implemented so far: the model and
 media registry for QL-700 and QL-820NWB with seven monochrome media (issue
 [#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`),
-extended to the 12 black-box models and 21 media, 208 supported combinations (#29,
+extended to the 12 black-box models and 25 media, 233 supported combinations (#29,
 [models-and-media.md §9](models-and-media.md#9-catalogue-issue-29)), image preparation (#21),
 and uncompressed single-page raster encoding for continuous media under an explicit
 orientation, with BR-HW01 diagnostic payloads (#23). No status

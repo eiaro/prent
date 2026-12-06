@@ -23,10 +23,11 @@ What is tested:
    byte-identical.
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
    raster line, as the drivers' "no-cut" and "feed-10mm" profiles do.
-6. The catalogue and the review agree: a combination is supported exactly when the review finds
-   it documented, implemented and consistent with the drivers; every unresolved combination is
-   rejected as unknown, naming its finding; every supported combination of every model is
-   covered by an applicable observation of that model's driver.
+6. The catalogue and the review agree: a combination is supported exactly when the model's
+   reference identifies the media; its raster geometry is the documented one, or the drivers'
+   consistent output where the two differ (D29-OEM), and the documented discrepancies stay on
+   record; pages the reference does not identify stay unknown; every supported combination of
+   every model is covered by an applicable observation of that model's driver.
 
 Deferred and excluded observations are only accounted for (2); they test nothing Prent does.
 No test needs CUPS, a driver, a capture or a printer.
@@ -55,8 +56,8 @@ from brother_ql_blackbox import (
     HEAD_PINS,
     IMPLEMENTED_MEDIA,
     IMPLEMENTED_MODELS,
+    OBSERVED_GEOMETRY,
     PRINTABLE_LENGTH,
-    UNRESOLVED_GEOMETRY,
     BaselineObservation,
     DatasetError,
     Disposition,
@@ -64,6 +65,7 @@ from brother_ql_blackbox import (
     Observation,
     Placement,
     Reason,
+    discrepancies,
     documented_pins,
     fixture_sha256,
     implemented,
@@ -99,35 +101,33 @@ DATASET = load()
 # The reviewed totals (blackbox-reference.md §5). A regenerated dataset that changes them must be
 # reviewed again before these numbers are updated.
 EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
-# Issue #29 activated 347 deferred observations: 314 baseline (D-NOT-IMPLEMENTED to A-GEOMETRY)
-# and 33 functional (D-NOT-IMPLEMENTED to A-RASTER-INVARIANT).
+# Issue #29 activated 396 observations: 314 baseline D-NOT-IMPLEMENTED and 37 conflicting
+# baseline observations (D29-OEM), and 45 functional ones. The 10 cross-reference conflicts
+# are deferred: the model's reference does not identify those media.
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 397,
-    Disposition.CONFLICTING: 47,
-    Disposition.DEFERRED: 144,
+    Disposition.APPLICABLE: 446,
+    Disposition.DEFERRED: 142,
     Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
     ("baseline", Reason.A_GEOMETRY): 352,
-    ("baseline", Reason.C_LENGTH): 10,
-    ("baseline", Reason.C_PINS): 27,
-    ("baseline", Reason.C_LENGTH_XREF): 2,
-    ("baseline", Reason.C_PINS_XREF): 8,
+    ("baseline", Reason.A_GEOMETRY_OEM): 37,
+    ("baseline", Reason.D_UNDOCUMENTED): 10,
     ("baseline", Reason.D_NO_IDENTIFIER): 18,
-    ("functional", Reason.A_RASTER_INVARIANT): 45,
+    ("functional", Reason.A_RASTER_INVARIANT): 57,
     ("functional", Reason.D_COMPRESSION): 21,
-    # QL-550 (no ESC i K, the encoder rejects its jobs) and the QL-1100 family (62 mm
-    # unresolved, BR-C02).
-    ("functional", Reason.D_NOT_IMPLEMENTED): 15,
+    # QL-550: the encoder rejects its jobs (no ESC i K).
+    ("functional", Reason.D_NOT_IMPLEMENTED): 3,
     ("functional", Reason.D_QUALITY): 36,
     ("functional", Reason.X_MIRROR): 36,
     ("multipage", Reason.D_MULTIPAGE): 54,
 }
 
-# Every (model, laboratory media) pair with a conflict, and its reasons (blackbox-reference.md
-# §6; findings BR-C02, BR-C04, BR-C22 to BR-C26). BR-C21 (margin side) is resolved by D27-ORI:
-# its 311 observations are supporting evidence, not conflicts.
-EXPECTED_CONFLICTS: dict[tuple[str, str], tuple[Reason, ...]] = {
+# Every (model, laboratory media) pair whose driver output differs from the documentation, and
+# how (blackbox-reference.md §6; findings BR-C02, BR-C04, BR-C22 to BR-C26). Kept on record
+# after D29-OEM resolved them for raster geometry. BR-C21 (margin side) is resolved by D27-ORI:
+# its 311 observations are supporting evidence, not discrepancies.
+EXPECTED_DISCREPANCIES: dict[tuple[str, str], tuple[Reason, ...]] = {
     # BR-C22: 54x29 on the QL-800 family.
     **{(model, "54x29"): (Reason.C_PINS,) for model in ("QL-800", "QL-810W", "QL-820NWB")},
     # BR-C23 and BR-C24: printable length of 60x86 and 29x42.
@@ -337,13 +337,14 @@ def test_reason_totals() -> None:
     assert reasons == EXPECTED_REASONS
 
 
-def test_conflicts_are_the_reviewed_ones() -> None:
-    conflicts = {
-        (o.model, o.media_name): review(o).reasons
-        for o in DATASET.baseline
-        if review(o).disposition is Disposition.CONFLICTING
-    }
-    assert conflicts == EXPECTED_CONFLICTS
+def test_discrepancies_are_the_reviewed_ones() -> None:
+    found = {(o.model, o.media_name): d for o in DATASET.baseline if (d := discrepancies(o))}
+    assert found == EXPECTED_DISCREPANCIES
+    # D29-OEM: none is left conflicting. Documented media take the driver geometry; the rest
+    # are pages the model's reference does not identify.
+    for o in DATASET.baseline:
+        if discrepancies(o):
+            assert review(o).reasons in ((Reason.A_GEOMETRY_OEM,), (Reason.D_UNDOCUMENTED,))
 
 
 @pytest.mark.parametrize(
@@ -383,9 +384,13 @@ def test_documented_tables_match_the_prent_catalogue() -> None:
             geometry = resolve(model, media).geometry
             pins = geometry.pins
             layout = (pins.left_margin_pins, pins.print_pins, pins.right_margin_pins)
-            assert layout == DOCUMENTED_PINS[family][media]
-            if media not in CONTINUOUS:
-                assert geometry.printable_area.length_dots == PRINTABLE_LENGTH[media]
+            length = geometry.printable_area.length_dots
+            documented = (DOCUMENTED_PINS[family][media], PRINTABLE_LENGTH.get(media))
+            if media in OBSERVED_GEOMETRY[family]:
+                # D29-OEM: the catalogue differs from the documentation, which stays on record.
+                assert (layout, length) != documented
+                continue
+            assert (layout, length) == documented
             checked += 1
     assert checked == 208
 
@@ -493,9 +498,9 @@ def consistent_hypotheses(o: BaselineObservation) -> frozenset[str]:
 
 
 def is_symmetric(o: BaselineObservation) -> bool:
-    pins = documented_pins(o)
-    assert pins is not None
-    return pins[0] == pins[2]
+    assert o.media is not None
+    pins = resolve(o.model, o.media).geometry.pins
+    return pins.left_margin_pins == pins.right_margin_pins
 
 
 @pytest.mark.parametrize("observation", GEOMETRY_CASES, ids=ident)
@@ -605,33 +610,42 @@ ALL_MEDIA = [entry.identifier for entry in MEDIA_IDENTIFIERS]
 def test_catalogue_implements_exactly_the_dataset_models() -> None:
     assert {model.identifier for model in list_models()} == IMPLEMENTED_MODELS
     for model in list_models():
-        assert model.family.unresolved_media == UNRESOLVED_GEOMETRY[model.family.name]
+        assert model.family.observed_geometry == OBSERVED_GEOMETRY[model.family.name]
 
 
 @pytest.mark.parametrize("model", sorted(IMPLEMENTED_MODELS))
 def test_supported_exactly_where_the_review_finds_it_implemented(model: str) -> None:
-    family = FAMILIES[model]
     for media in ALL_MEDIA:
         support = media_support(model, media)
         assert (support is Support.SUPPORTED) is implemented(model, media), media
-        finding = UNRESOLVED_GEOMETRY[family].get(media)
-        if finding is not None and media in DOCUMENTED_MEDIA[family]:
-            assert support is Support.UNKNOWN
-            with pytest.raises(IncompatibleMediaError) as caught:
-                resolve(model, media)
-            assert any(finding in note for note in caught.value.__notes__)
 
 
-def test_every_unresolved_media_has_conflicting_driver_output() -> None:
-    # Geometry is kept unresolved only where evidence conflicts, not merely where it is absent.
-    conflicting = {
-        (FAMILIES[o.model], o.media)
-        for o in DATASET.baseline
-        if review(o).disposition is Disposition.CONFLICTING
-    }
-    for family, unresolved in UNRESOLVED_GEOMETRY.items():
-        for media in unresolved:
-            assert (family, media) in conflicting, (family, media)
+def test_driver_geometry_is_used_only_where_the_documentation_differs() -> None:
+    # D29-OEM applies to consistent, model-specific driver output that differs from the
+    # documentation; every other combination keeps documented geometry.
+    differing = {(FAMILIES[o.model], o.media) for o in DATASET.baseline if discrepancies(o)}
+    observed = {(f, m) for f, media in OBSERVED_GEOMETRY.items() for m in media}
+    documented = {(f, m) for f, m in differing if m in DOCUMENTED_MEDIA[f]}
+    assert observed == documented
+
+
+@pytest.mark.parametrize(
+    ("model", "media"),
+    [
+        ("QL-1050", "103"),
+        ("QL-1050", "103x164"),
+        ("QL-1060N", "103"),
+        ("QL-1060N", "103x164"),
+        ("QL-700", "29x42"),
+        ("QL-700", "60x86"),
+    ],
+)
+def test_pages_the_reference_does_not_identify_stay_unknown(model: str, media: str) -> None:
+    """BR-C26 and the QL-700 driver's 29x42 and 60x86 pages: the drivers' raster geometry is
+    observed, but the model's reference does not identify the media (D27-NOINFER, D7-Q05)."""
+    assert media_support(model, media) is Support.UNKNOWN
+    with pytest.raises(IncompatibleMediaError):
+        resolve(model, media)
 
 
 @pytest.mark.parametrize("model", sorted(IMPLEMENTED_MODELS))

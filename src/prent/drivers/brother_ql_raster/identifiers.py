@@ -113,7 +113,7 @@ MODEL_IDENTIFIERS: tuple[CompatibilityIdentifier, ...] = (
 MEDIA_IDENTIFIERS: tuple[CompatibilityIdentifier, ...] = (
     # models-and-media.md §3: the references whose page-size tables list the media that the
     # identifier's name corresponds to (name correspondence approved for seven identifiers in
-    # issue #19 and applied to 14 more in issue #29, models-and-media.md §9.2).
+    # issue #19 and for the other documented identifiers in issue #29, D29-Q02).
     _entry("12", _IMPL, _ALL),
     # No 18 mm tape in any reference (BR-Q02).
     _entry("18", _UNDOC, finding="BR-Q02"),
@@ -124,20 +124,19 @@ MEDIA_IDENTIFIERS: tuple[CompatibilityIdentifier, ...] = (
     _entry("62", _IMPL, _ALL),
     # Two-colour media: no geometry, status code or plane mapping documented (BR-Q04).
     _entry("62red", _UNDOC, finding="BR-Q04"),
-    # Documented, but the geometry is unresolved on every model that lists it (BR-C25).
-    _entry("102", _DOC, _V6_R100),
+    _entry("102", _IMPL, _V6_R100),
     _entry("103", _IMPL, _R100),
     _entry("17x54", _IMPL, _ALL),
     _entry("17x87", _IMPL, _ALL),
     _entry("23x23", _IMPL, _ALL),
-    _entry("29x42", _DOC, _NEWER),
+    _entry("29x42", _IMPL, _NEWER),
     _entry("29x90", _IMPL, _ALL),
     # The references list 38 mm x 90 mm, not 39 x 90; no alias is assumed (BR-Q02).
     _entry("39x90", _UNDOC, finding="BR-Q02"),
     _entry("39x48", _IMPL, _ALL),
     _entry("52x29", _IMPL, _ALL),
-    _entry("54x29", _DOC, _R101),
-    _entry("60x86", _DOC, _NEWER),
+    _entry("54x29", _IMPL, _R101),
+    _entry("60x86", _IMPL, _NEWER),
     _entry("62x29", _IMPL, _ALL),
     _entry("62x100", _IMPL, _ALL),
     _entry("102x51", _IMPL, _V6_R100),

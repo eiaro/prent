@@ -263,15 +263,15 @@ IMPLEMENTED_MODELS = frozenset(FAMILIES)
 
 IMPLEMENTED_MEDIA = frozenset(
     {
-        "12", "29", "38", "50", "54", "62", "103",
-        "17x54", "17x87", "23x23", "29x90", "39x48", "52x29", "62x29", "62x100",
-        "102x51", "102x152", "103x164",
+        "12", "29", "38", "50", "54", "62", "102", "103",
+        "17x54", "17x87", "23x23", "29x42", "29x90", "39x48", "52x29", "54x29", "60x86",
+        "62x29", "62x100", "102x51", "102x152", "103x164",
         "d12", "d24", "d58",
     }
 )  # fmt: skip
-"""Media with a definition in Prent's catalogue (issue #29)."""
+"""Media with a definition in Prent's catalogue (issue #29): every documented media."""
 
-UNRESOLVED_GEOMETRY: Mapping[str, Mapping[str, str]] = MappingProxyType(
+OBSERVED_GEOMETRY: Mapping[str, Mapping[str, str]] = MappingProxyType(
     {
         "V6-720": MappingProxyType({}),
         "V6-1296": MappingProxyType({"102": "BR-C25"}),
@@ -289,8 +289,9 @@ UNRESOLVED_GEOMETRY: Mapping[str, Mapping[str, str]] = MappingProxyType(
         ),
     }
 )
-"""Documented media whose geometry Prent keeps unresolved per family, with the finding
-(blackbox-reference.md §13). Each one has a conflicting observation in the dataset."""
+"""Documented media whose raster geometry Prent takes from the drivers' consistent output
+instead of the conflicting documentation (D29-OEM), per family, with the finding that records
+the documented value (blackbox-reference.md §13)."""
 
 ENCODER_REJECTS: frozenset[str] = frozenset({"QL-550"})
 """Models for which Prent's job encoder rejects every job: V6 defines no ``ESC i K`` for
@@ -299,12 +300,10 @@ QL-550, so the cut-at-end setting cannot be made explicit (issue #23)."""
 
 def implemented(model: str, media: str) -> bool:
     """Whether Prent implements the geometry of *media* on *model*, by this review's rules."""
-    family = FAMILIES[model]
     return (
         model in IMPLEMENTED_MODELS
         and media in IMPLEMENTED_MEDIA
-        and media in DOCUMENTED_MEDIA[family]
-        and media not in UNRESOLVED_GEOMETRY[family]
+        and media in DOCUMENTED_MEDIA[FAMILIES[model]]
     )
 
 
@@ -620,6 +619,7 @@ class Reason(enum.StrEnum):
     """Review reasons; the codes are explained in blackbox-reference.md §5."""
 
     A_GEOMETRY = "A-GEOMETRY"
+    A_GEOMETRY_OEM = "A-GEOMETRY-OEM"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
@@ -667,27 +667,43 @@ def cross_reference_pins(observation: BaselineObservation) -> Pins | None:
     return None
 
 
-def _review_baseline(observation: BaselineObservation) -> Review:
+def discrepancies(observation: BaselineObservation) -> tuple[Reason, ...]:
+    """How the observation differs from the documentation: from the model's own reference, or,
+    for a page it does not list, from the other reference with the same head width (``-XREF``).
+
+    Kept on record whatever the disposition (D29-OEM preserves documented values)."""
     media = observation.media
     if media is None:
-        # No compatibility identifier yet; nothing documents its pins (BR-Q02).
-        return Review(Disposition.DEFERRED, (Reason.D_NO_IDENTIFIER,))
+        return ()
     family = FAMILIES[observation.model]
     documented = media in DOCUMENTED_MEDIA[family]
     pins = DOCUMENTED_PINS[family][media] if documented else cross_reference_pins(observation)
     if pins is None:
-        return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
+        return ()
     reasons: list[Reason] = []
     if placement(observation, pins) is Placement.NEITHER:
         reasons.append(Reason.C_PINS if documented else Reason.C_PINS_XREF)
     length = PRINTABLE_LENGTH.get(media)
     if length is not None and observation.active_height != length:
         reasons.append(Reason.C_LENGTH if documented else Reason.C_LENGTH_XREF)
-    if reasons:
-        return Review(Disposition.CONFLICTING, tuple(reasons))
-    if not documented:
-        # Consistent with another reference, but not documented for this model (D7-Q05).
+    return tuple(reasons)
+
+
+def _review_baseline(observation: BaselineObservation) -> Review:
+    media = observation.media
+    if media is None:
+        # No compatibility identifier yet; nothing documents its pins (BR-Q02).
+        return Review(Disposition.DEFERRED, (Reason.D_NO_IDENTIFIER,))
+    family = FAMILIES[observation.model]
+    if media not in DOCUMENTED_MEDIA[family]:
+        # Media identification is undocumented for the model, whatever its geometry: a page a
+        # driver offers is not a documented combination (D27-NOINFER, D7-Q05).
         return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
+    if discrepancies(observation):
+        if implemented(observation.model, media) and media in OBSERVED_GEOMETRY[family]:
+            # Consistent driver output takes precedence for raster geometry (D29-OEM).
+            return Review(Disposition.APPLICABLE, (Reason.A_GEOMETRY_OEM,))
+        return Review(Disposition.CONFLICTING, discrepancies(observation))
     if implemented(observation.model, media):
         return Review(Disposition.APPLICABLE, (Reason.A_GEOMETRY,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))

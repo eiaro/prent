@@ -5,16 +5,15 @@ authoritative and never recomputed from millimetres (models-and-media.md §6.1, 
 600 dpi values are undocumented (BR-Q06) and out of scope.
 
 Each head family has its own table, taken from its own reference (issue #29): a value is never
-carried over from another family or reference. A table holds a media only when
-
-- the family's reference lists the media and gives its geometry consistently, and
-- the official Brother driver output [B] for the family's models reproduces that geometry
-  (docs/protocols/brother/blackbox-reference.md §5, §13).
-
-Media whose documented geometry is inconsistent, or contradicted by the driver output, are not
-in the table. The family records them as unresolved with the finding that keeps them so
-(:attr:`~prent.drivers.brother_ql_raster.models.HeadFamily.unresolved_media`), and the
-catalogue rejects them as unknown (D4-CONF, D7-Q05).
+carried over from another family or reference. A table holds the media the family's reference
+lists (media identification [M]). Their raster geometry, the pins and the printable length, is
+the documented one where the official Brother driver output [B] of the family's models
+reproduces it. Where the documentation conflicts with consistent, model-specific driver output,
+the raster geometry follows the driver output (decision D29-OEM); the documented values are kept
+in docs/protocols/brother/models-and-media.md §6 and §9.4, and the family names each such media
+with its finding (:attr:`~prent.drivers.brother_ql_raster.models.HeadFamily.observed_geometry`).
+Physical media data (tape and label size, offsets) stays as documented. Driver geometry is not
+evidence of a physical hardware limit.
 
 Sources: ``BRO-QL-V6`` §3.2.2 p.7-9 (sizes and offsets) and §3.2.5 p.11-12 (pins);
 ``BRO-QL800-R101`` §2.3.2 p.17-20 and §2.3.5 p.23-24; ``BRO-QL1100-R100`` §2.3.2 p.17-20 and
@@ -39,6 +38,7 @@ from prent.core.geometry import PrintableArea
 __all__ = [
     "HEAD_720_GEOMETRY",
     "R100_1296_GEOMETRY",
+    "R101_720_GEOMETRY",
     "V6_1296_GEOMETRY",
     "MediaGeometry",
     "PinLayout",
@@ -159,11 +159,26 @@ HEAD_720_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "d12": _label((142, 142), 24, (513, 94, 113), 94, 24),
         "d24": _label((284, 284), 24, (442, 236, 42), 236, 24),
         "d58": _label((688, 688), 35, (51, 618, 51), 618, 35),
-        # Not implemented on R101-720 (QL800 only lists them): 29x42 (BR-C24), 54x29 (BR-C22)
-        # and 60x86 (BR-C23). See R101_720 in models.py.
     }
 )
-"""Geometry of the implemented media on the 720-pin families V6-720 and R101-720."""
+"""Geometry of the 17 media that V6 and QL800 both list for their 720-pin families."""
+
+R101_720_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
+    {
+        **HEAD_720_GEOMETRY,
+        # Listed by QL800 only (§2.3.2 p.17-20, §2.3.5 p.23-24). Label sizes and offsets as
+        # documented; raster geometry from the QL-800/810W/820NWB driver output [B] where it
+        # differs (D29-OEM).
+        # BR-C24: printable length 426 lines [B]; documented 425 (label 495 = 425 + 2 x 35).
+        "29x42": _label((342, 495), 18, (408, 306, 6), 426, 35),
+        # BR-C22: 596 dots, 70 at the first byte (Brother's "right" margin under H-RLM) and 54
+        # at the far end [B]; documented 59 / 602 / 59.
+        "54x29": _label((638, 341), 18, (54, 596, 70), 271, 35),
+        # BR-C23: printable length 944 lines [B]; documented 954 (label 1024 = 954 + 2 x 35).
+        "60x86": _label((708, 1024), 18, (24, 672, 24), 944, 35),
+    }
+)
+"""Geometry of the implemented media on the R101-720 family (QL-800, QL-810W, QL-820NWB)."""
 
 V6_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
     {
@@ -187,7 +202,11 @@ V6_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "d12": _label((142, 142), 24, (1046, 94, 156), 94, 24),
         "d24": _label((284, 284), 24, (975, 236, 85), 236, 24),
         "d58": _label((688, 688), 35, (584, 618, 94), 618, 35),
-        # Not implemented: 102 continuous (BR-C25).
+        # BR-C25: 1146 dots, 74 at the first byte and 76 at the far end, from the QL-1050 and
+        # QL-1060N driver output [B]; documented 76 / 1164 / 56 (D29-OEM).
+        "102": _continuous(1200, 18, (76, 1146, 74)),
+        # 103 mm media are not listed by V6 (BR-C26): media identification is undocumented, so
+        # no geometry is implemented, whatever the drivers offer.
     }
 )
 """Geometry of the implemented media on the V6-1296 family (QL-1050, QL-1060N)."""
@@ -200,14 +219,30 @@ R100_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "38": _continuous(449, 18, (827, 413, 56)),
         "50": _continuous(590, 18, (686, 554, 56)),
         "54": _continuous(636, 23, (662, 590, 44)),
+        # BR-C02: the documented row sums to 1284 pins (544 / 696 / 44). The QL-1100 and
+        # QL-1110NWB driver output [B] puts 56 at the first byte and 544 at the far end
+        # (D29-OEM). The same applies to 62x29 and 62x100 (documented 554 / 696 / 56).
+        "62": _continuous(732, 18, (544, 696, 56)),
+        # BR-C25: as on V6-1296, 1146 dots with 74 at the first byte [B]; documented
+        # 76 / 1164 / 56.
+        "102": _continuous(1200, 18, (76, 1146, 74)),
         # 103 mm: width offset 12 dots (QL1100 p.17-18). ESC i z and the status packet use
         # width 104 (QL1100 p.29 and the ESC i z example p.37; raster-protocol.md §2).
         "103": _continuous(1224, 12, (58, 1200, 38), print_information_width_mm=104),
         "17x54": _label((201, 636), 18, (1087, 165, 44), 566, 35),
         "17x87": _label((201, 1026), 18, (1087, 165, 44), 956, 35),
+        # BR-C04: 84 at the first byte and 976 at the far end [B]; documented 975 / 236 / 85.
+        "23x23": _label((272, 272), 18, (976, 236, 84), 202, 35),
+        # BR-C24: printable length 426 lines [B]; documented 425.
+        "29x42": _label((342, 495), 18, (940, 306, 50), 426, 35),
         "29x90": _label((342, 1061), 18, (940, 306, 50), 991, 35),
         "39x48": _label((461, 565), 18, (821, 425, 50), 495, 35),
         "52x29": _label((614, 341), 18, (674, 578, 44), 271, 35),
+        # BR-C23: printable length 944 lines [B]; documented 954. Pins 556 / 672 / 68 as
+        # documented.
+        "60x86": _label((708, 1024), 18, (556, 672, 68), 944, 35),
+        "62x29": _label((732, 341), 18, (544, 696, 56), 271, 35),
+        "62x100": _label((732, 1179), 18, (544, 696, 56), 1109, 35),
         # Length offset 36 dots as QL1100 documents it; 526 + 2 x 36 = 598, not the 596-dot
         # label (BR-C05). The printable geometry is consistent and reproduced by the drivers;
         # the offset affects no raster data.
@@ -220,8 +255,6 @@ R100_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "d12": _label((142, 142), 24, (1046, 94, 156), 94, 24),
         "d24": _label((284, 284), 24, (975, 236, 85), 236, 24),
         "d58": _label((688, 688), 35, (584, 618, 94), 618, 35),
-        # Not implemented: 62, 62x29, 62x100 (BR-C02), 23x23 (BR-C04), 102 (BR-C25),
-        # 29x42 (BR-C24) and 60x86 (BR-C23).
     }
 )
 """Geometry of the implemented media on the R100-1296 family (QL-1100, QL-1110NWB)."""

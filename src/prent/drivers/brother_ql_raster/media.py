@@ -8,14 +8,13 @@ The millimetre values are the nominal sizes by which Brother's raster references
 media ("62 mm" continuous tape, "62 mm x 29 mm" die-cut labels, "12 mm Dia" round labels):
 ``BRO-QL-V6`` §3.2.2 p.7-9, ``BRO-QL800-R101`` §2.3.2 p.17-20 and ``BRO-QL1100-R100``
 §2.3.2 p.17-20 (models-and-media.md §3). The identifier-to-media name correspondence of the
-first seven identifiers was approved by the maintainer in issue #19 (BR-Q02); that of the
-other 14 is applied in issue #29 (models-and-media.md §9.2). The documented dot values are
+first seven identifiers was approved by the maintainer in issue #19 and that of the other 18
+in issue #29 (BR-Q02, D19-Q02, D29-Q02). The documented dot values are
 not recomputed from these millimetres (TC-MD-05).
 
-A media is defined here only when at least one implemented model has its geometry. ``102``,
-``29x42``, ``54x29`` and ``60x86`` are documented, but their geometry is unresolved on every
-model that lists them (BR-C22 to BR-C25). The two-colour roll ``62red`` is deferred (BR-Q04),
-so every media here is black only.
+Every documented media is defined. ``18`` and ``39x90`` have no documented specification
+(BR-Q02), and the two-colour roll ``62red`` is deferred (BR-Q04), so every media here is black
+only.
 """
 
 from __future__ import annotations
@@ -61,13 +60,17 @@ MEDIA: tuple[Media, ...] = (
     _continuous("50", 50),
     _continuous("54", 54),
     _continuous("62", 62),
+    _continuous("102", 102),
     _continuous("103", 103),
     _label("17x54", 17, 54),
     _label("17x87", 17, 87),
     _label("23x23", 23, 23),
+    _label("29x42", 29, 42),
     _label("29x90", 29, 90),
     _label("39x48", 39, 48),
     _label("52x29", 52, 29),
+    _label("54x29", 54, 29),
+    _label("60x86", 60, 86),
     _label("62x29", 62, 29),
     _label("62x100", 62, 100),
     _label("102x51", 102, 51),
