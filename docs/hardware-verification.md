@@ -13,7 +13,9 @@ orientation hypotheses only. BR-HW01 diagnostics have started on a QL-820NWB wit
 continuous tape (issue #25, records below). From them, and from the shared DK mechanical geometry
 (D25-MECH), the maintainer approved `H-LLM` as the QL-820NWB production orientation (D25-ORI):
 print-verified [H] on 62 mm continuous tape only; the margin side for asymmetric media is
-mechanically derived [D], not print-verified. BR-HW01 is **partly resolved**, and the encoder
+mechanically derived [D], not print-verified. Black-box observations of the official drivers
+[B] contradict that derived margin side (issue #27, BR-C21); they are not hardware results and
+change no record below. BR-HW01 is **partly resolved**, and the encoder
 still requires an explicit hypothesis. Nothing is verified for QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
 QL-700 die-cut margin, BR-C07) remain open.
 
@@ -245,6 +247,17 @@ at the first byte and a working one with the right margin there; commit `c962258
 die-cut 29×90) reports content at the tape edge with no margin at the first byte. Their encoder
 was checked: its "left" margin is the first transmitted byte, so this is not a naming
 difference. The conflict is unexplained and is why the narrow-media validation is kept.
+
+Conflicting black-box evidence [B], issue #27, not a hardware result: all 12 official Brother
+Linux driver sets observed in Prent's laboratory, QL-820NWB's included, put Brother's "right"
+margin at raster bit 0 on every asymmetric layout, for example positions 6 to 311 on `29`
+([protocols/brother/blackbox-reference.md §7](protocols/brother/blackbox-reference.md#7-orientation-reassessment-of-issue-25)).
+Only `H-RLM` reproduces them. The same observations agree with the print-verified components:
+column 0 at the last-byte end and MSB first. They contradict only the derived margin letter
+(BR-C21). The maintainer's decision is pending (BR-Q19); the proposal is to treat
+`BR-HW01-ALN-1` on 29 mm as a prerequisite for asymmetric QL-820NWB media and to send it under
+`H-RLM` first. For QL-700 the drivers likewise match only `H-RLM`; with no print, that is
+[B] input only.
 
 The QL-820NWB result is not evidence for QL-700 or any other model: the shared mechanical
 properties apply to the QL DK family, but byte and bit order must be established per model

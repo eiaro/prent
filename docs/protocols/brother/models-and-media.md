@@ -275,7 +275,10 @@ For each media, the references give the number of head pins in the **left margin
 pins blank [D]. Which end of the raster line the "left" margin is on is established per model:
 for QL-820NWB it is the first data byte, derived from the shared DK mechanics in §6.2.1 [D]
 (D25-MECH); for every other model it is **unresolved**. See BR-C03 and
-[raster-protocol.md §3](raster-protocol.md#3-raster-rows-and-bit-order).
+[raster-protocol.md §3](raster-protocol.md#3-raster-rows-and-bit-order). Black-box observations
+of all 12 official driver sets [B] put the *right* margin at raster bit 0 on every asymmetric
+layout, contradicting the QL-820NWB derivation (BR-C21, BR-Q19,
+[blackbox-reference.md §7](blackbox-reference.md#7-orientation-reassessment-of-issue-25)).
 
 Continuous tape, pins as left / printable / right [M]:
 
@@ -336,7 +339,11 @@ family, not per model:
   408 and 6 pins). Which raster-line end that edge is still depends on the model's byte order,
   established per model by BR-HW01. For QL-820NWB (first byte on the right in the reading
   position, [H]) the reference edge is the last-byte end, so Brother's "left" margin is at the
-  first byte (`H-L…`).
+  first byte (`H-L…`). *Contradicted by [B] (issue #27, BR-C21):* the official drivers place
+  the print area of narrow media against the *right* margin at the first byte. One of the
+  premises above, their transfer to the reading position, or the export's coordinates
+  (BR-Q18) must be wrong; `BR-HW01-ALN-1` on narrow tape decides. The registration and exit
+  observations themselves are not in question.
 
 The maintainer treats these as the common arrangement of QL printers with DK rolls (D25-MECH).
 They are not re-investigated per model; raster byte and bit order are.
@@ -411,3 +418,15 @@ Given per model in §2 [M]. Additional facts:
 
 All [T] values match the documented values. Details and nuances are in
 [findings.md §4](findings.md#4-tusj-regression-observations-compared).
+
+## 8. Black-box observations of the official drivers
+
+[blackbox-reference.md](blackbox-reference.md) reviews 624 observations [B] of 12 official
+Brother Linux driver sets (QL-550, QL-570, QL-580N, QL-650TD, QL-700, QL-1050, QL-1060N,
+QL-800, QL-810W, QL-820NWB, QL-1100, QL-1110NWB). Every media documented in §4 for those
+models was observed. The drivers agree with the pin tables in §6.2 and the die-cut lengths in
+§6.3 except BR-C21 (margin side), BR-C22 (`54x29`), BR-C23 (`60x86` length), BR-C24 (`29x42`
+length), BR-C25 (`102` continuous on 1296-pin heads), BR-C02 and BR-C04
+([findings.md §1](findings.md#1-conflicts-and-defects-in-the-references)). [B] changes no
+disposition in §4 and §5: a page a driver offers is not a documented combination, and a page
+it lacks is not an exclusion (D27-NOINFER).

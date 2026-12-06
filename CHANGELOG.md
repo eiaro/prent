@@ -312,6 +312,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Manual BR-HW01 scripts `tests/hardware/br_hw01_generate.py` and `br_hw01_send.py`: generate
   one payload with its SHA-256, and send it once through an existing transport, refusing a
   payload that was already sent. Not collected by pytest; never run in CI.
+- Brother QL black-box reference dataset (issue #27): 624 observations [B] of 12 official
+  Brother Linux driver sets as a test fixture, with its provenance, regeneration procedure and a
+  review of every observation (`docs/protocols/brother/blackbox-reference.md`): 35 applicable,
+  60 conflicting, 465 deferred, 64 excluded. New findings BR-C21 to BR-C25 and questions BR-Q18
+  to BR-Q21. All 12 driver sets put Brother's "right" margin at raster bit 0, which contradicts
+  the derived margin side of the QL-820NWB orientation decision D25-ORI; the decision is
+  unchanged and awaits the maintainer. Regression tests in `tests/protocol/` check the dataset's
+  structure and dispositions, and that Prent's catalogue, preparation and encoder reproduce the
+  applicable geometry and leave the raster unchanged under the cutter and feed settings. The
+  issue #27 design decisions for copies, feed, padding and driver equivalence (D27-COPY to
+  D27-NOINFER) are recorded. No runtime code changes.
 
 ### Changed
 
