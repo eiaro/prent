@@ -198,7 +198,7 @@ def test_diagnostic_payload_is_explicitly_identified() -> None:
     )
     assert payload.sha256 == hashlib.sha256(payload.data).hexdigest()
     assert type(payload.data) is bytes
-    assert len(payload.data) == 410 + 13 + 12 + 5 + 400 * 93 + 1
+    assert len(payload.data) == 410 + 13 + 12 + 5 + 2 + 400 * 93 + 1
     assert payload.data == encode_raster_job(
         resolve("QL-820NWB", "62"), payload.pattern.rows, payload.settings
     )

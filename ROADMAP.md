@@ -111,7 +111,9 @@ diagnostic payloads, is implemented (issue #23). No driver is registered yet.
 - Raster command encoding, compression where supported, two-colour where supported.
   *(Started, #23: uncompressed, single-page, continuous media, QL-700 and QL-820NWB;
   full-head lines under an explicit, unverified orientation hypothesis; BR-HW01 diagnostic
-  payloads and procedure prepared. Production orientation waits for BR-HW01. Compression,
+  payloads and procedure prepared. BR-HW01 partly resolved (#25): `H-LLM` approved for
+  QL-820NWB (62 mm print-verified, margin side mechanically derived); `M 00` sent explicitly
+  on QL-820NWB. Compression,
   two-colour, die-cut and multi-page framing are not started.)*
 - Cut, feed, multi-page and multi-copy jobs.
 - Status packet decoding and error translation.
@@ -122,7 +124,9 @@ diagnostic payloads, is implemented (issue #23). No driver is registered yet.
 
 - End-to-end tests through mock transports and local test servers.
 - BR-HW01 orientation labels on QL-700 and QL-820NWB with the #23 payloads, then a maintainer
-  decision on the production orientation.
+  decision on the production orientation. *(Started, #25: QL-820NWB 62 mm continuous done,
+  `H-LLM` approved for it, margin side derived from the shared DK mechanics; QL-700 open;
+  a narrow-tape `ALN-1` label stays a future validation task.)*
 - Opt-in hardware tests; physical verification of at least QL-700 (USB) and QL-820NWB
   (network) if available, with endless and die-cut media, copies, cutting and error cases.
 - Record results in `docs/hardware-verification.md`; list unverified models explicitly.
