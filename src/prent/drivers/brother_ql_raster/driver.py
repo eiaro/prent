@@ -72,6 +72,16 @@ USB a job is handled in three steps on one connection:
    BR-HW06), so it is ``SENT``; silence until the deadline is ``SENT``; a broken status
    channel (connection lost, malformed or truncated packets) is ``UNKNOWN``.
 
+**Latency.** The wait after the job ends as soon as the evidence is settled: at the phase change
+that completes the last page, or at the first error, whether or not the model's completion is
+verified. Verification decides only between ``PRINTED`` and ``SENT``. With no settling evidence
+(a silent printer, or completion missing for some page), a USB print returns about
+``completion_timeout`` after the job was transmitted, plus at most one ``read`` timeout: about
+35 s with the defaults (30 s and 5 s). A printer that does not reply to the status request
+costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. The status
+request is not job data: a job write confirmed to have transferred nothing still raises
+``NOT_STARTED`` (``call_transferred_nothing``, decision 35).
+
 Pillow (``prent[image]``) is needed to prepare jobs and is imported only then; PyUSB
 (``prent[usb]``) only when a ``usb://`` transport is created. Nothing here is verified on
 hardware except as recorded in ``docs/hardware-verification.md``.
@@ -197,7 +207,8 @@ class BrotherQLRasterDriver:
         completion_timeout: the longest wait, in seconds, after a USB job for status that
             settles its outcome (:data:`DEFAULT_COMPLETION_TIMEOUT`). Checked before each read,
             so the wait can exceed it by at most one ``read`` timeout. When it expires without
-            a printer error the job is ``SENT``.
+            a printer error the job is ``SENT``. It is reached only when no completion
+            sequence or error arrives: either ends the wait at once.
 
     The driver holds no per-job or per-connection state, so one object can serve several
     printers from several threads at once (TC-CN-10).
@@ -507,7 +518,12 @@ class BrotherQLRasterDriver:
         self, transmission: Transmission, evidence: JobEvidence, exchange: _Exchange
     ) -> PrintResult:
         """Read status after a completely transmitted job until its evidence is settled or
-        ``completion_timeout`` expires; never writes."""
+        ``completion_timeout`` expires; never writes.
+
+        The loop ends at once when the evidence is settled (completion, error or
+        inconsistency), whatever :func:`completion_support` says: verification only decides the
+        result, not the wait.
+        """
         completed = SubmissionState.COMPLETED
         reader = exchange.reader
         for packet in exchange.following:

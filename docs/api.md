@@ -654,9 +654,19 @@ before the job), and `unknown_error_<byte>_bit_<bit>` for a set bit the referenc
 define. Notices: `cooling`, `cooling_finished`, `unknown_notification_<hex>`. The decoder,
 packet reader and evidence collector are in `prent.drivers.brother_ql_raster.status`.
 
-Because the status request crosses the USB connection first, a later failure of the job's first
-write cannot establish that nothing of the job arrived: it is `UNKNOWN` with `INTERRUPTED`, where
-before #43 a confirmed zero-transfer failure raised `NOT_STARTED`.
+**Delivery certainty of the job.** The status request is not job data. The job's own bytes
+are tracked separately (`Transmission`): if the transport establishes that the job's first
+write transferred nothing (`TransportError.call_transferred_nothing`), a `TransportError` with
+`NOT_STARTED` is raised, as before #43; if any job byte may have been transferred, the result is
+`UNKNOWN` with `INTERRUPTED`. Never retried.
+
+**Latency.** The wait after the job ends as soon as the completion sequence of the last page,
+or an error, arrives, whether or not the model's completion is verified: verification decides
+only `PRINTED` versus `SENT`. Without such evidence (a silent printer, or a page's completion
+missing), a USB print returns about `completion_timeout` after transmission plus at most one
+`read` timeout: about **35 s** with the defaults (30 s + 5 s). A printer that does not reply to
+the status request adds at most one `read` timeout (5 s) before the job and no wait after it.
+TCP and device-file prints do not wait.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -1174,7 +1184,7 @@ PrentError                        .submission is always NOT_STARTED for the clas
 ├── InvalidPrintResultError       also a ValueError: invalid PrintResult construction
 ├── PreparedJobError              prepared job re-prepared or submitted to another target
 ├── DriverContractError           .submission given explicitly: a driver broke the contract
-├── TransportError                .submission given explicitly by the raiser
+├── TransportError                .submission given explicitly by the raiser; .call_transferred_nothing (#43)
 │   ├── TransportConnectionError
 │   ├── TransportTimeoutError
 │   └── TransportContractError    a transport broke its contract (impossible byte count, ...)

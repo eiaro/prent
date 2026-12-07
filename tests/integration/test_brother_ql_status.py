@@ -276,6 +276,33 @@ def test_job_is_framed_by_the_status_exchange_and_sent_unchanged() -> None:
     assert transport.unused_reads == 0  # the evidence was read to its end
 
 
+@pytest.mark.parametrize("copies", [1, 3])
+def test_completion_ends_the_wait_at_once_without_verification(copies: int) -> None:
+    """Verification decides PRINTED versus SENT, never how long to wait: the loop stops at the
+    completion sequence. A further scripted packet stays unread; had the loop gone on, it would
+    have read it and then waited out the hour-long deadline."""
+    assert frozenset() == status_module.COMPLETION_VERIFIED_MODELS
+    transport = MockTransport(reads=[IDLE, *(PAGE * copies), COVER_OPEN])
+    result, _ = print_one(transport, options=PrintOptions(copies=copies), completion_timeout=3600)
+    assert result == PrintResult(PrintOutcome.SENT, COMPLETED)
+    assert transport.unused_reads == 1
+    assert transport.calls.count("read") == 1 + 3 * copies
+
+
+def test_completion_ends_the_wait_at_once_when_verified(verified: None) -> None:
+    transport = MockTransport(reads=[IDLE, *PAGE, COVER_OPEN])
+    result, _ = print_one(transport, completion_timeout=3600)
+    assert result == PrintResult(PrintOutcome.PRINTED, COMPLETED)
+    assert transport.unused_reads == 1
+
+
+def test_a_printer_error_ends_the_wait_at_once() -> None:
+    transport = MockTransport(reads=[IDLE, PRINTING_STARTED, COVER_OPEN, IDLE])
+    result, _ = print_one(transport, completion_timeout=3600)
+    assert result.outcome is PrintOutcome.FAILED
+    assert transport.unused_reads == 1
+
+
 def test_confirmed_completion_is_printed(verified: None) -> None:
     transport = MockTransport(reads=[IDLE, *PAGE])
     result, _ = print_one(transport)
@@ -424,16 +451,38 @@ def test_a_failed_reply_read_raises_and_the_job_is_not_sent() -> None:
     assert transport.written == REQUEST
 
 
-@pytest.mark.parametrize("ambiguous", [False, True])
-def test_a_failed_job_write_after_the_request_is_unknown(ambiguous: bool) -> None:
-    """Bytes already crossed the connection, so even a confirmed failure of the job's first
-    write cannot establish that nothing of the job arrived: UNKNOWN, and never resent."""
-    failure = MockFailure(error=TransportConnectionError, ambiguous=ambiguous)
+def test_confirmed_zero_transfer_of_the_job_after_status_raises_not_started() -> None:
+    """The status request is not job data: when the job's first write is confirmed to have
+    transferred nothing, the job did not print, as before #43 (TC-ST-04)."""
+    transport = MockTransport(writes=[3, MockFailure(error=TransportConnectionError)], reads=[IDLE])
+    printer, factory = printer_with(transport)
+    with pytest.raises(TransportConnectionError) as info:
+        printer.print_image(label(printer))
+    assert info.value.submission is NOT_STARTED
+    assert transport.received == REQUEST  # no job byte reached the printer
+    assert transport.calls.count("write") == 2  # never retried
+    assert len(factory.requests) == 1
+
+
+@pytest.mark.parametrize("delivered", [0, 100, None])
+def test_ambiguous_job_write_after_status_is_unknown(delivered: int | None) -> None:
+    failure = MockFailure(error=TransportTimeoutError, ambiguous=True, delivered=delivered)
     transport = MockTransport(writes=[3, failure], reads=[IDLE])
     result, _ = print_one(transport)
     assert result.outcome is PrintOutcome.UNKNOWN
     assert result.submission is INTERRUPTED
     assert transport.calls.count("write") == 2
+
+
+def test_confirmed_failure_after_part_of_the_job_is_unknown() -> None:
+    """Job bytes were accepted before the failure: the job may have printed."""
+    transport = MockTransport(
+        writes=[3, 100, MockFailure(error=TransportConnectionError)], reads=[IDLE]
+    )
+    result, payload = print_one(transport)
+    assert result.outcome is PrintOutcome.UNKNOWN
+    assert result.submission is INTERRUPTED
+    assert transport.written == REQUEST + payload[:100]
 
 
 def test_close_failure_keeps_a_printer_failure() -> None:

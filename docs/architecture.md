@@ -460,9 +460,19 @@ default: a driver that writes a job in two calls and lets a "nothing sent by thi
 escape would make a half-sent job look `NOT_STARTED`, and an application might print it again.
 
 Cost: if a driver writes other bytes before the job on the same connection (for example a status
-request), and the job's first write then fails with zero transfer established, the job is
-reported `INTERRUPTED` although it cannot have printed. This is conservative and documented as a
-known limitation. A precise per-call indicator can be added if the Brother driver needs it.
+request), and the job's first write then fails with zero transfer established, the
+connection-scoped `submission` says `INTERRUPTED` although the job cannot have printed.
+
+*Amended in issue #43 (decision 58).* The Brother driver needs exactly that case, so
+`TransportError` gains a per-call indicator, `call_transferred_nothing` (default `False`,
+claiming nothing), alongside the unchanged connection-scoped `submission`. A transport sets it
+only when it establishes that the failing call itself transferred no byte; the mock transport
+sets it for every confirmed (non-ambiguous) write failure. The TCP, USB and device-file
+transports leave it `False` (conservative): TCP and USB cannot establish zero transfer once a
+transfer was invoked (decisions 41, 44), and the device file carries no status request.
+`Transmission` uses it: a job is `NOT_STARTED` when none of its bytes were accepted and no
+write of it failed without the indicator. An error escaping a driver unclassified still says
+`INTERRUPTED`, so the safe default of this decision is kept.
 
 ### Job transmission (decision 36)
 
@@ -1042,10 +1052,16 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   model is a data change backed by a recorded result.
 - **Close failures.** A close failure after the printer's evidence established `FAILED` keeps
   that result, with a note; after `SENT` it stays `UNKNOWN` with `COMPLETED` (as in #41).
+- **Delivery certainty.** The status request is not job data. `Transmission` tracks the job's
+  own bytes with the per-call indicator `call_transferred_nothing` (decision 35, amended): a
+  job write confirmed to have transferred nothing still raises `NOT_STARTED`, and any job byte
+  that may have been transferred gives `UNKNOWN`, as before #43.
+- **Latency.** The wait ends at once when the evidence is settled (completion of the last page
+  or an error), whatever the verification: verification decides `PRINTED` versus `SENT`, not
+  how long to wait. Without settling evidence a USB print returns after about
+  `completion_timeout` plus one `read` timeout (about 35 s by default).
 - **Not changed.** Driver contract version 1, the payload of every job, the black-box dataset,
-  the transports. The only behaviour change outside status: over USB a confirmed zero-transfer
-  failure of the job's first write is now `UNKNOWN` with `INTERRUPTED`, because the status
-  request already crossed the connection (decision 35).
+  the transports' connection-scoped `submission`.
 
 ## Open questions
 

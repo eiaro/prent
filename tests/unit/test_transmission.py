@@ -132,6 +132,61 @@ def test_ambiguous_failure_of_the_first_write_is_interrupted(
     assert transport.received == received
 
 
+def test_bytes_written_before_the_job_do_not_count_as_job_data() -> None:
+    """Issue #43: another write on the connection first (a status request), then the job's
+    first write is confirmed to transfer nothing. The connection's error says INTERRUPTED; the
+    call's own certainty keeps the job NOT_STARTED."""
+    transport = opened(MockTransport(writes=[3, MockFailure(error=TransportConnectionError)]))
+    Transmission(transport, b"iS").send()
+    transmission = Transmission(transport, PAYLOAD)
+    with pytest.raises(TransportConnectionError) as info:
+        transmission.send()
+    assert info.value.submission is NOT_STARTED
+    assert isinstance(info.value.__cause__, TransportConnectionError)
+    assert info.value.__cause__.submission is INTERRUPTED  # the connection's own state
+    assert info.value.__cause__.call_transferred_nothing
+    assert transmission.state is NOT_STARTED
+    assert transmission.classify(info.value) is info.value
+
+
+@pytest.mark.parametrize("delivered", [0, 2, None])
+def test_an_ambiguous_job_write_after_other_bytes_is_interrupted(delivered: int | None) -> None:
+    failure = MockFailure(error=TransportTimeoutError, ambiguous=True, delivered=delivered)
+    transport = opened(MockTransport(writes=[3, failure]))
+    Transmission(transport, b"iS").send()
+    transmission = Transmission(transport, PAYLOAD)
+    with pytest.raises(TransportTimeoutError) as info:
+        transmission.send()
+    assert info.value.submission is INTERRUPTED
+    assert transmission.state is INTERRUPTED
+
+
+def test_a_confirmed_call_failure_after_job_bytes_is_interrupted() -> None:
+    transport = opened(MockTransport(writes=[4, MockFailure(error=TransportConnectionError)]))
+    transmission = Transmission(transport, PAYLOAD)
+    with pytest.raises(TransportConnectionError) as info:
+        transmission.send()
+    assert info.value.submission is INTERRUPTED
+    assert transmission.bytes_sent == 4
+
+
+def test_classify_uses_the_per_call_indicator() -> None:
+    error = TransportError("nothing", submission=INTERRUPTED, call_transferred_nothing=True)
+    classified = Transmission(MockTransport(), PAYLOAD).classify(error)
+    assert classified.submission is NOT_STARTED
+    assert classified.__cause__ is error
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "yes"])
+def test_the_per_call_indicator_must_be_a_bool(value: object) -> None:
+    with pytest.raises(TypeError):
+        TransportError("x", submission=INTERRUPTED, call_transferred_nothing=value)  # type: ignore[arg-type]
+
+
+def test_the_per_call_indicator_claims_nothing_by_default() -> None:
+    assert not TransportTimeoutError("x", submission=INTERRUPTED).call_transferred_nothing
+
+
 def test_failure_after_a_partial_write_is_interrupted() -> None:
     transport = opened(MockTransport(writes=[4, MockFailure(error=TransportConnectionError)]))
     transmission = Transmission(transport, PAYLOAD)

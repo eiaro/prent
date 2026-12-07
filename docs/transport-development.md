@@ -221,6 +221,12 @@ because the failure happened before any data was handed to the operating system.
 report `INTERRUPTED`. This rule is conservative: an error that escapes a driver unclassified can
 never make a job that may have printed look as if it did not.
 
+Separately, a write failure may set `call_transferred_nothing=True` (issue #43, decision 35 as
+amended) when the transport establishes that **the failing call itself** transferred no byte,
+whatever the connection carried before. `Transmission` uses it so that bytes written before a
+job (for example a status request) do not make the job's own failed first write uncertain.
+Leave it `False` (the default) when in doubt; it never changes `submission`.
+
 Programming errors (writing before `open`, opening twice, reading a write-only transport, an
 empty write, a bad `max_bytes`) raise `RuntimeError`, `TypeError` or `ValueError`, never a
 `PrentError`: they say nothing about what reached the printer.

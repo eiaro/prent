@@ -20,7 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no status (`sent`). New core types `PrinterState`, `ReportedMedia` and `StatusCapabilities`,
   keyword-only `PrinterStatus` fields, and `Printer.status_capabilities()` for effective status
   support per model, driver and connection (TC-ST-08), through an optional driver member; driver
-  contract version 1 and every job payload are unchanged. Verified in simulation only.
+  contract version 1 and every job payload are unchanged. `TransportError` gains a per-call
+  indicator, `call_transferred_nothing`, so the status request never counts as job data: a job
+  write confirmed to have transferred nothing still raises `NOT_STARTED`. The wait after a job
+  ends at the completion sequence or an error, verified model or not; without such evidence a
+  USB print returns after about 35 s with the defaults. Verified in simulation only.
 - Project scaffolding: Hatchling packaging, typed `prent` package (`py.typed`), version
   `0.1.0.dev0`.
 - Development tooling configuration for pytest, Ruff (including security rules) and mypy

@@ -840,4 +840,7 @@ TC-CN-08, TC-MD-02, TC-MD-07, TC-IM-13, TC-ST-06, TC-PK-01), 0 missing.
 For Tusj: `PrinterError` raised by `print` means nothing was sent (not printed); a `FAILED`
 result means the printer reported an error after receiving the job, and pages may have printed
 (BR-Q12). `printer_error` can be fed from `conditions`. Over USB a print now waits for the
-printer's status, up to `completion_timeout` (30 s by default) after transmission.
+printer's status after transmission: it returns as soon as the last page's completion sequence
+or an error arrives, and otherwise after about 35 s with the defaults (`completion_timeout`
+30 s plus one 5 s read timeout). A job write confirmed to have transferred nothing still raises
+`NOT_STARTED` (TC-ST-04), the status request does not count as job data.
