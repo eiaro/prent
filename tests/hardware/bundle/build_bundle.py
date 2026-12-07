@@ -37,6 +37,7 @@ from pathlib import Path
 # Source path -> path in the bundle.
 FILES = {
     "tests/hardware/conftest.py": "tests/conftest.py",
+    "tests/support/brother_ql_hardware.py": "tests/brother_ql_hardware.py",
     "tests/hardware/test_brother_ql_hardware.py": "tests/test_brother_ql_hardware.py",
     "tests/hardware/br_hw_report.py": "br_hw_report.py",
     "tests/hardware/bundle/check.py": "check.py",

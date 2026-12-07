@@ -1,203 +1,140 @@
-"""Brother QL hardware verification (issue #25): QL-700 over USB, QL-820NWB over TCP.
+"""Brother QL hardware acceptance tests (issues #25 and #48): QL-700 over USB, QL-820NWB over TCP.
 
-Opt-in and interactive: every test is marked ``hardware`` (deselected by default), needs
-``-s``, and prints only after the operator types the test identifier. Run one test at a time;
-see docs/hardware-verification.md, "Hardware test suite", for prerequisites and commands.
+Opt-in and interactive: every test is marked ``hardware`` (deselected by default) and needs
+``-s``. Tests are grouped in **batches** by the roll they need. The operator approves a batch
+once, after a list of every print it makes; nothing in a batch prints before that. See
+docs/hardware-verification.md, "Hardware test suite", for the procedure.
 
-Each test is one recorded run in ``tests/hardware/output/br-hw-log.jsonl``. Three kinds of
-check are recorded and kept apart in the report:
+The **targeted retest** (marker ``retest``, ``sh run.sh retest`` in the bundle) is the first
+part of this file, in run order:
 
-- **automated**: asserted from Prent's result and the recorded status packets;
-- **physical**: confirmed by the operator looking at the label or printer (``y``/``n``/``?``);
-- **recorded / measured**: an open question being answered; no pass criterion.
+1. ``RT-STATUS`` (configured continuous roll; nothing prints): idle status; cover open with
+   repeated queries and a print that must be refused; no roll and a print that must be refused.
+2. ``RT-PRINT`` (same roll): a single label; three pages with interval cutting; two longer
+   multi-page jobs, cut each label and by interval; a media mismatch and recovery; a
+   controlled interruption (cover opened during a long job after a countdown) and recovery.
+3. ``RT-DIECUT`` (die-cut roll, ``PRENT_HW_DIE_CUT_MEDIA``): two die-cut labels.
 
-A failed automated or physical check fails the test. That is a finding to investigate and
-record, not by itself evidence of a driver defect. Nothing here is retried: each print calls
-``Printer.print`` once.
+Labels are checked by eye against the saved preview (pass/fail), never measured; protocol
+evidence is recorded automatically. Each run ends with a verdict: pass, driver failure,
+harness failure, inconclusive (a precondition or the intended fault did not hold, or an
+observation was left open) or not run. Nothing is retried: each print calls ``Printer.print``
+once.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pytest
-
-from prent import (
-    CompressionMode,
-    CutMode,
-    MediaForm,
-    PrintOptions,
-    Support,
-    TransportTimeoutError,
+from brother_ql_hardware import (
+    Batch,
+    Category,
+    HardwareRun,
+    JobTrace,
+    Terminal,
+    Window,
+    hardware_step,
+    is_continuous,
+    motif,
+    printer_motif,
 )
-from prent.drivers.brother_ql_raster import DEFAULT_COMPLETION_TIMEOUT
-from prent.drivers.brother_ql_raster.status import PACKET_SIZE, StatusType
+
+from prent import CompressionMode, CutMode, MediaForm, PrintOptions, Support, TransportTimeoutError
+from prent.drivers.brother_ql_raster import get_model
+from prent.drivers.brother_ql_raster.status import PACKET_SIZE, error_conditions
 from prent.transports import Transmission
 
-_STATUS_TYPES = {kind.value: kind.name for kind in StatusType}
-
 if TYPE_CHECKING:
-    from conftest import HardwareRun, JobTrace
     from PIL import Image
 
     from prent import Printer
 
 pytestmark = pytest.mark.hardware
+retest = pytest.mark.retest
 
-Start = Callable[[str], "HardwareRun"]
+RT_STATUS = Batch("RT-STATUS", "status and refused prints; nothing prints")
+RT_PRINT = Batch("RT-PRINT", "printing, cutting, media mismatch, interruption and recovery")
+RT_DIECUT = Batch("RT-DIECUT", "die-cut regression", media="die-cut")
+EXTRA = Batch("EXTRA", "supplementary integration tests")
+DIAGNOSTIC = Batch("DIAG", "dedicated diagnostics with measurements", diagnostic=True)
 
-_TEXT_SCALE = 3
-_CORNER = 48  # solid square at logical row 0, column 0
-
-
-# -- Test patterns (synthetic; no label content) --------------------------------------------
-
-
-def pattern(printer: Printer, tag: str, *, length: int | None = None) -> Image.Image:
-    """A synthetic label: 3-dot frame, a solid square at the top-left (logical row 0,
-    column 0) and *tag* in large text, which reads normally only if nothing is mirrored."""
-    from PIL import Image, ImageDraw
-
-    area = printer.printable_area
-    height = area.length_dots or length or printer.capabilities.min_length_dots
-    image = Image.new("1", (area.width_dots, height), 1)
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 0, area.width_dots - 1, height - 1), outline=0, width=3)
-    corner = min(_CORNER, height // 3)
-    draw.rectangle((0, 0, corner - 1, corner - 1), fill=0)
-    text = Image.new("1", (area.width_dots // _TEXT_SCALE, 14), 1)
-    ImageDraw.Draw(text).text((0, 0), tag, fill=0)
-    text = text.resize(
-        (text.width * _TEXT_SCALE, text.height * _TEXT_SCALE), Image.Resampling.NEAREST
-    )
-    if height >= corner + 8 + text.height:
-        image.paste(text, (corner + 8, corner + 4))
-    return image
+EACH = PrintOptions(cut=CutMode.EACH_LABEL)
+LONG_PAGES = 6
+LONG_LENGTH = 300  # dots, about 25 mm at 300 dpi: several 16 KiB parts for six pages
+FAULT_LENGTH = 1200  # dots, about 100 mm per label of the interruption job
 
 
-def compression_pattern(printer: Printer, tag: str) -> Image.Image:
-    """:func:`pattern` with a checkerboard band (literal runs) and solid bars (repeat runs)."""
-    from PIL import ImageDraw
-
-    image = pattern(printer, tag, length=240)
-    draw = ImageDraw.Draw(image)
-    width = image.width
-    for y in range(110, 170):
-        for x in range(8, width - 8):
-            if (x + y) % 2 == 0:
-                image.putpixel((x, y), 0)
-    for i, x in enumerate(range(8, width - 8, 40)):
-        draw.rectangle((x, 180, x + 8 + i % 3 * 6, 230), fill=0)
-    return image
+# -- Shared steps ----------------------------------------------------------------------------
 
 
-# -- Shared steps ---------------------------------------------------------------------------
-
-
-def common_job_checks(run: HardwareRun, trace: JobTrace) -> None:
-    """Automated checks every transmitted job must pass, on any transport."""
-    run.check(
-        "submission",
-        "the whole payload was transmitted",
-        "completed",
-        trace.result.submission.value,
-    )
-    run.check(
-        "never-printed",
-        "no job is reported 'printed' (COMPLETION_VERIFIED_MODELS is empty)",
-        False,
-        trace.result.outcome.value == "printed",
-    )
-    run.record("timings", "transmission and completion timings, seconds", trace.timings)
-
-
-def usb_evidence_checks(run: HardwareRun, trace: JobTrace, *, pages: int) -> None:
-    """BR-HW06 hypotheses (D4-PRT proposal) for a job that should complete without error."""
-    run.check("outcome", "outcome without a printer error", "sent", trace.result.outcome.value)
-    run.check(
-        "reply-before-job",
-        "the status request before the job was answered",
-        True,
-        trace.evidence is not None,
-    )
-    if trace.evidence is None:
+def job_checks(run: HardwareRun, trace: JobTrace, *, pages: int, prefix: str = "") -> None:
+    """Automated checks of a job that should print without error."""
+    if run.config.scheme == "usb":
+        run.evidence_checks(trace, pages=pages, prefix=prefix)
         return
-    evidence = trace.evidence
-    run.check("pages-counted", "pages in the payload", pages, evidence.pages)
+    # Without a status channel the job is SENT once transmitted (D4-SENT).
     run.check(
-        "pages-completed",
-        "'printing completed' packets attributed to the job",
-        pages,
-        evidence.pages_completed,
+        f"{prefix}submission",
+        "the whole payload was transmitted",
+        "submitted",
+        trace.submission.value,
     )
-    run.check(
-        "complete",
-        "completion evidence: every page completed, then phase 'receiving'",
-        True,
-        evidence.complete,
-    )
-    run.check(
-        "no-errors", "no error condition after the job", [], [c.code for c in evidence.errors]
-    )
-    run.check("consistent", "no surplus 'printing completed' packets", False, evidence.inconsistent)
-    settled = trace.timings["evidence_settled_after_tx_s"]
-    run.check(
-        "settled-before-timeout",
-        f"evidence settled before completion_timeout ({DEFAULT_COMPLETION_TIMEOUT:g} s)",
-        True,
-        settled is not None and settled < DEFAULT_COMPLETION_TIMEOUT,
-    )
-    run.record(
-        "notices", "notifications during the job (e.g. cooling)", [c.code for c in evidence.notices]
-    )
-    run.record(
-        "packet-sequence",
-        "status types after the reply, in order",
-        [_STATUS_TYPES.get(p.status_type, hex(p.status_type)) for _, p in trace.after_reply],
-    )
+    run.check(f"{prefix}outcome", "outcome without status", "sent", trace.outcome)
+    run.record(f"{prefix}timings", "timings, seconds", trace.timings)
 
 
-def drain_after_job(run: HardwareRun, printer: Printer) -> None:
-    """A status query after the job: records any packet queued after completion (BR-HW06:
-    can anything, including an error, follow the last 'printing completed'?)."""
-    run.instruct("Wait until the printer is idle (about 3 s after the last cut).")
-    status = run.status(printer)
-    run.check("idle-after", "status read after the job", True, status is not None)
-    if status is not None:
-        run.record("errors-after", "errors reported after the job", [c.code for c in status.errors])
-
-
-def physical_label_checks(run: HardwareRun, *, pieces: int, labels: int) -> None:
-    run.observe("complete", "Is every label printed completely, frame closed on all four sides?")
+def visual(run: HardwareRun, *, labels: int, pieces: int, prefix: str = "") -> None:
+    """Pass/fail by eye against the preview; no measurement."""
     run.observe(
-        "pieces",
-        f"Did exactly {pieces} separate piece(s) come out, holding {labels} label(s) in total?",
+        f"{prefix}matches-preview",
+        f"Hold the label(s) printed side up, first-out edge at the top. Do all {labels} match "
+        "the preview: frame closed on all four sides, solid square top-left, text readable "
+        "(not mirrored) and in order?",
     )
+    run.observe(f"{prefix}pieces", f"Did exactly {pieces} separate piece(s) come out?")
 
 
-# -- BR-HW03: status packets (USB; no media used) -------------------------------------------
+def require_ready(run: HardwareRun, printer: Printer) -> None:
+    """Precondition over USB: the printer is idle without error before the test."""
+    if run.config.scheme == "usb":
+        before = run.status(printer, "before")
+        run.require(
+            "ready-before",
+            "printer idle without error before the test",
+            True,
+            before.ready,
+            stop=True,
+        )
 
 
-def test_br_hw03_idle(hw: Start) -> None:
-    run = hw("BR-HW03-IDLE")
+def labels(printer: Printer, tag: str, count: int, length: int) -> list[Image.Image]:
+    return [
+        printer_motif(printer, f"{tag} {i} OF {count}", length=length) for i in range(1, count + 1)
+    ]
+
+
+# -- RT-STATUS: status and refused prints (USB) ----------------------------------------------
+
+
+@retest
+@hardware_step(RT_STATUS, "BR-HW03-IDLE", "nothing (status query only)")
+def test_br_hw03_idle(run: HardwareRun) -> None:
     run.require_scheme("usb")
     printer = run.printer()
-    run.instruct(
-        f"Printer on and idle, cover closed, roll for media {printer.media.identifier!r} loaded."
-    )
-    status = run.status(printer)
-    run.check("reply", "Printer.status() returned a decoded reply", True, status is not None)
+    state = run.status(printer)
+    status = state.status
+    run.check("reply", "Printer.status() returned a decoded status", True, status is not None)
     if status is not None:
-        run.check("errors", "no error conditions", [], [c.code for c in status.errors])
+        run.check("errors", "no error conditions", [], state.errors)
         run.check("state", "state", "idle", status.state.value)
         run.check("raw-size", "raw packet size", PACKET_SIZE, len(status.raw))
-        expected_form = "continuous" if printer.media.form is MediaForm.CONTINUOUS else "die_cut"
+        expected = "continuous" if printer.media.form is MediaForm.CONTINUOUS else "die_cut"
         media = status.media
         run.check(
             "media-form",
-            "reported media form (0Ah/0Bh V6, 4Ah/4Bh QL800)",
-            expected_form,
+            "reported media form",
+            expected,
             None if media is None or media.form is None else media.form.value,
         )
         run.check(
@@ -206,331 +143,379 @@ def test_br_hw03_idle(hw: Start) -> None:
             round(printer.media.width_mm),
             None if media is None else media.width_mm,
         )
-        run.record(
-            "media-length",
-            "reported media length, mm (0 for continuous)",
-            None if media is None else media.length_mm,
-        )
     run.conclude()
 
 
-def test_br_hw03_power_on(hw: Start) -> None:
-    """P43-REQ: does the printer answer ESC i S right after power-on, before any job?"""
-    run = hw("BR-HW03-POWERON")
+@retest
+@hardware_step(
+    RT_STATUS,
+    "BR-HW03-COVER",
+    "nothing: one print attempt with the cover open, which must be refused",
+    "open the cover when asked, close it when asked",
+)
+def test_br_hw03_cover_open(run: HardwareRun) -> None:
     run.require_scheme("usb")
     printer = run.printer()
-    run.instruct(
-        "Switch the printer off, then on. Wait until it is ready. Send nothing else to it."
-    )
-    status = run.status(printer)
+    job = run.prepare(printer, printer_motif(printer, "COVER OPEN"), EACH)
+    require_ready(run, printer)
+    run.instruct("Open the printer's cover and leave it open (the roll stays loaded).")
+    first = run.status(printer, "cover-open-1")
     run.check(
-        "reply",
-        "a reply to ESC i S after power-on, before any raster job",
-        True,
-        status is not None,
+        "cover-open", "status() reports cover_open", True, "cover_open" in (first.errors or [])
     )
-    run.conclude()
-
-
-def test_br_hw03_cover_open(hw: Start) -> None:
-    run = hw("BR-HW03-COVER")
-    run.require_scheme("usb")
-    printer = run.printer()
-    run.instruct("Open the printer's cover (roll stays loaded).")
-    status = run.status(printer)
-    run.check("reply", "a reply with the cover open", True, status is not None)
-    if status is not None:
-        run.check(
-            "cover-open",
-            "'cover_open' reported",
-            True,
-            "cover_open" in [c.code for c in status.errors],
-        )
-        run.record("all-errors", "every error condition reported", [c.code for c in status.errors])
+    second = run.status(printer, "cover-open-2")
+    run.record(
+        "cover-open-repeat",
+        "a second status query with the cover still open: is it answered again?",
+        {
+            "errors": second.errors,
+            "error": None if second.error is None else str(second.error),
+            "packets": len(second.packets),
+        },
+    )
+    trace = run.print_job(
+        printer, job, summary="print attempt with the cover open: must be refused"
+    )
+    run.refusal_checks(trace, "cover_open")
     run.instruct("Close the cover.")
-    after = run.status(printer)
-    run.check(
-        "cleared",
-        "no error after closing the cover",
-        [],
-        None if after is None else [c.code for c in after.errors],
+    run.require(
+        "recovered",
+        "printer ready after closing the cover",
+        True,
+        run.recover(printer, after="cover-open"),
     )
     run.conclude()
 
 
-def test_br_hw03_no_media(hw: Start) -> None:
-    run = hw("BR-HW03-NOMEDIA")
+@retest
+@hardware_step(
+    RT_STATUS,
+    "BR-HW03-NOMEDIA",
+    "nothing: one print attempt without a roll, which must be refused",
+    "remove the roll when asked, reload it when asked",
+)
+def test_br_hw03_no_media(run: HardwareRun) -> None:
     run.require_scheme("usb")
     printer = run.printer()
+    job = run.prepare(printer, printer_motif(printer, "NO MEDIA"), EACH)
+    require_ready(run, printer)
     run.instruct("Remove the roll and close the cover.")
-    status = run.status(printer)
-    run.check("reply", "a reply with no media", True, status is not None)
-    if status is not None:
-        run.check(
-            "no-media", "'no_media' reported", True, "no_media" in [c.code for c in status.errors]
-        )
-        run.record("all-errors", "every error condition reported", [c.code for c in status.errors])
-        run.record("media", "reported media", None if status.media is None else str(status.media))
-    run.instruct("Reload the roll and close the cover.")
+    state = run.status(printer, "no-roll")
+    run.check("no-media", "status() reports no_media", True, "no_media" in (state.errors or []))
+    run.check(
+        "media-none",
+        "no media reported",
+        True,
+        state.status is not None and state.status.media is None,
+    )
+    trace = run.print_job(printer, job, summary="print attempt without a roll: must be refused")
+    run.refusal_checks(trace, "no_media")
+    run.instruct(f"Reload the {run.loaded_media!r} roll and close the cover.")
+    run.require(
+        "recovered",
+        "printer ready after reloading the roll",
+        True,
+        run.recover(printer, after="no-media"),
+    )
     run.conclude()
 
 
-def test_br_hw03_wrong_media(hw: Start) -> None:
-    """A job for media other than the loaded roll. QL-700 (V6): undocumented (BR-C15)."""
-    run = hw("BR-HW03-WRONGMEDIA")
+# -- RT-PRINT: printing, cutting, mismatch, interruption, recovery ---------------------------
+
+
+@retest
+@hardware_step(RT_PRINT, "BR-HW06-SINGLE", "1 label")
+def test_br_hw06_single(run: HardwareRun) -> None:
+    printer = run.printer()
+    job = run.prepare(printer, printer_motif(printer, "SINGLE"), EACH)
+    require_ready(run, printer)
+    trace = run.print_job(printer, job, summary="one label")
+    job_checks(run, trace, pages=1)
+    visual(run, labels=1, pieces=1)
+    run.conclude()
+
+
+@retest
+@hardware_step(RT_PRINT, "BR-HW05-INTERVAL", "1 label x 3 copies, cut after every 2nd: 2 pieces")
+def test_br_hw05_interval(run: HardwareRun) -> None:
+    printer = run.printer()
+    options = PrintOptions(copies=3, cut=CutMode.INTERVAL, cut_interval=2)
+    job = run.prepare(printer, printer_motif(printer, "INTERVAL"), options)
+    require_ready(run, printer)
+    trace = run.print_job(printer, job, summary="3 pages, interval cutting (issue #47)")
+    job_checks(run, trace, pages=3)
+    visual(run, labels=3, pieces=2)
+    run.conclude()
+
+
+@retest
+@hardware_step(RT_PRINT, "BR-HW06-LONG-EACH", f"{LONG_PAGES} different labels, each cut")
+def test_br_hw06_long_each(run: HardwareRun) -> None:
+    printer = run.printer()
+    job = run.prepare(printer, labels(printer, "EACH", LONG_PAGES, LONG_LENGTH), EACH)
+    require_ready(run, printer)
+    trace = run.print_job(printer, job, summary=f"{LONG_PAGES} pages, cut each label")
+    job_checks(run, trace, pages=LONG_PAGES)
+    visual(run, labels=LONG_PAGES, pieces=LONG_PAGES)
+    run.conclude()
+
+
+@retest
+@hardware_step(
+    RT_PRINT, "BR-HW06-LONG-INTERVAL", f"{LONG_PAGES} different labels, cut after every 2nd"
+)
+def test_br_hw06_long_interval(run: HardwareRun) -> None:
+    printer = run.printer()
+    options = PrintOptions(cut=CutMode.INTERVAL, cut_interval=2)
+    job = run.prepare(printer, labels(printer, "INTERVAL", LONG_PAGES, LONG_LENGTH), options)
+    require_ready(run, printer)
+    trace = run.print_job(printer, job, summary=f"{LONG_PAGES} pages, interval cutting")
+    job_checks(run, trace, pages=LONG_PAGES)
+    visual(run, labels=LONG_PAGES, pieces=LONG_PAGES // 2)
+    run.conclude()
+
+
+@retest
+@hardware_step(
+    RT_PRINT,
+    "BR-HW03-WRONGMEDIA",
+    "a job for other media than the loaded roll; little or nothing prints",
+    "keep the loaded roll; help the printer recover if asked",
+)
+def test_br_hw03_wrong_media(run: HardwareRun) -> None:
     run.require_scheme("usb")
     loaded = run.printer()
     wrong = "29" if loaded.media.identifier != "29" else "62"
+    require_ready(run, loaded)
     printer = run.printer(media=wrong)
-    job = run.prepare(
-        printer, pattern(printer, "WRONG MEDIA"), PrintOptions(cut=CutMode.EACH_LABEL)
-    )
+    job = run.prepare(printer, printer_motif(printer, "WRONG MEDIA"), EACH)
     trace = run.print_job(
-        printer, job, summary=f"job for media {wrong!r} while {loaded.media.identifier!r} is loaded"
+        printer, job, summary=f"job for {wrong!r} with {run.loaded_media!r} loaded"
     )
-    common_job_checks(run, trace)
-    conditions = [] if trace.evidence is None else [c.code for c in trace.evidence.errors]
-    run.record("outcome", "outcome", trace.result.outcome.value)
-    run.record("conditions", "conditions reported after the job", conditions)
-    if run.config.model == "QL-820NWB":
-        run.check(
-            "replace-media",
-            "'replace_media' reported (QL800 reference)",
-            True,
-            "replace_media" in conditions,
-        )
-    run.measure("printed", "Did anything print? Describe it (or 'nothing'):")
-    run.instruct("Clear any error on the printer (open and close the cover if needed).")
+    run.check("outcome", "the mismatch is a failed job", "failed", trace.outcome)
+    run.check(
+        "replace-media", "'replace_media' reported", True, "replace_media" in trace.conditions
+    )
+    run.record("submission", "how much of the job was sent", trace.submission.value)
+    run.record_windows(trace)
+    run.choose(
+        "printed",
+        "What came out of the printer?",
+        {"n": "nothing", "b": "blank tape", "p": "part of a label", "l": "a whole label"},
+    )
+    run.require(
+        "recovered",
+        "printer ready after the mismatch",
+        True,
+        run.recover(loaded, after="media-mismatch"),
+    )
     run.conclude()
 
 
-# -- BR-HW06: status sequence of jobs (USB) -------------------------------------------------
-
-
-def test_br_hw06_single_page(hw: Start) -> None:
-    run = hw("BR-HW06-SINGLE")
-    run.require_scheme("usb")
-    printer = run.printer()
-    job = run.prepare(
-        printer, pattern(printer, "HW06 SINGLE"), PrintOptions(cut=CutMode.EACH_LABEL)
-    )
-    trace = run.print_job(printer, job, summary="one label; status sequence of a single-page job")
-    common_job_checks(run, trace)
-    usb_evidence_checks(run, trace, pages=1)
-    physical_label_checks(run, pieces=1, labels=1)
-    drain_after_job(run, printer)
-    run.conclude()
-
-
-def test_br_hw06_copies(hw: Start) -> None:
-    run = hw("BR-HW06-COPIES")
-    run.require_scheme("usb")
-    printer = run.printer()
-    job = run.prepare(
-        printer, pattern(printer, "HW06 COPY"), PrintOptions(copies=2, cut=CutMode.EACH_LABEL)
-    )
-    trace = run.print_job(printer, job, summary="one label, 2 copies (2 pages)")
-    common_job_checks(run, trace)
-    usb_evidence_checks(run, trace, pages=2)
-    physical_label_checks(run, pieces=2, labels=2)
-    drain_after_job(run, printer)
-    run.conclude()
-
-
-def test_br_hw06_multi_page(hw: Start) -> None:
-    run = hw("BR-HW06-MULTI")
-    run.require_scheme("usb")
-    printer = run.printer()
-    labels = [pattern(printer, "HW06 PAGE A"), pattern(printer, "HW06 PAGE B")]
-    job = run.prepare(printer, labels, PrintOptions(cut=CutMode.EACH_LABEL))
-    trace = run.print_job(printer, job, summary="two different labels (2 pages)")
-    common_job_checks(run, trace)
-    usb_evidence_checks(run, trace, pages=2)
-    physical_label_checks(run, pieces=2, labels=2)
-    run.observe("order", "Did label A come out before label B?")
-    drain_after_job(run, printer)
-    run.conclude()
-
-
-def test_br_hw06_error_last_page(hw: Start) -> None:
-    """Forced error on the last page: the operator opens the cover while page 2 prints."""
-    run = hw("BR-HW06-ERROR")
-    run.require_scheme("usb")
-    printer = run.printer()
-    if printer.media.form is not MediaForm.CONTINUOUS:
-        pytest.skip("needs continuous media (a long last page gives time to open the cover)")
-    labels = [pattern(printer, "HW06 ERR A"), pattern(printer, "HW06 ERR B", length=1200)]
-    job = run.prepare(printer, labels, PrintOptions(cut=CutMode.EACH_LABEL))
-    print(
-        "\nOPERATOR: after confirming, watch the printer. When label A has been cut and label B "
-        "(about 100 mm) starts printing, OPEN THE COVER."
-    )
-    trace = run.print_job(printer, job, summary="2 pages; cover opened during page 2")
-    common_job_checks(run, trace)
-    run.check("outcome", "outcome with the cover opened", "failed", trace.result.outcome.value)
-    conditions = [] if trace.evidence is None else [c.code for c in trace.evidence.errors]
-    run.check("cover-open", "'cover_open' reported after the job", True, "cover_open" in conditions)
-    run.record("conditions", "every condition reported", conditions)
-    run.record(
-        "pages-completed",
-        "pages reported completed before the error",
-        None if trace.evidence is None else trace.evidence.pages_completed,
-    )
-    run.observe("page-a", "Was label A printed completely and cut?")
-    run.measure("page-b", "How much of label B printed (mm, or 'none')?")
-    run.instruct("Close the cover; remove any partial label.")
-    drain_after_job(run, printer)
-    run.conclude()
-
-
-# -- BR-HW05: cutting (any transport) -------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("name", "options", "pieces", "labels"),
-    [
-        ("EACH", PrintOptions(copies=2, cut=CutMode.EACH_LABEL), 2, 2),
-        ("END", PrintOptions(copies=2, cut=CutMode.END_OF_JOB), 1, 2),
-        ("INTERVAL", PrintOptions(copies=3, cut=CutMode.INTERVAL, cut_interval=2), 2, 3),
-    ],
-    ids=["each", "end", "interval"],
+@retest
+@hardware_step(
+    RT_PRINT,
+    "BR-HW06-INTERRUPT",
+    "a long job (PRENT_HW_FAULT_PAGES labels of about 100 mm) that you interrupt, "
+    "then 1 check label",
+    "after the countdown, open the cover as soon as the 2nd label starts printing",
 )
-def test_br_hw05_cut(hw: Start, name: str, options: PrintOptions, pieces: int, labels: int) -> None:
-    run = hw(f"BR-HW05-{name}")
+def test_br_hw06_interrupt(run: HardwareRun) -> None:
+    run.require_scheme("usb")
     printer = run.printer()
-    job = run.prepare(printer, pattern(printer, f"HW05 {name}"), options)
+    if not is_continuous(printer):
+        run.not_run("needs continuous media")
+    pages = run.config.fault_pages
+    job = run.prepare(printer, labels(printer, "FAULT", pages, FAULT_LENGTH), EACH)
+    require_ready(run, printer)
+    run.operator.say(
+        f"\nFAULT INJECTION: {pages} labels of about 100 mm. When the countdown ends the job is "
+        "sent. At the printer, OPEN THE COVER as soon as the SECOND label starts coming out, "
+        "and leave it open until you are asked to close it."
+    )
     trace = run.print_job(
-        printer,
-        job,
-        summary=f"cut mode {options.cut.value}: expect {pieces} piece(s), {labels} labels",
+        printer, job, summary="long job, cover opened during printing", countdown=True
     )
-    common_job_checks(run, trace)
-    physical_label_checks(run, pieces=pieces, labels=labels)
+    run.require(
+        "not-refused",
+        "the job passed the status check (cover not opened too early)",
+        True,
+        trace.terminal is not Terminal.REFUSED,
+    )
+    model = get_model(run.config.model)
+    cover = [
+        p
+        for p in trace.packets
+        if "cover_open" in [c.code for c in error_conditions(p.packet, model)]
+    ]
+    if run.check(
+        "fault-occurred",
+        "the printer reported the cover open during the job",
+        True,
+        bool(cover),
+        category=Category.FAULT,
+    ):
+        run.check("outcome", "the interrupted job failed", "failed", trace.outcome)
+        run.check("cover-open", "'cover_open' reported", True, "cover_open" in trace.conditions)
+        during = cover[0].window is Window.DURING
+        run.record("error-window", "when the error arrived", cover[0].window.value)
+        if during:
+            run.check(
+                "stopped",
+                "no job data written after the error was read",
+                0,
+                trace.writes_after_first_error,
+            )
+            run.check(
+                "interrupted",
+                "recorded as uncertain (INTERRUPTED)",
+                "uncertain",
+                trace.submission.value,
+            )
+        else:
+            run.check(
+                "submitted", "the job was sent completely", "submitted", trace.submission.value
+            )
+        run.record(
+            "pages-completed",
+            "pages reported completed before the error",
+            None if trace.evidence is None else trace.evidence.pages_completed,
+        )
+    run.record_windows(trace)
+    run.instruct("Close the cover, then watch the printer for 5 seconds.")
+    run.choose(
+        "after-close",
+        "After you closed the cover, what did the printer do by itself?",
+        {
+            "n": "nothing",
+            "f": "fed or cut blank tape",
+            "p": "printed part of a label",
+            "r": "printed the remaining labels",
+            "?": "not sure",
+        },
+    )
+    run.require(
+        "recovered",
+        "printer ready after the interruption",
+        True,
+        run.recover(printer, after="interruption"),
+        stop=True,
+    )
+    check = run.prepare(printer, printer_motif(printer, "AFTER FAULT"), EACH)
+    after = run.print_job(printer, check, summary="check label after recovery")
+    job_checks(run, after, pages=1, prefix="check-label/")
+    visual(run, labels=1, pieces=1, prefix="check-label/")
     run.conclude()
 
 
-def test_br_hw05_no_cut(hw: Start) -> None:
-    run = hw("BR-HW05-NONE")
+# -- RT-DIECUT: die-cut regression -----------------------------------------------------------
+
+
+@retest
+@hardware_step(RT_DIECUT, "BR-HW10-DIECUT", "2 die-cut labels")
+def test_br_hw10_die_cut(run: HardwareRun) -> None:
     printer = run.printer()
-    job = run.prepare(printer, pattern(printer, "HW05 NO CUT"), PrintOptions(cut=CutMode.NONE))
-    trace = run.print_job(printer, job, summary="no cut: the label must stay attached to the roll")
-    common_job_checks(run, trace)
-    run.observe("not-cut", "Is the label printed and NOT cut (still attached to the roll)?")
-    run.instruct("Cut or tear the label off (use the printer's cut/feed button if it has one).")
-    run.conclude()
-
-
-# -- BR-HW10: feed ---------------------------------------------------------------------------
-
-
-def test_br_hw10_feed_margin(hw: Start) -> None:
-    """Default 35-dot margin on continuous tape (about 3.0 mm at 300 dpi)."""
-    run = hw("BR-HW10-MARGIN")
-    printer = run.printer()
-    if printer.media.form is not MediaForm.CONTINUOUS:
-        pytest.skip("continuous media only")
+    if is_continuous(printer):
+        run.not_run("PRENT_HW_DIE_CUT_MEDIA names continuous media")
     job = run.prepare(
-        printer, pattern(printer, "HW10 MARGIN"), PrintOptions(cut=CutMode.EACH_LABEL)
+        printer, printer_motif(printer, "DIE CUT"), PrintOptions(copies=2, cut=CutMode.EACH_LABEL)
     )
-    trace = run.print_job(printer, job, summary="feed margin: measure the blank at each end")
-    common_job_checks(run, trace)
-    physical_label_checks(run, pieces=1, labels=1)
-    run.measure("lead", "Blank from the leading cut to the frame, mm (35 dots = 3.0 mm)?")
-    run.measure("trail", "Blank from the frame to the trailing cut, mm?")
-    run.measure(
-        "frame",
-        f"Frame length along the feed, mm ({job.geometry.length_dots} dots = "
-        f"{job.geometry.length_dots * 25.4 / 300:.1f} mm)?",
+    require_ready(run, printer)
+    trace = run.print_job(printer, job, summary="two die-cut labels")
+    job_checks(run, trace, pages=2)
+    run.observe("on-label", "Is each frame fully on its label, not crossing the gap?")
+    visual(run, labels=2, pieces=2)
+    run.conclude()
+
+
+# -- EXTRA: supplementary integration tests (not part of the retest) -------------------------
+
+
+@hardware_step(
+    EXTRA, "BR-HW03-POWERON", "nothing (status after power-on)", "power-cycle the printer"
+)
+def test_br_hw03_power_on(run: HardwareRun) -> None:
+    """P43-REQ: does the printer answer ESC i S right after power-on, before any job?"""
+    run.require_scheme("usb")
+    printer = run.printer()
+    run.instruct("Switch the printer off, then on. Wait until it is ready.")
+    state = run.status(printer)
+    run.check(
+        "reply", "a status after power-on, before any raster job", True, state.status is not None
     )
     run.conclude()
 
 
-def test_br_hw10_min_length_padding(hw: Start) -> None:
+@hardware_step(EXTRA, "BR-HW06-COPIES", "1 label x 2 copies")
+def test_br_hw06_copies(run: HardwareRun) -> None:
+    printer = run.printer()
+    job = run.prepare(
+        printer, printer_motif(printer, "COPY"), PrintOptions(copies=2, cut=CutMode.EACH_LABEL)
+    )
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, job, summary="one label, 2 copies"), pages=2)
+    visual(run, labels=2, pieces=2)
+    run.conclude()
+
+
+@hardware_step(EXTRA, "BR-HW05-END", "1 label x 2 copies, one cut at the end: 1 piece")
+def test_br_hw05_end(run: HardwareRun) -> None:
+    printer = run.printer()
+    options = PrintOptions(copies=2, cut=CutMode.END_OF_JOB)
+    job = run.prepare(printer, printer_motif(printer, "END CUT"), options)
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, job, summary="cut at the end of the job"), pages=2)
+    visual(run, labels=2, pieces=1)
+    run.conclude()
+
+
+@hardware_step(EXTRA, "BR-HW05-NONE", "1 label, not cut", "tear or cut the label off afterwards")
+def test_br_hw05_no_cut(run: HardwareRun) -> None:
+    printer = run.printer()
+    job = run.prepare(printer, printer_motif(printer, "NO CUT"), PrintOptions(cut=CutMode.NONE))
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, job, summary="no cut"), pages=1)
+    run.observe("not-cut", "Is the label printed and still attached to the roll (not cut)?")
+    run.observe("matches-preview", "Does the label match the preview?")
+    run.instruct("Cut or tear the label off.")
+    run.conclude()
+
+
+@hardware_step(EXTRA, "BR-HW10-PADDING", "1 short label padded to the minimum length")
+def test_br_hw10_min_length_padding(run: HardwareRun) -> None:
     """A continuous label shorter than the minimum is centred in white padding (TC-IM-05)."""
-    run = hw("BR-HW10-PADDING")
     printer = run.printer()
-    if printer.media.form is not MediaForm.CONTINUOUS:
-        pytest.skip("continuous media only")
-    minimum = printer.capabilities.min_length_dots
-    job = run.prepare(
-        printer, pattern(printer, "PAD", length=60), PrintOptions(cut=CutMode.EACH_LABEL)
+    if not is_continuous(printer):
+        run.not_run("continuous media only")
+    job = run.prepare(printer, motif(printer.printable_area.width_dots, 60, "PAD"), EACH)
+    run.check(
+        "padded",
+        "prepared length is the model minimum",
+        printer.capabilities.min_length_dots,
+        job.geometry.length_dots,
     )
-    run.check("padded", "prepared length is the model minimum", minimum, job.geometry.length_dots)
-    trace = run.print_job(printer, job, summary="60-dot pattern padded to the minimum length")
-    common_job_checks(run, trace)
-    run.observe("frame", "Is the 60-dot (5.1 mm) frame printed completely?")
-    run.measure(
-        "total",
-        f"Total label length, mm ({minimum} dots = {minimum * 25.4 / 300:.1f} mm plus feed)?",
-    )
-    run.measure(
-        "before-after",
-        "Blank before and after the frame, mm (45 dots padding + feed, about 6.8 mm each)?",
-    )
-    run.conclude()
-
-
-def test_br_hw10_die_cut(hw: Start) -> None:
-    run = hw("BR-HW10-DIECUT")
-    printer = run.printer()
-    if printer.media.form is MediaForm.CONTINUOUS:
-        pytest.skip("die-cut or round media only")
-    job = run.prepare(
-        printer, pattern(printer, "HW10 DIE"), PrintOptions(copies=2, cut=CutMode.EACH_LABEL)
-    )
-    trace = run.print_job(printer, job, summary="two die-cut labels: frame at the printable area")
-    common_job_checks(run, trace)
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, job, summary="60-dot motif padded"), pages=1)
     run.observe(
-        "on-label", "Is each frame fully on its label, not crossing the gap between labels?"
-    )
-    run.observe("registration", "Is the frame at the same position on both labels?")
-    run.measure(
-        "blank", "Blank between label edge and frame: leading / trailing / left / right, mm?"
+        "matches-preview",
+        "Is the short framed motif complete, with blank tape before "
+        "and after it, as in the preview?",
     )
     run.conclude()
 
 
-# -- BR-HW01 as an integration test: orientation and alignment ------------------------------
-
-
-def test_br_hw01_orientation(hw: Start) -> None:
-    run = hw("BR-HW01-INTEG")
-    printer = run.printer()
-    job = run.prepare(printer, pattern(printer, "HW01 F"), PrintOptions(cut=CutMode.EACH_LABEL))
-    trace = run.print_job(printer, job, summary="orientation under H-RLM (D27-ORI) through Printer")
-    common_job_checks(run, trace)
-    run.instruct(
-        "Mark the label's leading edge (first out of the printer). Hold it printed side up, "
-        "leading edge at the top."
-    )
-    run.observe("reads", "Does the text read normally (not mirrored, not upside down)?")
-    run.observe("corner", "Is the solid square at the top-left corner?")
-    run.observe("frame", "Is the frame complete, with roughly equal blank to both tape edges?")
-    run.conclude()
-
-
-# -- BR-HW11: compression --------------------------------------------------------------------
-
-
-def test_br_hw11_compression(hw: Start) -> None:
+@hardware_step(EXTRA, "BR-HW11-TIFF", "2 labels (uncompressed, compressed), QL-820NWB only")
+def test_br_hw11_compression(run: HardwareRun) -> None:
     """The same image uncompressed and TIFF-compressed must print identically."""
-    run = hw("BR-HW11-TIFF")
     printer = run.printer()
     if printer.capabilities.compression is not Support.SUPPORTED:
-        run.record("skipped", "compression support", printer.capabilities.compression.value)
-        pytest.skip(
-            f"{printer.model.identifier} has no established compression "
-            "(QL-700: every print is uncompressed)"
-        )
+        run.not_run(f"{printer.model.identifier} has no established compression")
+    image = printer_motif(printer, "TIFF", length=240)
     plain = run.prepare(
-        printer,
-        compression_pattern(printer, "HW11"),
-        PrintOptions(cut=CutMode.EACH_LABEL, compression=CompressionMode.DISABLED),
+        printer, image, PrintOptions(cut=CutMode.EACH_LABEL, compression=CompressionMode.DISABLED)
     )
     packed = run.prepare(
-        printer,
-        compression_pattern(printer, "HW11"),
-        PrintOptions(cut=CutMode.EACH_LABEL, compression=CompressionMode.REQUIRED),
+        printer, image, PrintOptions(cut=CutMode.EACH_LABEL, compression=CompressionMode.REQUIRED)
     )
     run.check(
         "smaller",
@@ -538,32 +523,22 @@ def test_br_hw11_compression(hw: Start) -> None:
         True,
         len(packed.payload) < len(plain.payload),
     )
-    common_job_checks(run, run.print_job(printer, plain, summary="label 1 of 2: uncompressed"))
-    common_job_checks(run, run.print_job(printer, packed, summary="label 2 of 2: TIFF compressed"))
-    run.observe(
-        "identical",
-        "Are the two labels identical (text, checkerboard band, bars, frame; no shifted or "
-        "garbled lines)?",
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, plain, summary="uncompressed"), pages=1, prefix="plain/")
+    job_checks(
+        run, run.print_job(printer, packed, summary="TIFF compressed"), pages=1, prefix="packed/"
     )
+    run.observe("identical", "Are the two labels identical, and do both match the preview?")
     run.conclude()
 
 
-# -- BR-HW08: status over TCP (optional; prints nothing) ------------------------------------
-
-
-def test_br_hw08_tcp_status_probe(hw: Start) -> None:
+@hardware_step(EXTRA, "BR-HW08-PROBE", "nothing: sends ESC i S (3 bytes) over TCP")
+def test_br_hw08_tcp_status_probe(run: HardwareRun) -> None:
     """Does ESC i S return anything over raw TCP port 9100? Undocumented; recorded only."""
-    run = hw("BR-HW08-PROBE")
     run.require_scheme("tcp")
     run.printer()  # validates the configuration
-    run.confirm(
-        f"\nSends ESC i S (3 bytes, prints nothing) to {run.config.connection} and reads "
-        "until 32 bytes arrive or one read times out (5 s).",
-        action="send the status request once",
-    )
-    transport = run.transport()
     received = b""
-    with transport:
+    with run.transport() as transport:
         transmission = Transmission(transport, b"\x1biS")
         transmission.send()
         try:
@@ -572,4 +547,26 @@ def test_br_hw08_tcp_status_probe(hw: Start) -> None:
         except TransportTimeoutError:
             pass
     run.record("reply", "bytes received after ESC i S over TCP", received.hex(" "))
+    run.conclude()
+
+
+# -- DIAG: dedicated diagnostics (measurements; PRENT_HW_DIAGNOSTICS=1) ----------------------
+
+
+@hardware_step(DIAGNOSTIC, "BR-HW10-MARGIN", "1 label; you measure the blank at each end")
+def test_br_hw10_feed_margin(run: HardwareRun) -> None:
+    """BR-HW10: the blank before and after a continuous label with the default 35-dot margin.
+
+    Kept as a measurement because no recorded print has measured it (the 2026-12-05 QL-820NWB
+    labels note it as "not measured"); the visual tests cannot establish a length. Run it only
+    when that evidence is needed.
+    """
+    printer = run.printer()
+    if not is_continuous(printer):
+        run.not_run("continuous media only")
+    job = run.prepare(printer, printer_motif(printer, "MARGIN"), EACH)
+    require_ready(run, printer)
+    job_checks(run, run.print_job(printer, job, summary="feed margin"), pages=1)
+    run.measure("lead", "Blank from the leading cut to the frame, mm (35 dots = 3.0 mm)?")
+    run.measure("trail", "Blank from the frame to the trailing cut, mm?")
     run.conclude()
