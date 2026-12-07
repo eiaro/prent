@@ -1042,7 +1042,11 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   answer. A reply always takes precedence, so a stale error report followed by a reply cannot
   block a job. An error report always yields at least one condition, so a job never follows
   one. Nothing is re-requested or retried. Accepted risk: a stale error report followed by
-  silence blocks the job (`NOT_STARTED`), which never duplicates or loses a label.
+  silence blocks the job (`NOT_STARTED`), which never duplicates or loses a label. Accepted
+  cost: an error-report answer takes about one `read` timeout, although the QL-700's report
+  arrived after about 2.7 ms. A shorter follow-up window would need evidence of how soon a
+  superseding reply can follow a stale report, and none exists (reviewed with the captures on
+  PR #50).
 - **After the job.** Packets are assembled from reads of any size; a stream that does not start
   with `80 20 42` is rejected, never resynchronised (P43-NOSYNC). The page count is taken from
   the transmitted payload by walking its documented command lengths, so completion is

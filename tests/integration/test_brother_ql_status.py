@@ -7,9 +7,11 @@ nothing here is verified on hardware (BR-HW03, BR-HW06). A factory with one scri
 fails the test on any second connection, so every test also checks that nothing is retried or
 reconnected (TC-CN-09).
 
-The issue #46 section scripts the field values a QL-700 reported over USB
-(docs/hardware-verification.md, "QL-700 status observations"); the corrected handling of them is
-verified in simulation only.
+The issue #46 section scripts the four packets captured from a QL-700 over USB on 2026-12-07
+(tests/fixtures/brother_ql/status/, with their provenance record) where they apply, and
+synthetic packets for scenarios not observed on hardware (a stale error report, several error
+reports, an error report without bits, unknown media). Each sequence of packets is scripted:
+the corrected handling is verified in simulation only.
 
 Requirements: TC-ST-01 to TC-ST-04, TC-ST-06, TC-ST-08 to TC-ST-10, TC-CN-09.
 """
@@ -17,6 +19,7 @@ Requirements: TC-ST-01 to TC-ST-04, TC-ST-06, TC-ST-08 to TC-ST-10, TC-CN-09.
 from __future__ import annotations
 
 import pytest
+from brother_ql_status_captures import QL700_CAPTURES
 from PIL import Image
 
 from prent import (
@@ -549,19 +552,22 @@ QL700_USB = "usb://0x04f9:0x2042"
 
 
 def ql700_packet(**fields: int) -> bytes:
-    """A QL-700 packet (identification ``4`` ``5``, V6 media codes: 62 mm continuous)."""
+    """A synthetic QL-700 packet (identification ``4`` ``5``, V6 media codes: 62 mm
+    continuous), for scenarios not captured on hardware."""
     values: dict[str, int] = {"media_type": 0x0A, "media_width": 62} | fields
     return packet(identification=b"\x34\x35", **values)
 
 
-QL700_IDLE = ql700_packet()
+# Captured on hardware (issue #46):
+# BR-HW03-IDLE: the reply to ESC i S, 62 mm continuous loaded.
+QL700_IDLE = QL700_CAPTURES["idle"]
 # BR-HW03-COVER: with the cover open, ESC i S was answered with "error occurred" and error 2
-# bit 4, and no reply followed.
-QL700_COVER_OPEN = ql700_packet(status_type=ERROR_OCCURRED, error_2=0x10)
+# bit 4, about 2.7 ms after the read began, and no reply followed.
+QL700_COVER_OPEN = QL700_CAPTURES["cover_open"]
 # BR-HW03-NOMEDIA: without a roll, a reply with media type, width and length 0 and no error bit.
-QL700_NO_MEDIA = ql700_packet(media_type=0x00, media_width=0, media_length=0)
-# BR-HW03-WRONGMEDIA: a 29 mm job with 62 mm media loaded; error 2 bit 0.
-QL700_WRONG_MEDIA = ql700_packet(status_type=ERROR_OCCURRED, error_2=0x01)
+QL700_NO_MEDIA = QL700_CAPTURES["no_media"]
+# BR-HW03-WRONGMEDIA: a 29 mm job with 62 mm media loaded; error 2 bit 0, phase "printing".
+QL700_WRONG_MEDIA = QL700_CAPTURES["media_mismatch"]
 
 
 def ql700(*transports: MockTransport, media: str = "62", **kwargs: object) -> Printer:
@@ -598,7 +604,9 @@ def test_ql700_cover_open_blocks_the_job_and_nothing_is_sent() -> None:
 
 
 def test_a_reply_takes_precedence_over_an_earlier_error_report() -> None:
-    """A stale error report followed by a reply without errors does not block the job."""
+    """A stale error report followed by a reply without errors does not block the job.
+
+    Not observed on hardware: a scripted sequence of two captured packets."""
     transport = MockTransport(reads=[QL700_COVER_OPEN, QL700_IDLE])
     status = ql700(transport).status()
     assert status.errors == ()
@@ -707,6 +715,8 @@ def test_ql700_media_mismatch_after_the_job_is_failed() -> None:
 
 
 def test_media_mismatch_bit_is_not_extrapolated_to_other_v6_models() -> None:
+    """The QL-700 captures replayed as if from a QL-570 (the decoder does not check the
+    identification bytes): only the bit's meaning per model is under test."""
     transport = MockTransport(reads=[QL700_IDLE, QL700_WRONG_MEDIA])
     printer, _ = printer_with(transport, model="QL-570", connection="usb://0x04f9:0x2028")
     result = printer.print_image(label(printer))

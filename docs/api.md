@@ -640,7 +640,10 @@ opens and closes the transport and sends nothing.
 decodes the 32-byte reply; packets queued before the reply are discarded. A printer with an
 error may answer with an "error occurred" packet instead of a reply (a QL-700 with its cover
 open, issue #46): when no reply arrives within the `read` timeout, the last such packet is
-decoded and returned; a reply, when one arrives, always takes precedence. A print is one
+decoded and returned; a reply, when one arrives, always takes precedence. Such an answer
+therefore takes about one `read` timeout (5 s by default), even though the QL-700's error report
+arrives within milliseconds; lowering `TransportTimeouts.read` shortens it (see
+[hardware-verification.md](hardware-verification.md#ql-700-status-observations-issue-46)). A print is one
 connection in three steps:
 
 | Step | What happens | Result |

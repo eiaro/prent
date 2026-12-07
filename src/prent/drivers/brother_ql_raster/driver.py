@@ -82,7 +82,11 @@ verified. Verification decides only between ``PRINTED`` and ``SENT``. With no se
 (a silent printer, or completion missing for some page), a USB print returns about
 ``completion_timeout`` after the job was transmitted, plus at most one ``read`` timeout: about
 35 s with the defaults (30 s and 5 s). A printer that does not reply to the status request
-costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. The status
+costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. A printer
+that answers with an error report (a QL-700 with its cover open) also costs about one ``read``
+timeout, even though the report itself arrives at once (about 2.7 ms on the QL-700): the
+driver keeps reading in case a reply follows and supersedes a stale report. No shorter window
+is used because no evidence establishes how soon such a reply would arrive (issue #46). The status
 request is not job data: a job write confirmed to have transferred nothing still raises
 ``NOT_STARTED`` (``call_transferred_nothing``, decision 35).
 

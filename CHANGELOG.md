@@ -16,8 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QL-700 a reply with media type, width and length all 0 is now `no_media`, and error
   information 2 bit 0 is `replace_media` instead of `unknown_error_2_bit_0`; other models are
   unchanged. Reported media of type `00h` with a non-zero size is now unknown media
-  (`form=None`) rather than no media. Verified in simulation only; the corrected handling has
-  not yet been retested on the printer.
+  (`form=None`) rather than no media. Regression tests replay the four status packets captured
+  from the QL-700 (`tests/fixtures/brother_ql/status/`). An error-report answer still takes
+  about one `read` timeout. Verified in simulation only; the corrected handling has not yet
+  been retested on the printer.
 
 ### Added
 
