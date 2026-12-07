@@ -1,9 +1,14 @@
 """Brother QL hardware acceptance tests (issues #25 and #48): QL-700 over USB, QL-820NWB over TCP.
 
-Opt-in and interactive: every test is marked ``hardware`` (deselected by default) and needs
-``-s``. Tests are grouped in **batches** by the roll they need. The operator approves a batch
-once, after a list of every print it makes; nothing in a batch prints before that. See
-docs/hardware-verification.md, "Hardware test suite", for the procedure.
+Opt-in: every test is marked ``hardware`` (deselected by default) and needs ``-s``. Tests are
+grouped in **batches** by the roll they need. See docs/hardware-verification.md, "Hardware test
+suite", for the procedure.
+
+The **smoke test** (marker ``smoke``, ``sh run.sh smoke`` in the bundle) is the normal hardware
+acceptance procedure. It is fully automated: its batch is approved by the invocation, it asks
+nothing, and it passes only on complete completion evidence without errors (anything else
+fails). Everything below it is a specialised diagnostic, run separately and interactively: the
+operator approves each batch once, after a list of every print it makes.
 
 The **targeted retest** (marker ``retest``, ``sh run.sh retest`` in the bundle) is the first
 part of this file, in run order:
@@ -32,6 +37,7 @@ from brother_ql_hardware import (
     Category,
     HardwareRun,
     JobTrace,
+    StatusRecord,
     Terminal,
     Window,
     hardware_step,
@@ -52,7 +58,13 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.hardware
 retest = pytest.mark.retest
+smoke = pytest.mark.smoke
 
+SMOKE = Batch(
+    "SMOKE",
+    "automated smoke test: status, one multi-page job with interval cutting",
+    automatic=True,
+)
 RT_STATUS = Batch("RT-STATUS", "status and refused prints; nothing prints")
 RT_PRINT = Batch("RT-PRINT", "printing, cutting, media mismatch, interruption and recovery")
 RT_DIECUT = Batch("RT-DIECUT", "die-cut regression", media="die-cut")
@@ -63,6 +75,7 @@ EACH = PrintOptions(cut=CutMode.EACH_LABEL)
 LONG_PAGES = 6
 LONG_LENGTH = 300  # dots, about 25 mm at 300 dpi: several 16 KiB parts for six pages
 FAULT_LENGTH = 1200  # dots, about 100 mm per label of the interruption job
+SMOKE_PAGES = 4
 
 
 # -- Shared steps ----------------------------------------------------------------------------
@@ -112,6 +125,49 @@ def labels(printer: Printer, tag: str, count: int, length: int) -> list[Image.Im
     return [
         printer_motif(printer, f"{tag} {i} OF {count}", length=length) for i in range(1, count + 1)
     ]
+
+
+def state_of(record: StatusRecord) -> dict[str, object]:
+    """A status query's state and error codes, or the error that prevented a decoded status."""
+    if record.status is None:
+        return {"state": None, "errors": None, "error": repr(record.error)}
+    return {"state": record.status.state.value, "errors": record.errors}
+
+
+# -- SMOKE: the automated hardware smoke test --------------------------------------------------
+
+
+@smoke
+@hardware_step(
+    SMOKE,
+    "BR-HW-SMOKE",
+    f"{SMOKE_PAGES} different labels in one job, cut after every 2nd: {SMOKE_PAGES // 2} pieces",
+)
+def test_br_hw_smoke(run: HardwareRun) -> None:
+    """Query the printer, print one multi-page job with interval cutting, and decide from the
+    recorded evidence alone: no operator, no observation, no fault injection.
+
+    Completion evidence needs the status channel, so the smoke test needs ``usb://``; over
+    ``tcp://`` it is *not run*, which an automatic batch reports as a failure.
+    """
+    run.require_scheme("usb")
+    printer = run.printer()
+    options = PrintOptions(cut=CutMode.INTERVAL, cut_interval=2)
+    job = run.prepare(printer, labels(printer, "SMOKE", SMOKE_PAGES, LONG_LENGTH), options)
+    idle = {"state": "idle", "errors": []}
+    before = run.status(printer, "before")
+    run.require(
+        "ready-before", "printer idle without error before the job", idle, state_of(before),
+        stop=True,
+    )  # fmt: skip
+    trace = run.print_job(
+        printer, job, summary=f"{SMOKE_PAGES} pages, interval cutting (smoke test)"
+    )
+    run.evidence_checks(trace, pages=SMOKE_PAGES)
+    after = run.status(printer, "after")
+    run.check("no-errors-after", "no error reported after the job", [], after.errors)
+    run.record("state-after", "printer state after the job", state_of(after))
+    run.conclude()
 
 
 # -- RT-STATUS: status and refused prints (USB) ----------------------------------------------

@@ -36,6 +36,28 @@ tar xzf prent-hw-<commit>.tar.gz && cd prent-hw-<commit>
 sh setup.sh                    # or: sh setup.sh python3.12
 ```
 
+## Smoke test (the normal acceptance procedure)
+
+Name the printer and run one command. It asks nothing: running it is the authorisation to print.
+
+```sh
+export PRENT_HW_MODEL=QL-700 PRENT_HW_CONNECTION=usb://0x04f9:0x2042 PRENT_HW_MEDIA=62
+sh run.sh smoke
+```
+
+It queries the printer, prints **one job of 4 labels with interval cutting** (2 pieces) on the
+loaded roll, evaluates the transmission, the status packets and the completion evidence, and
+ends with `SMOKE PASS` (exit status 0) or `SMOKE FAIL` with the reasons (exit status 1). PASS
+needs complete completion evidence without errors; anything else, including a printer that is
+not reachable or not ready, or a `tcp://` connection (no status channel), is FAIL. If the
+printer is not idle before the job, nothing is printed.
+
+The complete diagnostic log is saved in `results/smoke-<UTC time>/`: `smoke.log` (everything
+shown on screen), `br-hw-log.jsonl`, `br-hw-report.md`, `check-*.json`, `previews/` and
+`BUILD_INFO.json`.
+
+Everything below is a specialised diagnostic, interactive, and never part of the smoke test.
+
 ## Targeted retest (issue #48)
 
 Name the printer, check the machine, then run the retest. It takes one terminal session:
@@ -75,6 +97,7 @@ summary: driver failures, test harness failures and inconclusive runs, each with
 ## Other commands
 
 ```sh
+sh run.sh smoke                # the automated smoke test (above)
 sh run.sh list                 # every test
 sh run.sh test br_hw03_idle    # one test (its batch is approved first)
 sh run.sh report               # results/br-hw-report.md

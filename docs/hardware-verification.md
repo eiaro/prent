@@ -490,9 +490,12 @@ exercised in CI only against scripted mock transports and a scripted operator
 motif), `tests/hardware/conftest.py` (pytest wiring) and `tests/hardware/br_hw_report.py`
 (report).
 
-Hardware testing here verifies **Prent**, not the printer's mechanics: labels are checked by eye
-against the saved preview (pass/fail), protocol evidence is recorded automatically, and the
-operator measures nothing in routine tests.
+Hardware testing here verifies **Prent**, not the printer's mechanics. The **normal acceptance
+procedure is the automated [smoke test](#smoke-test-normal-acceptance-procedure)**: one command,
+no operator interaction, PASS or FAIL from the recorded protocol evidence. Everything else in
+this suite is a specialised, interactive diagnostic, run separately: there labels are checked by
+eye against the saved preview (pass/fail), protocol evidence is recorded automatically, and the
+operator measures nothing outside the diagnostics batch.
 
 ### What the harness records
 
@@ -564,9 +567,45 @@ itself; Windows: a WinUSB or libusbK driver bound to the printer, for example wi
 of this is verified yet (see [USB transport](#usb-transport)). **QL-820NWB over TCP** has no
 status channel (BR-HW08): status tests are not run, and prints are checked by eye only.
 
+### Smoke test (normal acceptance procedure)
+
+**Not yet run on a printer**; exercised in CI against scripted mock transports only.
+
+```sh
+sh run.sh smoke                                          # in the bundle
+uv run pytest -m "hardware and smoke" -s tests/hardware  # in a checkout (log in tests/hardware/output/)
+```
+
+Invoking the command is the authorisation to print: the `SMOKE` batch is approved by the
+invocation (recorded as `approved_by: invocation`), and nothing asks a question, waits for
+Enter, counts down, or asks for a measurement, a media change or a fault. In the bundle, stdin is
+`/dev/null`, so nothing can wait for input. Test BR-HW-SMOKE, with the configured roll:
+
+1. queries the printer (`Printer.status()`); it must be idle without error, otherwise nothing is
+   printed;
+2. submits **one** job of 4 different labels with interval cutting (`cut_interval=2`, 2 pieces),
+   large enough to be sent in several parts, so status is polled between them (decision 59);
+3. evaluates automatically, with the shared `evidence_checks`: the whole payload transmitted,
+   outcome `sent` without a printer error, the status request answered, 4 pages counted and 4
+   "printing completed" packets attributed to the job, the evidence complete (phase back to
+   receiving) and settled within 30 s, no surplus completions, status polled between parts;
+4. queries the printer again: no error after the job.
+
+**PASS** only if every check holds. **Anything else is FAIL**, with the verdict and the failed
+checks as the reason: a driver or harness failure, but also an inconclusive run (printer not
+reachable, not ready) and a run that cannot run (`tcp://`: completion evidence needs a status
+channel, so the smoke test needs `usb://`). The command's exit status is 0 only on PASS.
+
+The bundle saves the complete diagnostic log in a new folder per invocation,
+`results/smoke-<UTC time>/`: `smoke.log` (all console output, including `check`),
+`br-hw-log.jsonl` (every transport operation and status packet), `br-hw-report.md`,
+`check-*.json`, `previews/`, `BUILD_INFO.json` and `pytest-exit-status`. The smoke test makes no
+visual check of the labels; the 2 pieces it should produce can be looked at, but nothing depends
+on it. A PASS is protocol evidence of a completed job, not a verification of label geometry.
+
 ### Targeted retest (issue #48)
 
-The retest is the first part of the test module, marker `retest`, in three batches grouped by
+A specialised diagnostic, run separately; not part of the smoke test. The retest is the first part of the test module, marker `retest`, in three batches grouped by
 the roll they need. The operator approves each batch once, after a list of every print it makes;
 within an approved batch nothing asks again before printing. Steps that need the operator at the
 printer say what to do and wait for Enter.
@@ -618,7 +657,7 @@ printer. A printer that does not recover makes the run inconclusive.
 
 ### Other tests
 
-Not part of the retest; run individually (`sh run.sh test <name>`), each approved in the
+Specialised diagnostics, not part of the smoke test or the retest; run individually (`sh run.sh test <name>`), each approved in the
 `EXTRA` batch: `br_hw03_power_on` (P43-REQ), `br_hw06_copies`, `br_hw05_end`, `br_hw05_no_cut`,
 `br_hw10_min_length_padding` (visual), `br_hw11_compression` (QL-820NWB) and
 `br_hw08_tcp_status_probe` (sends `ESC i S` only). Orientation (BR-HW01) needs no separate test:
@@ -650,8 +689,8 @@ changes for trying the packaging; that bundle is named `-dirty` and every record
 `uncommitted_changes: true`. On the Pi, `setup.sh` creates `.venv` in the bundle folder and
 installs the wheel and Pillow, PyUSB and pytest from PyPI; it needs Python 3.11+, `python3-venv`,
 `libusb-1.0-0` and internet access, but no git, uv or checkout, and changes no system packages,
-services, permissions or drivers. CI checks that the bundle's layout collects the retest sequence
-without the repository. Results stay in the bundle's `results/` folder, which is copied back as
+services, permissions or drivers. CI checks that the bundle's layout collects the smoke test and
+the retest sequence without the repository. Results stay in the bundle's `results/` folder, which is copied back as
 is and reported on with `uv run python tests/hardware/br_hw_report.py --results <folder>`. The
 commands are in [`tests/hardware/bundle/README.md`](../tests/hardware/bundle/README.md), which
 is the bundle's README.

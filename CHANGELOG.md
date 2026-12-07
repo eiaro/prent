@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Automated Brother QL hardware smoke test, the normal hardware acceptance procedure:
+  `sh run.sh smoke` in the hardware bundle (marker `smoke`). It queries the configured printer,
+  submits one 4-page job with interval cutting and decides PASS or FAIL from the transmission,
+  status packets and completion evidence alone, with no operator interaction; invoking it
+  authorises the print. Any verdict other than pass is FAIL, and the complete diagnostic log is
+  saved in `results/smoke-<time>/`. The interactive retest and diagnostics remain available
+  separately. Test infrastructure only; no production code changed. Not yet run on hardware.
 - Brother QL hardware acceptance suite and portable bundle (issues #25 and #48), test tooling
   only; no production code changed. The suite prepared for #25 is corrected after the first
   physical session. Its recording transport now implements exactly the protocols of the
