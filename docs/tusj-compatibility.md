@@ -20,6 +20,11 @@ Issue [#11](https://github.com/eiaro/prent/issues/11) (2026-12-05) recorded deci
 D11-STRICT, D11-CERT and D11-TMO in §1.4 and updated the wording of TC-CN-04. Connection
 parsing is implemented; the concrete transports are not.
 
+Issue [#41](https://github.com/eiaro/prent/issues/41) (2026-12-07) reviewed every mandatory
+requirement against the production `brother_ql_raster` driver and the public `Printer` API.
+The result, with the remaining gaps, is in §13. This document itself still records only what
+Tusj requires; §13 is the current implementation status.
+
 The requirements are numbered so that later Prent issues and tests can refer to them. Each one
 traces to the Tusj source that creates the need for it.
 
@@ -709,3 +714,103 @@ this document:
   blocker**. Model- and media-specific gaps block only the named items. BR-HW01 to BR-HW11
   remain.
 - **Provenance:** functional values may be used in code and fixtures under provenance decision 5.
+
+## 13. Issue #41 review: mandatory requirements against the production driver
+
+Reviewed on 2026-12-07 for issue [#41](https://github.com/eiaro/prent/issues/41), when the
+`brother_ql_raster` driver became available through `prent.Printer`. Every one of the 57
+mandatory requirements in §7 is classified by what Prent's **public API** now does:
+
+- **Implemented**: met through `Printer` and the public types, and tested (end to end through
+  `Printer` with mock transports in `tests/integration/test_brother_ql_driver.py`, unless the
+  evidence column says otherwise). Implemented is not hardware-verified: only the 62 mm
+  QL-820NWB orientation labels have been printed (D25-ORI).
+- **Partial**: met in part; the gap is named.
+- **Missing**: not provided.
+
+Nothing in Tusj was changed or tested. The Tusj-side mapping (for example `brother_ql` to
+`brother_ql_raster`, `CutMode.EACH_LABEL` and `Threshold.from_luminance(180)` passed
+explicitly, error codes) stays in Tusj (§11).
+
+### 13.1 Matrix
+
+| ID | Status | Evidence, or the gap |
+|---|---|---|
+| TC-ID-01 | Implemented | Exact, case-sensitive model identifiers; `ql-700` is unknown |
+| TC-ID-02 | Partial | Both print through `Printer` in simulation (USB and TCP); QL-820NWB TCP over loopback. Hardware: only the QL-820NWB 62 mm orientation prints; nothing printed on QL-700 (#25) |
+| TC-ID-03 | Implemented | Exact media identifiers in all three forms |
+| TC-ID-04 | Partial | `12`, `29`, `38`, `50`, `54`, `62` and `62x29` print on both targets. `102` prints on the 1296-dot models only: excluded by Brother on QL-700, unknown on QL-820NWB (R-19). `62red` is rejected as unknown on every model (D19-Q02) |
+| TC-ID-05 | Implemented | `UnknownModelError` and `UnknownMediaError` (`QL-9000`, `63`) |
+| TC-ID-06 | Implemented | `list_models` and `list_media(driver, model)` in inventory order: 12 models, 233 combinations |
+| TC-ID-07 | Partial | All 47 identifiers have an explicit disposition, and the 233 supported combinations print. Six models that Brother documents are not implemented and are rejected with `UnsupportedModelError`: `QL-500`, `QL-560`, `QL-600`, `QL-710W`, `QL-720NW` and `QL-1115NWB` (no black-box observations). Stored configurations with them would stop working (MG-01). `QL-1100NWB` stays unresolved (D4-1100NWB) |
+| TC-CN-01 | Implemented | `tcp://host[:port]`; loopback end-to-end test with the installed driver |
+| TC-CN-02 | Implemented | `usb://0xVVVV:0xPPPP[/SERIAL]`, reaching the USB transport verbatim; USB tested with a fake PyUSB only |
+| TC-CN-03 | Implemented | `file:///dev/usb/lpN` on Linux; FIFO-tested, not with `usblp`; rejected with `ConfigurationError` elsewhere, before anything is sent |
+| TC-CN-04 | Implemented | Verbatim, including `tcp://host:`; the D11-STRICT exceptions apply |
+| TC-CN-05 | Implemented | Serial selection and ambiguity rejection in the USB transport (fake PyUSB) |
+| TC-CN-06 | Implemented | Raw TCP; loopback-tested, not with a printer |
+| TC-CN-07 | Implemented | `prent[usb]`; `import prent` and the driver need no PyUSB; CI clean installs |
+| TC-CN-08 | Partial | Explicit, documented connect and write timeouts, provisional defaults (D11-TMO). Not bounded: host-name resolution (TCP), device-file system calls, USB enumeration and claiming (decisions 41, 42, 44). Per-printer timeouts need a configured driver object (decision 37) |
+| TC-CN-09 | Implemented | One transmission per job; every failure case shows one connection and no rewrite |
+| TC-CN-10 | Implemented | Stateless driver; one driver object serves eight printers from eight threads |
+| TC-CN-14 | Implemented | Default port 9100, configurable per identifier |
+| TC-MD-01 | Implemented | `Printer.media` (identifier, mm width and length, form, colours) and `Printer.printable_area` (dots) |
+| TC-MD-02 | Partial | The feed margin is requestable (`PrintOptions.feed_margin_dots`, default the documented 35 dots on continuous tape, 0 on labels) and the documented range is in the Brother catalogue (`get_model(m).continuous_margin_min_dots`). No driver-neutral API reports the effective feed of a job (decision 21); whether the minimum length includes it is open (BR-Q07, BR-HW10) |
+| TC-MD-03 | Implemented | `Printer.capabilities.resolution` (300 × 300 dpi for all 12); printable dimensions are per model and media |
+| TC-MD-04 | Implemented | `min_length_dots` and `max_length_dots` per model |
+| TC-MD-05 | Implemented | Documented dot tables; D29-OEM differences recorded in findings.md; no conflict with the §5.4 observations |
+| TC-MD-06 | Implemented | `IncompatibleMediaError` with `support` at `Printer` construction |
+| TC-MD-07 | Partial | No numeric difference from §5.4 on the Tusj targets (findings.md §4). The per-pair list of physical changes, and its maintainer approval, need the hardware comparison of #25 |
+| TC-IM-01 | Implemented | `RGB`, `L`, `1` (and `LA`, `RGBA`, `P`) at the printable width |
+| TC-IM-02 | Implemented | Nothing is rotated |
+| TC-IM-03 | Implemented | Wrong width, wrong die-cut length and over-long labels raise `ImageValidationError`; nothing is connected |
+| TC-IM-04 | Implemented | `PrintOptions.threshold` reaches preparation |
+| TC-IM-05 | Implemented | Centred padding to the model minimum, shown in the preview; BR-Q07 open |
+| TC-IM-06 | Implemented | Deterministic preparation and encoding |
+| TC-IM-07 | Implemented | `62red` is rejected clearly (`IncompatibleMediaError`, `UNKNOWN`), never printed wrongly. Migration item: stored `62red` configurations stop working (R-10, R-19) |
+| TC-IM-08 | Implemented | `Printer.prepare(...).image`: the prepared mode `"1"` label, padded and thresholded |
+| TC-IM-10 | Implemented | `print` takes only prepared jobs and sends their payload; preparing a prepared job raises `PreparedJobError` |
+| TC-IM-11 | Implemented | Alpha composited over white |
+| TC-IM-12 | Implemented | `Threshold.from_luminance(180)`: *L* = 179 prints black through `Printer` |
+| TC-IM-13 | Partial | Alignment applied by the driver with the catalogued `H-RLM` rule (D27-ORI, from the official drivers' output on all 12 models); print-verified only on QL-820NWB 62 mm |
+| TC-PJ-01 | Implemented | `copies` as consecutive pages of one job, one transmission |
+| TC-PJ-02 | Implemented | `CutMode.EACH_LABEL` cuts after every page; physical cutting unverified (BR-HW05) |
+| TC-PJ-03 | Implemented | Cutter settings a model cannot carry raise `UnsupportedCapabilityError` before anything is sent. Every catalogued model has auto cut |
+| TC-PJ-04 | Implemented | `PREFERRED` (the default) compresses on the seven documented models, uncompressed elsewhere; compressed output unverified on hardware (BR-HW11) |
+| TC-PJ-05 | Implemented | Encoder byte-tested; regression against the black-box dataset |
+| TC-PJ-06 | Implemented | Continuous, die-cut and round labels through `Printer`; unverified on hardware |
+| TC-PJ-08 | Implemented | `DISABLED`, `PREFERRED`, `REQUIRED` per model |
+| TC-ST-01 | Implemented | `SENT` with `COMPLETED` over every transport |
+| TC-ST-02 | Implemented | `PRINTED` is never reported: no status is read. Over USB, Tusj loses the `printed` it can report today |
+| TC-ST-03 | **Missing** | No status decoding: printer errors (no media, cover open, wrong media) are not reported; a job is `SENT` |
+| TC-ST-04 | Implemented | `NOT_STARTED` failures raised; ambiguous and partial transmissions `UNKNOWN` with `INTERRUPTED`, close failures `UNKNOWN` with `COMPLETED`; never resent |
+| TC-ST-05 | Implemented | Configuration, option, image and connection-string errors are raised before any connection |
+| TC-ST-06 | **Missing** | USB status decoding for QL-700 (with TC-ST-03) |
+| TC-ST-07 | Implemented | Every error is a `PrentError`, causes chained |
+| TC-ST-08 | Partial | `Printer.status()` raises `UnsupportedCapabilityError` (`UNSUPPORTED`) for every transport, and every result is `SENT`, as documented. `capabilities.status_reporting` describes the model (`SUPPORTED`: it has a status packet), not this driver; there is no per-transport status query |
+| TC-PK-01 | Partial | Builds and clean pip installs verified in CI on Python 3.11–3.14; not yet published to PyPI (release step) |
+| TC-PK-02 | Implemented | No GPL or `brother-ql*` dependency; no runtime dependency at all |
+| TC-PK-03 | Implemented | Pillow 10.4.0 floor tested in CI, including the end-to-end driver tests |
+| TC-PK-04 | Implemented | MIT `LICENSE` in sdist and wheel; no third-party runtime code to notice |
+| TC-PK-05 | Implemented | `import prent` loads no driver, Pillow or PyUSB |
+
+**Totals:** 46 implemented, 9 partial (TC-ID-02, TC-ID-04, TC-ID-07, TC-CN-08, TC-MD-02, TC-MD-07, TC-IM-13, TC-ST-08, TC-PK-01), 2 missing (TC-ST-03, TC-ST-06).
+
+### 13.2 What this means for Tusj (#14)
+
+Tusj can replace `brother-ql-next` for the documented targets in simulation: identifiers,
+connections, preview, copies, cutting, compression and threshold are covered through the public
+API, and failures are reported more conservatively than today (R-05, R-06). Before Tusj
+switches over:
+
+- **Status (TC-ST-03, TC-ST-06).** Without status decoding, USB jobs are `sent`, never
+  `printed`, and printer errors are not reported. Tusj's `printer_error` path has no source.
+- **Identifiers (TC-ID-07, TC-ID-04, TC-IM-07).** Stored configurations with `QL-500`,
+  `QL-560`, `QL-600`, `QL-710W`, `QL-720NW`, `QL-1115NWB`, `62red`, `18`, `39x90`, `QL-700` +
+  `102` or `QL-820NWB` + `102` are rejected. Tusj should show an actionable error when they are
+  used (R-01, R-03).
+- **Hardware (TC-ID-02, TC-MD-07, TC-IM-13).** The physical comparison of #25 (cutting,
+  feed, compression, die-cut and multi-page output on QL-700 over USB and QL-820NWB over TCP).
+- **Feed for previews (TC-MD-02).** Tusj can take the 35-dot default from the Brother
+  catalogue, or pass `feed_margin_dots`; a driver-neutral report of the effective feed is not
+  available.

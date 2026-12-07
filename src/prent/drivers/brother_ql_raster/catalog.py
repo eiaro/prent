@@ -20,9 +20,9 @@ documented, but the media is not implemented    ``UNKNOWN``: rejected
 
 ``SUPPORTED`` means that the reference identifies the media for the model and that its raster
 geometry is established: documented and reproduced by the official driver's raster output [B],
-or, where the two conflict, taken from that output (D29-OEM, issue #29). It is not a claim that
-Prent can print it: this release has no registered Brother driver or execution path, and
-nothing here is hardware-verified.
+or, where the two conflict, taken from that output (D29-OEM, issue #29). The ``brother_ql_raster``
+driver accepts exactly these combinations. Nothing here is hardware-verified except as recorded
+in ``docs/hardware-verification.md``.
 """
 
 from __future__ import annotations
@@ -66,10 +66,7 @@ __all__ = [
 ]
 
 DRIVER_IDENTIFIER = "brother_ql_raster"
-"""The identifier the Brother QL raster driver will be registered under (decision 31).
-
-No driver is registered yet.
-"""
+"""The identifier the Brother QL raster driver is registered under (decision 31)."""
 
 _MODEL_INVENTORY: Mapping[str, CompatibilityIdentifier] = MappingProxyType(
     {entry.identifier: entry for entry in MODEL_IDENTIFIERS}

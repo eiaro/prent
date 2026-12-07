@@ -4,7 +4,8 @@ This package depends only on :mod:`prent.core` and the standard library. It cont
 transport contract, connection-identifier parsing, the job-level :class:`Transmission` tracker,
 the raw TCP transport (:mod:`prent.transports.tcp`), the Linux device-file transport
 (:mod:`prent.transports.device_file`), the USB transport (:mod:`prent.transports.usb`, which
-imports the optional PyUSB package only when a transport is constructed) and, in
+imports the optional PyUSB package only when a transport is constructed),
+:func:`default_transport_factory`, which selects one of them from the connection scheme, and, in
 :mod:`prent.transports.mock`, a scriptable mock transport for tests.
 
 See ``docs/transport-development.md``.
@@ -31,6 +32,7 @@ from prent.transports.connection import (
     parse_connection,
 )
 from prent.transports.device_file import DeviceFileTransport, device_file_transport_factory
+from prent.transports.factory import default_transport_factory
 from prent.transports.tcp import TcpTransport, tcp_transport_factory
 from prent.transports.transmission import Transmission
 from prent.transports.usb import UsbTransport, usb_transport_factory
@@ -54,6 +56,7 @@ __all__ = [
     "TransportTimeouts",
     "UsbAddress",
     "UsbTransport",
+    "default_transport_factory",
     "device_file_transport_factory",
     "parse_connection",
     "require_readable",

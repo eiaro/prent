@@ -1,9 +1,10 @@
 """Prent: an extensible, vendor-independent Python SDK for thermal label printers.
 
 This pre-release contains the protocol-independent core: the domain model, the driver
-contract, the driver registry and the ``Printer`` facade, plus the transport contract and a
-mock transport in :mod:`prent.transports`. No printer drivers or concrete transports are
-included yet, so nothing can be printed without a third-party or test driver; see ROADMAP.md.
+contract, the driver registry and the ``Printer`` facade. Transports (TCP, USB, Linux device
+file and a mock) are in :mod:`prent.transports`. The built-in ``brother_ql_raster`` driver is
+registered as a ``prent.drivers`` entry point and loaded only when it is first selected;
+``import prent`` imports no driver. See ROADMAP.md.
 """
 
 from prent.core.capabilities import ModelCapabilities, ModelProfile, require_supported

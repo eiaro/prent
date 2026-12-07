@@ -427,6 +427,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Black-box review: the 3 QL-550 `no-cut` observations are activated (449 applicable,
     139 deferred, 36 excluded); the end-to-end encoder test covers 234 continuous
     observations, up from 216, and also checks the default orientation.
+- Production Brother QL raster driver (issue #41, architecture decision 57):
+  `BrotherQLRasterDriver`, registered as the `prent.drivers` entry point `brother_ql_raster`,
+  so that `Printer(driver="brother_ql_raster", ...)` prints the 12 catalogued models and 233
+  model/media combinations (continuous, die-cut and round) over TCP, USB and the Linux device
+  file. It composes the catalogue, image preparation, the raster encoder and the transports;
+  no protocol logic is added. One image or a list of images per job, copies as pages of one
+  job, one transmission, never retried; a completed transmission is `sent` (no status is read
+  yet, so never `printed`), a failure that may have reached the printer `unknown`.
+- `PrintOptions.priority` (`PrintPriority`, default `SPEED`), `PrintOptions.cut_interval` with
+  the new `CutMode.INTERVAL`, `CutMode.END_OF_JOB`, and `PrintOptions.feed_margin_dots`
+  (default `None`: the driver's documented margin) (issue #41). All are additive: existing
+  calls are unchanged.
+- `prent.transports.default_transport_factory`: selects the TCP, USB or device-file transport
+  from the connection scheme, without I/O (issue #41).
+- Tusj compatibility review of every mandatory requirement against the public API
+  (`docs/tusj-compatibility.md` §13): 46 implemented, 9 partial, 2 missing (status decoding,
+  TC-ST-03 and TC-ST-06).
 
 ### Changed
 

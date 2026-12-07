@@ -86,6 +86,8 @@ jobs:
               "prent/drivers/brother_ql_raster/raster.py",
               "prent/drivers/brother_ql_raster/job.py",
               "prent/drivers/brother_ql_raster/diagnostics.py",
+              "prent/drivers/brother_ql_raster/driver.py",
+              "prent/transports/factory.py",
               "prent/imaging.py",
           ):
               assert required in names, f"{required} missing from {wheel.name}"
@@ -102,6 +104,13 @@ jobs:
               "pyusb>=1.2.1; extra == 'usb'",
           ], requires
           assert meta.get_all("Provides-Extra") == ["image", "usb"], meta.get_all("Provides-Extra")
+          entry_points = zf.read(next(n for n in names if n.endswith(".dist-info/entry_points.txt")))
+          assert entry_points.decode().split() == [
+              "[prent.drivers]",
+              "brother_ql_raster",
+              "=",
+              "prent.drivers.brother_ql_raster:BrotherQLRasterDriver",
+          ], entry_points
           with tarfile.open(sdist) as tar:
               members = tar.getnames()
           assert any(m.endswith("/LICENSE") for m in members), "LICENSE missing from sdist"
@@ -176,6 +185,13 @@ jobs:
               printer_recovery=True,
           ))
           assert len(job) == 410 + 13 + 12 + 5 + 2 + 150 * 93 + 1, len(job)  # bytes only, no I/O; 2 = M 00
+          # The installed driver, through the public API: prepared and encoded, nothing sent.
+          printer = prent.Printer(
+              driver="brother_ql_raster", model="QL-700", media="62",
+              connection="usb://0x04f9:0x2042",
+          )
+          prepared_job = printer.prepare(Image.new("RGB", (696, 10)), prent.PrintOptions(copies=2))
+          assert prepared_job.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
           print("with image extra:", prent.__version__)
           EOF
       - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)
@@ -193,7 +209,8 @@ jobs:
             tests/unit/test_brother_ql_raster_raster.py \
             tests/unit/test_brother_ql_raster_job.py \
             tests/unit/test_brother_ql_raster_diagnostics.py \
-            tests/unit/test_brother_ql_raster_boundaries.py
+            tests/unit/test_brother_ql_raster_boundaries.py \
+            tests/integration/test_brother_ql_driver.py
       - uses: actions/upload-artifact@v7
         with:
           name: dist

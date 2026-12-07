@@ -85,8 +85,9 @@ class PrintPriority(enum.StrEnum):
 class CutMode(enum.StrEnum):
     """Cutting behaviour.
 
-    A model without a cutter (or with unknown cutter support) must reject anything other than
-    ``NONE`` instead of ignoring it (TC-PJ-03).
+    Labels are counted as printed: every copy of every label is one label. A model without a
+    cutter (or with unknown cutter support) must reject anything other than ``NONE`` instead of
+    ignoring it (TC-PJ-03); a driver rejects any mode its model cannot carry out.
     """
 
     NONE = "none"
@@ -94,6 +95,13 @@ class CutMode(enum.StrEnum):
 
     EACH_LABEL = "each_label"
     """Cut after every label, including after each copy (TC-PJ-02)."""
+
+    INTERVAL = "interval"
+    """Cut after every :attr:`PrintOptions.cut_interval` labels, and after the last label of
+    the job. Requires ``cut_interval``."""
+
+    END_OF_JOB = "end_of_job"
+    """Cut once, after the last label of the job."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,10 +179,12 @@ class PrintOptions:
     capabilities and reject what the model cannot do; nothing is silently ignored
     (AGENTS.md §11).
 
-    Defaults: one copy, no cutting, compression preferred, τ = 1/2.
+    Defaults: one copy, no cutting, compression preferred, τ = 1/2, speed priority and the
+    driver's documented feed margin.
 
     Raises:
-        InvalidPrintOptionsError: if a value has the wrong type or is out of range.
+        InvalidPrintOptionsError: if a value has the wrong type or is out of range, or
+            ``cut_interval`` is given without :attr:`CutMode.INTERVAL` or missing with it.
     """
 
     copies: int = 1
@@ -183,6 +193,20 @@ class PrintOptions:
     cut: CutMode = CutMode.NONE
     compression: CompressionMode = CompressionMode.PREFERRED
     threshold: Threshold = field(default_factory=lambda: Threshold(Fraction(1, 2)))
+
+    priority: PrintPriority = PrintPriority.SPEED
+    """Speed or quality priority. ``SPEED``, the printer's default behaviour, needs no
+    capability; ``QUALITY`` needs the model's ``quality_priority`` capability."""
+
+    cut_interval: int | None = None
+    """With :attr:`CutMode.INTERVAL`, the number of labels between cuts, at least 1. Must be
+    ``None`` with any other cut mode. The driver states the largest interval it accepts."""
+
+    feed_margin_dots: int | None = None
+    """The requested feed margin in dots along the feed, at the model's vertical resolution;
+    ``None`` (the default) means the driver's documented default for the model and media.
+    What the margin means, and which values are accepted, is driver-specific (architecture
+    decision 21): a driver rejects a value it cannot honour exactly, never clamps it."""
 
     def __post_init__(self) -> None:
         require_int(self.copies, name="copies", minimum=1, error=InvalidPrintOptionsError)
@@ -193,6 +217,24 @@ class PrintOptions:
         if not isinstance(self.threshold, Threshold):
             raise InvalidPrintOptionsError(
                 f"threshold must be a Threshold, got {type(self.threshold).__name__}"
+            )
+        require_enum(self.priority, PrintPriority, name="priority", error=InvalidPrintOptionsError)
+        if self.cut is CutMode.INTERVAL:
+            if self.cut_interval is None:
+                raise InvalidPrintOptionsError("cut mode 'interval' requires cut_interval")
+            require_int(
+                self.cut_interval, name="cut_interval", minimum=1, error=InvalidPrintOptionsError
+            )
+        elif self.cut_interval is not None:
+            raise InvalidPrintOptionsError(
+                f"cut_interval is only used with cut mode 'interval', not {self.cut.value!r}"
+            )
+        if self.feed_margin_dots is not None:
+            require_int(
+                self.feed_margin_dots,
+                name="feed_margin_dots",
+                minimum=0,
+                error=InvalidPrintOptionsError,
             )
 
 

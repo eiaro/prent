@@ -9,9 +9,11 @@ protocol-independent types a driver, a transport and an application share. The B
 model and media catalogue is from issue [#19](https://github.com/eiaro/prent/issues/19), and
 monochrome image preparation with Brother geometry validation from issue
 [#21](https://github.com/eiaro/prent/issues/21), and the uncompressed Brother QL raster encoder
-with orientation diagnostics from issue [#23](https://github.com/eiaro/prent/issues/23). Prent
-ships **no driver**, and the raster orientation is an unverified hypothesis (BR-HW01), so
-**Prent cannot print on its own yet**. The API is pre-1.0 and may change; changes are recorded in
+with orientation diagnostics from issue [#23](https://github.com/eiaro/prent/issues/23). The
+`brother_ql_raster` driver, which makes them printable through `Printer`, is from issue
+[#41](https://github.com/eiaro/prent/issues/41) ([Brother QL raster driver](#brother-ql-raster-driver)).
+It is tested in simulation; on hardware only the 62 mm QL-820NWB orientation labels have been
+printed. The API is pre-1.0 and may change; changes are recorded in
 [CHANGELOG.md](../CHANGELOG.md).
 
 Every name below is importable from `prent`, except those in [Transports](#transports), which
@@ -20,7 +22,9 @@ are imported from `prent.transports` and `prent.transports.mock`, those in
 `prent.drivers.brother_ql_raster`, those in [Image preparation](#image-preparation), which
 are imported from `prent.imaging` and `prent.drivers.brother_ql_raster`, and those in
 [Brother QL raster encoding](#brother-ql-raster-encoding), which are imported from
-`prent.drivers.brother_ql_raster` and its `commands`, `raster` and `diagnostics` modules. The core is in `prent.core`, which imports only the standard
+`prent.drivers.brother_ql_raster` and its `commands`, `raster` and `diagnostics` modules, and
+those in [Brother QL raster driver](#brother-ql-raster-driver), which are imported from
+`prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
 library ([architecture.md](architecture.md)).
 
 ```python
@@ -52,10 +56,10 @@ Resolution(300, 300).width_mm_to_dots(25.4, rounding=Rounding.FLOOR)  # 300
 resolve_compression(CompressionMode.PREFERRED, Support.UNKNOWN)  # False: uncompressed
 ```
 
-The model, media and connection values above are examples of the identifier *forms* only.
-No driver exists yet that accepts them.
+The `brother_ql_raster` driver accepts these values; see
+[Brother QL raster driver](#brother-ql-raster-driver) for printing with it.
 
-With a driver installed or registered, the facade looks like this:
+With any driver installed or registered, the facade looks like this:
 
 ```python
 from prent import Printer, PrintOptions, list_media, list_models
@@ -161,19 +165,23 @@ identifier the driver does not know at all is a different case. The driver raise
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `PrintOptions` | frozen, keyword-only | `copies` (≥ 1, default 1), `cut` (default `CutMode.NONE`), `compression` (default `PREFERRED`), `threshold` (default τ = 1/2) |
-| `CutMode` | enum | `NONE`, `EACH_LABEL` (cut after every label and every copy) |
+| `PrintOptions` | frozen, keyword-only | `copies` (≥ 1, default 1), `cut` (default `CutMode.NONE`), `compression` (default `PREFERRED`), `threshold` (default τ = 1/2), `priority` (default `PrintPriority.SPEED`; #41), `cut_interval` (≥ 1, only and required with `CutMode.INTERVAL`; #41), `feed_margin_dots` (≥ 0 or `None`, the driver's documented default; #41) |
+| `CutMode` | enum | `NONE`; `EACH_LABEL` (cut after every label and every copy); `INTERVAL` (cut after every `cut_interval` labels and after the last; #41); `END_OF_JOB` (cut once, after the last label; #41) |
 | `CompressionMode` | enum | `DISABLED`, `PREFERRED`, `REQUIRED` |
 | `resolve_compression(mode, support)` | function | Returns whether to compress, or raises |
-| `PrintPriority` | enum | `SPEED` (the printer's default), `QUALITY`; a priority, not a resolution. Used by the Brother `RasterJobSettings` (issue #39); not a `PrintOptions` field yet |
+| `PrintPriority` | enum | `SPEED` (the printer's default), `QUALITY`; a priority, not a resolution (issue #39). `PrintOptions.priority` since #41 |
 | `Threshold` | frozen | Normalised luminance threshold τ in [0, 1], held as an exact `Fraction` |
 
 The defaults were approved by the maintainer on 2026-12-05. τ = 1/2 is exactly `Fraction(1, 2)`.
 `NONE` is the default cut mode, so the default works on printers without a cutter. Tusj
-requests `CutMode.EACH_LABEL` and `Threshold.from_luminance(180)` explicitly. Cut at end of
-job, rotation, dithering and colour mode are deferred to their own implementation issues. They
-are not options yet. Speed and quality priority is encoded by the Brother raster encoder
-(`PrintPriority`, issue #39) but is not a `PrintOptions` field until a driver maps it.
+requests `CutMode.EACH_LABEL` and `Threshold.from_luminance(180)` explicitly. Issue #41 added
+`priority`, `cut_interval`, `feed_margin_dots` and the cut modes `INTERVAL` and `END_OF_JOB`,
+each with a default that keeps existing calls valid and unchanged, so that every feature of the
+Brother encoder is reachable through `PrintOptions` (architecture decision 57). Labels are
+counted as printed: every copy is a label. `feed_margin_dots` is a request, not a universal
+media property (decision 21): its meaning and accepted values are the driver's, and a driver
+rejects a value it cannot honour exactly. Rotation, dithering and colour mode are deferred to
+their own implementation issues.
 
 `PrintOptions` validates each value on its own. Drivers check the options against the
 model's capabilities and reject what the model cannot do. For example, a cut on a model whose
@@ -442,6 +450,7 @@ constructed.
 | `device_file_transport_factory(address, timeouts)` | function | `TransportFactory` for `file://` addresses; other schemes, and other operating systems, raise `ConfigurationError` |
 | `UsbTransport(address, timeouts=None)` | class | USB `ReadableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](transport-development.md#usb-transport) |
 | `usb_transport_factory(address, timeouts)` | function | `TransportFactory` for `usb://` addresses; other schemes, and a missing PyUSB, raise `ConfigurationError` |
+| `default_transport_factory(address, timeouts)` | function | `TransportFactory` that selects the TCP, USB or device-file factory from the address's scheme, without I/O (#41); the Brother driver's default |
 | `MAX_TRANSFER_SIZE` | constant | `prent.transports.usb`: 16384, the most bytes one USB `write()` or `read()` transfers |
 | `MockTransport`, `MockFailure`, `MockTransportFactory`, `TransportRequest` | classes | `prent.transports.mock`: scriptable in-memory transport for tests |
 
@@ -490,15 +499,117 @@ A transport's errors describe its connection; a `Transmission` gives the job's s
 A failed transmission is never resumed, a partial write is continued only with the bytes not
 accepted, and a read failure keeps the job's state. Nothing reconnects.
 
+## Brother QL raster driver
+
+Status: **implemented, tested in simulation; not verified on hardware** beyond the 62 mm
+QL-820NWB orientation labels (issue [#41](https://github.com/eiaro/prent/issues/41),
+architecture decision 57). `BrotherQLRasterDriver` is registered under the `prent.drivers`
+entry point `brother_ql_raster` and used through `Printer`. It composes the catalogue, image
+preparation, the raster encoder and the transports; it adds no protocol logic of its own.
+Install `prent[image]` to prepare jobs, and `prent[usb]` for `usb://` connections.
+
+```python
+from PIL import Image
+
+from prent import CutMode, Printer, PrintOptions, PrintOutcome, Threshold, list_media, list_models
+
+list_models("brother_ql_raster")  # the 12 models, inventory order; no hardware
+list_media("brother_ql_raster", "QL-700")  # the 17 media QL-700 can use
+
+printer = Printer(  # validates driver, model and media; no hardware
+    driver="brother_ql_raster",
+    model="QL-820NWB",
+    media="62",
+    connection="tcp://192.168.1.100:9100",  # or usb://0x04f9:0x209d[/SERIAL], file:///dev/usb/lp0
+)
+width = printer.printable_area.width_dots  # 696 dots across 62 mm tape
+image = Image.new("RGB", (width, 300), "white")  # already in feed orientation
+
+options = PrintOptions(
+    copies=2,
+    cut=CutMode.EACH_LABEL,
+    threshold=Threshold.from_luminance(180),  # Tusj-compatible (D-T180)
+)
+job = printer.prepare(image, options)  # validated and encoded; nothing is sent
+job.image  # the prepared mode "1" label, for previews
+result = printer.print(job)  # transmitted once
+result.outcome  # PrintOutcome.SENT: transmitted, not confirmed printed
+if result.may_have_printed and result.outcome is not PrintOutcome.SENT:
+    ...  # UNKNOWN: never retry automatically
+```
+
+**Models** (12, in this order): `QL-550`, `QL-570`, `QL-580N`, `QL-650TD`, `QL-700`, `QL-800`,
+`QL-810W`, `QL-820NWB`, `QL-1050`, `QL-1060N`, `QL-1100`, `QL-1110NWB`. All are 300 × 300 dpi,
+black only.
+
+**Media** (25): `12`, `29`, `38`, `50`, `54`, `62`, `102`, `103` (continuous); `17x54`, `17x87`,
+`23x23`, `29x42`, `29x90`, `39x48`, `52x29`, `54x29`, `60x86`, `62x29`, `62x100`, `102x51`,
+`102x152`, `103x164` (die-cut); `d12`, `d24`, `d58` (round). **233** model/media combinations
+are supported: 17 on each of QL-550, QL-570, QL-580N, QL-650TD and QL-700; 20 on each of QL-800,
+QL-810W, QL-820NWB, QL-1050 and QL-1060N; 24 on QL-1100 and QL-1110NWB. Every other combination
+is rejected at `Printer` construction (D7-Q05): `IncompatibleMediaError` with `support`
+`UNSUPPORTED` where Brother excludes it, `UNKNOWN` otherwise. The seven other inventory models
+raise `UnsupportedModelError`; identifiers outside the inventory raise `UnknownModelError` or
+`UnknownMediaError`.
+
+**Images.** `prepare` takes one Pillow image, or a non-empty list or tuple of them for a job of
+several labels. Each must have the printable width and, on die-cut and round media, the
+printable length; continuous labels longer than the model maximum are rejected and shorter ones
+centred in white padding up to the minimum ([Brother QL preparation](#brother-ql-preparation-prentdriversbrother_ql_raster)).
+The preview `job.image` has the same shape as the input: one mode `"1"` image, or a tuple. A
+job's `geometry` is that of its longest label.
+
+**Options** map onto `RasterJobSettings` with `job_settings(options)`:
+
+| `PrintOptions` | Raster job | Rejected before anything is sent |
+|---|---|---|
+| `copies` | Consecutive pages of one job, label by label (`AABB`) | — |
+| `cut=NONE` | No auto cut, no cut at end | — |
+| `cut=EACH_LABEL` | Auto cut after every label, and at the end | — (every model has auto cut) |
+| `cut=INTERVAL`, `cut_interval=n` | Auto cut every *n* labels (`ESC i A n`), and at the end | *n* > 255 (`InvalidPrintOptionsError`); *n* > 1 on QL-550 and QL-650TD, which have no `ESC i A` (`UnsupportedCapabilityError`) |
+| `cut=END_OF_JOB` | Cut at the end only (`ESC i K`) | On QL-550, which has no `ESC i K` (`UnsupportedCapabilityError`) |
+| `feed_margin_dots` | `ESC i d`; `None`: 35 dots on continuous tape, 0 on die-cut and round labels (D4-FEED) | Continuous: outside 35 to 1500; labels: anything but 0 (`InvalidPrintOptionsError`); never clamped |
+| `compression` | `PREFERRED` (default): TIFF on QL-580N, QL-810W, QL-820NWB, QL-1050, QL-1060N, QL-1100 and QL-1110NWB, uncompressed elsewhere; `DISABLED`: uncompressed | `REQUIRED` on the other five models (`UnsupportedCapabilityError`) |
+| `priority` | `QUALITY` sets `ESC i z` n1 bit 6 on every page; `SPEED` (default) leaves it clear | — (all 12 models support it) |
+| `threshold` | The monochrome threshold of preparation | — |
+
+Every job also uses the catalogued raster orientation (`H-RLM`, D27-ORI) and sets the
+`printer recovery` flag, `PRINTER_RECOVERY = True` (P23-REC, provisional, BR-C11).
+
+**Transports and outcomes.** The driver parses the connection and opens one transport per
+operation through `default_transport_factory` (or an injected factory):
+
+| Connection | Transport | Reading (transport) | Status read by the driver | Outcome when every byte is sent |
+|---|---|---|---|---|
+| `tcp://host[:port]` | `TcpTransport` | `SUPPORTED` | No | `SENT` |
+| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | No | `SENT` |
+| `file:///dev/usb/lpN` | `DeviceFileTransport` (Linux) | `UNSUPPORTED` | No | `SENT` |
+
+| Failure | Result |
+|---|---|
+| Invalid connection string, missing PyUSB, device file outside Linux | `ConfigurationError` raised, `NOT_STARTED` |
+| Connection refused, or a write confirmed to have transferred nothing | `TransportError` raised, `NOT_STARTED`: the job did not print |
+| A write failed after part of the job, or without establishing zero transfer | `PrintResult(UNKNOWN, INTERRUPTED, error)` |
+| Everything written, then closing failed | `PrintResult(UNKNOWN, COMPLETED, error)` |
+
+A job is transmitted once; the driver never retries, reconnects or resends. `test_connection()`
+opens and closes the transport and sends nothing. `status()` raises `UnsupportedCapabilityError`
+(`UNSUPPORTED`): status is not decoded in this release.
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `BrotherQLRasterDriver(transport_factory=None, timeouts=None)` | class | The driver (contract version 1); defaults to `default_transport_factory` and `TransportTimeouts()`. Register a configured object explicitly for other timeouts or a mock factory |
+| `job_settings(options)` | function | The `RasterJobSettings` the driver encodes `options` with |
+| `PRINTER_RECOVERY` | constant | `True`: the provisional `printer recovery` flag of every job (P23-REC) |
+
 ## Brother QL raster catalogue
 
-Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues #19 and
+Status: **implemented, unit-tested; not verified on hardware** (issues #19 and
 #29, decisions D19-SCOPE to D19-GEO in
 [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05), architecture
 decisions 45 to 47). `prent.drivers.brother_ql_raster` holds the factual model and media data
-for the future `brother_ql_raster` driver. It encodes nothing, opens no transport and prints
-nothing (image preparation is described in [Image preparation](#image-preparation)), and no driver is registered under `brother_ql_raster`, so
-`Printer(driver="brother_ql_raster", ...)` still raises `DriverNotFoundError`. Every lookup works
+that the `brother_ql_raster` driver ([below](#brother-ql-raster-driver)) resolves with. The
+catalogue itself encodes nothing, opens no transport and prints nothing. Every lookup works
 on constant data, without hardware. Values come from Brother's raster references as summarised
 in [protocols/brother/](protocols/brother/README.md); each one cites its reference and page in
 the source.
@@ -514,7 +625,7 @@ media_support("QL-700", "102")  # Support.UNSUPPORTED
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `DRIVER_IDENTIFIER` | constant | `"brother_ql_raster"` (decision 31). Not registered |
+| `DRIVER_IDENTIFIER` | constant | `"brother_ql_raster"` (decision 31), the identifier the driver is registered under (#41) |
 | `MODEL_IDENTIFIERS`, `MEDIA_IDENTIFIERS` | tuples of `CompatibilityIdentifier` | The complete inventory, 19 models and 28 media, in inventory order (tusj-compatibility.md §3.5), each with an `IdentifierStatus`, the `references` that list it and, when undocumented, the open `finding` |
 | `IdentifierStatus` | enum | `IMPLEMENTED`, `DOCUMENTED` (a reference specifies it; not implemented), `UNDOCUMENTED` (no specification; no alias assumed) |
 | `list_models()`, `list_media()` | functions | The 12 implemented models and 25 implemented media (below), in inventory order (TC-ID-06) |
@@ -672,7 +783,7 @@ is derived, because their orientation is unresolved (BR-C03, BR-HW01). That alig
 ([Brother QL raster encoding](#brother-ql-raster-encoding)).
 
 `prepare_image` does not build a `PreparedJob`: that needs the encoded payload, which belongs
-to the encoder. Driver contract version 1 is unchanged, and no driver is registered.
+to the encoder. The driver builds it (#41).
 
 QL-700 with `62x29` is prepared and, since issue #35, encoded like any other die-cut label.
 
@@ -809,8 +920,8 @@ Rejected before any byte is produced:
 | Missing cutter or recovery choice, or a mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
 
 Not implemented, and not offered as options: two-colour output and 600 dpi mode. Encoding is
-deterministic: identical inputs give identical bytes. No `PreparedJob` is built and no driver
-is registered.
+deterministic: identical inputs give identical bytes. The driver (#41) builds the
+`PreparedJob` from these bytes.
 
 ### Die-cut and round labels (issue #35)
 
@@ -1030,15 +1141,18 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **No driver.** Prent ships no driver, so it cannot print on its own. The Brother QL model
-  and media catalogue (issue #19), image preparation (#21) and the raster encoder (#23) are
-  not wired into a driver or print path.
-- **Raster orientation is explicit.** The encoder places the image on the head, and packs
-  bits, only under an explicitly chosen `RasterOrientation`. The rule is decided (`H-RLM`,
-  D27-ORI, from the official drivers' raster output) but not yet applied by any code; physical
-  prints are integration tests. The
-  `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
-  and cutter commands are unverified (BR-HW10, BR-HW05).
+- **No status in the Brother driver.** The `brother_ql_raster` driver reads and decodes no
+  printer status, over any transport: a completed job is `sent`, never `printed`; printer
+  errors (no media, cover open) are not reported; `Printer.status()` raises
+  `UnsupportedCapabilityError` (TC-ST-03, TC-ST-06). `capabilities.status_reporting` describes
+  the model, not the driver.
+- **Six documented Brother models are not implemented.** `QL-500`, `QL-560`, `QL-600`,
+  `QL-710W`, `QL-720NW` and `QL-1115NWB` raise `UnsupportedModelError`; `QL-1100NWB` is
+  unresolved (TC-ID-07).
+- **Raster orientation.** The driver applies the catalogued rule (`H-RLM`, D27-ORI, from the
+  official drivers' raster output); only the 62 mm QL-820NWB labels are print-verified. The
+  `printer recovery` flag is set in every job, a provisional choice (P23-REC, BR-C11), and the
+  35-dot margin and cutter commands are unverified (BR-HW10, BR-HW05).
 - **Raster encoding scope.** 300 × 300 dpi, black only, one model and media per job. No
   die-cut or multi-page job is verified on hardware (BR-HW10, BR-HW05, BR-HW06). No two-colour or
   high-resolution encoding. PackBits compression only on the seven models that document it, and not verified on
@@ -1051,9 +1165,8 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **Shallow immutability of prepared jobs.** `PreparedJob.payload` is immutable `bytes`, but
   `PreparedJob.image` may be a mutable object. Changing it changes only the preview
   (decision 32).
-- **Image type.** The type of `PreparedJob.image` is still defined by each driver. Prent's image
-  preparation uses Pillow images (`prent[image]`); a Brother driver will fix the preview type
-  when it is implemented.
+- **Image type.** The type of `PreparedJob.image` is defined by each driver. The Brother driver
+  uses a mode `"1"` Pillow image, or a tuple of them for a job of several labels.
 - **Image preparation is logical content only.** No print-head alignment, raster byte or bit
   order (those are the encoder's, under a hypothesis), rotation, dithering or two-colour
   separation. Inputs in modes other
@@ -1089,11 +1202,17 @@ PrentError                        .submission is always NOT_STARTED for the clas
 - **Conservative state after pre-job bytes.** Bytes a driver writes outside its `Transmission`
   on the same connection make a later zero-transfer failure count as `INTERRUPTED`
   (decision 35).
-- **No effective feed information.** The Brother catalogue exposes the documented feed-margin
-  range and the die-cut margin value per model (0 on all 12; D35-FEED). No prepared job
-  reports the effective feed yet; TC-MD-02 stays open (decision 21).
+- **No effective feed information.** The feed margin can be requested
+  (`PrintOptions.feed_margin_dots`), and the Brother catalogue exposes the documented range and
+  the die-cut value per model (0 on all 12; D35-FEED). No prepared job reports the effective
+  feed in a driver-neutral way; TC-MD-02 is partly met (decision 21).
 
 ## Requirement traceability
+
+**Superseded for end-to-end status.** Since issue #41 the Brother driver exists: the
+end-to-end status of every mandatory Tusj requirement through `Printer` is in
+[tusj-compatibility.md §13](tusj-compatibility.md#13-issue-41-review-mandatory-requirements-against-the-production-driver).
+"Brother driver" in the last column below is done; the other entries still apply.
 
 Status in this table means *what the core now provides*. Every requirement listed here also
 needs drivers, transports or image preparation before it is satisfied end to end. **None of
