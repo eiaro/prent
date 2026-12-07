@@ -298,3 +298,80 @@ def test_documented_framing_parameters() -> None:
     assert ql820.cut_every
     assert ql700.expanded_mode
     assert ql820.expanded_mode
+
+
+# ---------------------------------------------------------------------------------------------
+# Models added in issue #29
+# ---------------------------------------------------------------------------------------------
+
+
+def test_ql_1100_103_mm_by_hand() -> None:
+    """R100-1296: 350 invalidate bytes, ESC i a 01, ESC i ! 00, ESC i z width 104 for 103 mm
+    media (raster-protocol.md §2), M 00, and 162-byte lines (g 00 A2)."""
+    rows = blank_rows("103", 301, "QL-1100")
+    data = encode_raster_job(resolve("QL-1100", "103"), rows, SETTINGS)
+    expected = (
+        b"\x00" * 350
+        + bytes.fromhex("1b 40 1b 69 61 01 1b 69 21 00")
+        # flags 86, continuous, width 104 (0x68), length 0, 301 lines (0x012d), first page
+        + bytes.fromhex("1b 69 7a 86 0a 68 00 2d 01 00 00 00 00")
+        + CUT_EACH
+        + MARGIN_35
+        + NO_COMPRESSION
+        + (bytes.fromhex("67 00 a2") + bytes(162)) * 301
+        + b"\x1a"
+    )
+    assert data == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "invalidate", "mode", "compression"),
+    [
+        ("QL-570", 200, False, False),
+        ("QL-580N", 200, True, True),
+        ("QL-650TD", 200, True, False),
+        ("QL-1050", 350, True, True),
+        ("QL-1060N", 200, True, True),
+        ("QL-800", 400, True, False),
+        ("QL-810W", 400, True, True),
+        ("QL-1110NWB", 350, True, True),
+    ],
+)
+def test_documented_framing_of_the_added_models(
+    model: str, invalidate: int, mode: bool, compression: bool
+) -> None:
+    """raster-protocol.md §1.1, §1.2, §4.3: invalidate count, ESC i a and M per model."""
+    combination = resolve(model, "12")
+    cutter = (
+        CUT_EACH_LABEL if model != "QL-650TD" else CutterSettings(auto_cut=False, cut_at_end=True)
+    )
+    settings = RasterJobSettings(orientation=LFM, cutter=cutter, printer_recovery=True)
+    rows = blank_rows("12", combination.model.capabilities.min_length_dots, model)
+    data = encode_raster_job(combination, rows, settings)
+    head = data[invalidate:]
+    assert data[:invalidate] == bytes(invalidate)
+    assert head.startswith(bytes.fromhex("1b 40"))
+    assert (head[2:6] == bytes.fromhex("1b 69 61 01")) is mode
+    notification = model in ("QL-800", "QL-810W", "QL-1110NWB")
+    assert (bytes.fromhex("1b 69 21 00") in head[:16]) is notification
+    line = bytes((0x67, 0x00, combination.model.family.raster_line_bytes))
+    controls = head[: head.index(line)]
+    assert controls.endswith(MARGIN_35 + NO_COMPRESSION) is compression
+    assert controls.endswith(MARGIN_35) is not compression
+
+
+def test_ql_550_jobs_are_rejected_without_expanded_mode() -> None:
+    """V6 defines no ESC i K for QL-550: the cut-at-end setting cannot be made explicit."""
+    rows = blank_rows(length=295, model="QL-550")
+    for cutter in (NO_CUT, CutterSettings(auto_cut=False, cut_at_end=True)):
+        settings = RasterJobSettings(orientation=LFM, cutter=cutter, printer_recovery=True)
+        with pytest.raises(UnsupportedCapabilityError, match="ESC i K"):
+            encode_raster_job(resolve("QL-550", "62"), rows, settings)
+
+
+def test_ql_650td_rejects_cut_every() -> None:
+    """V6 defines no ESC i A for QL-650TD (raster-protocol.md §6)."""
+    with pytest.raises(UnsupportedCapabilityError, match="ESC i A"):
+        encode_raster_job(
+            resolve("QL-650TD", "62"), blank_rows(length=295, model="QL-650TD"), SETTINGS
+        )

@@ -18,8 +18,10 @@ not listed for the model, or not documented     ``UNKNOWN``: rejected
 documented, but the media is not implemented    ``UNKNOWN``: rejected
 ==============================================  ===============================================
 
-``SUPPORTED`` means that the combination's documented geometry is available. It is not a claim
-that Prent can print it: this release has no Brother driver, encoder or execution path, and
+``SUPPORTED`` means that the reference identifies the media for the model and that its raster
+geometry is established: documented and reproduced by the official driver's raster output [B],
+or, where the two conflict, taken from that output (D29-OEM, issue #29). It is not a claim that
+Prent can print it: this release has no registered Brother driver or execution path, and
 nothing here is hardware-verified.
 """
 

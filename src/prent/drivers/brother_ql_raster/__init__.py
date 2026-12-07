@@ -1,4 +1,4 @@
-"""Brother QL raster: catalogue (#19), image preparation (#21) and raster encoding (#23).
+"""Brother QL raster: catalogue (#19, #29), image preparation (#21) and raster encoding (#23).
 
 This package holds the factual model and media data, the image preparation and the raster job
 encoding that the future ``brother_ql_raster`` driver will use, kept apart from execution,
@@ -8,24 +8,26 @@ which does not exist yet:
   and its documentation status;
 - :mod:`~prent.drivers.brother_ql_raster.media`: physical media definitions (millimetres);
 - :mod:`~prent.drivers.brother_ql_raster.geometry`: documented printable geometry (dots);
-- :mod:`~prent.drivers.brother_ql_raster.models`: model profiles and Brother-specific protocol
-  parameters, including the documented job framing;
+- :mod:`~prent.drivers.brother_ql_raster.models`: model profiles of the 12 models in the
+  black-box reference dataset and Brother-specific protocol parameters, including the
+  documented job framing and the raster orientation rule (D27-ORI);
 - :mod:`~prent.drivers.brother_ql_raster.catalog`: lookups and model/media validation;
 - :mod:`~prent.drivers.brother_ql_raster.preparation`: geometry validation, minimum-length
   padding and monochrome conversion of a Pillow image (needs ``prent[image]``);
 - :mod:`~prent.drivers.brother_ql_raster.commands`: raster commands as byte primitives;
-- :mod:`~prent.drivers.brother_ql_raster.raster`: full-head raster lines under an explicit,
-  **unverified** orientation hypothesis (BR-HW01);
+- :mod:`~prent.drivers.brother_ql_raster.raster`: full-head raster lines under an explicit
+  orientation; ``H-RLM`` is the rule for the catalogued models (D27-ORI);
 - :mod:`~prent.drivers.brother_ql_raster.job`: framing of one uncompressed, single-page job
   on continuous media;
 - :mod:`~prent.drivers.brother_ql_raster.diagnostics`: asymmetric test patterns and
   identified diagnostic payloads for BR-HW01 (not re-exported here).
 
-**This is not a driver.** Nothing here decodes status, opens a transport or prints, no
-orientation is assumed, no ``PreparedJob`` is built and no driver is registered under
-``brother_ql_raster``. Values come from Brother's raster references as summarised in
-``docs/protocols/brother/``; none has been verified on hardware. Importing this package does
-not import Pillow.
+**This is not a driver.** Nothing here decodes status, opens a transport or prints, the
+encoder applies no orientation by default, no ``PreparedJob`` is built and no driver is
+registered under ``brother_ql_raster``. Values come from Brother's raster references as
+summarised in ``docs/protocols/brother/``, checked against the official drivers' raster output
+[B] where the black-box dataset covers them; only the 62 mm QL-820NWB orientation labels have
+been printed on hardware (D25-ORI). Importing this package does not import Pillow.
 """
 
 from __future__ import annotations

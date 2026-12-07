@@ -257,6 +257,19 @@ value cites its reference and page. Its identifier strings come from the approve
 under decisions 1 and 4. No GPL printer library, table or output was consulted, and it contains
 no encoder, status decoder or other protocol code.
 
+Issue #29 extended the catalogue to 12 models and 25 media. The added values (pin layouts,
+sizes, offsets, length limits, command applicability and capability states for QL-550, QL-570,
+QL-580N, QL-650TD, QL-800, QL-810W, QL-1050, QL-1060N, QL-1100 and QL-1110NWB) come from the
+same approved Brother summaries, under decision 5, each citing its reference and page, except
+the raster geometry of seven media where the maintainer's decision D29-OEM gives precedence to
+the consistent output of the official drivers in the black-box dataset `PRENT-LAB-BB1`
+(BR-C02, BR-C04, BR-C22 to BR-C25). Those values are observed dot counts and pin offsets [B],
+not driver code; the conflicting documented values are preserved in
+`docs/protocols/brother/models-and-media.md` §6 and §9.4 and in `findings.md`. Otherwise the
+dataset was used only to test the implemented values. It contains no driver code. PV-05
+(the licence review of the observed driver packages) is still open; licence compliance is not
+claimed. No GPL printer library, table or output was consulted.
+
 Since issue #21, `src/prent/imaging.py` and `src/prent/drivers/brother_ql_raster/preparation.py`
 contain monochrome image preparation and Brother geometry validation. They are original code
 written for Prent from the maintainer's normative requirements for #21 (architecture decisions

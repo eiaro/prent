@@ -255,11 +255,57 @@ COMPRESSION_DOCUMENTED: frozenset[str] = frozenset(
 (raster-protocol.md §4.3). QL-650TD (serial only) and QL-570 (BR-C13) are not in it."""
 
 # ---------------------------------------------------------------------------------------------
-# Prent's implementation scope (catalogue, issue #19; encoder, issue #23)
+# Prent's implementation scope (catalogue, issues #19 and #29; encoder, issue #23)
 # ---------------------------------------------------------------------------------------------
 
-IMPLEMENTED_MODELS = frozenset({"QL-700", "QL-820NWB"})
-IMPLEMENTED_MEDIA = frozenset({"12", "29", "38", "50", "54", "62", "62x29"})
+IMPLEMENTED_MODELS = frozenset(FAMILIES)
+"""Every model of the dataset is in Prent's catalogue (issue #29)."""
+
+IMPLEMENTED_MEDIA = frozenset(
+    {
+        "12", "29", "38", "50", "54", "62", "102", "103",
+        "17x54", "17x87", "23x23", "29x42", "29x90", "39x48", "52x29", "54x29", "60x86",
+        "62x29", "62x100", "102x51", "102x152", "103x164",
+        "d12", "d24", "d58",
+    }
+)  # fmt: skip
+"""Media with a definition in Prent's catalogue (issue #29): every documented media."""
+
+OBSERVED_GEOMETRY: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {
+        "V6-720": MappingProxyType({}),
+        "V6-1296": MappingProxyType({"102": "BR-C25"}),
+        "R101-720": MappingProxyType({"29x42": "BR-C24", "54x29": "BR-C22", "60x86": "BR-C23"}),
+        "R100-1296": MappingProxyType(
+            {
+                "62": "BR-C02",
+                "62x29": "BR-C02",
+                "62x100": "BR-C02",
+                "23x23": "BR-C04",
+                "102": "BR-C25",
+                "29x42": "BR-C24",
+                "60x86": "BR-C23",
+            }
+        ),
+    }
+)
+"""Documented media whose raster geometry Prent takes from the drivers' consistent output
+instead of the conflicting documentation (D29-OEM), per family, with the finding that records
+the documented value (blackbox-reference.md §13)."""
+
+ENCODER_REJECTS: frozenset[str] = frozenset({"QL-550"})
+"""Models for which Prent's job encoder rejects every job: V6 defines no ``ESC i K`` for
+QL-550, so the cut-at-end setting cannot be made explicit (issue #23)."""
+
+
+def implemented(model: str, media: str) -> bool:
+    """Whether Prent implements the geometry of *media* on *model*, by this review's rules."""
+    return (
+        model in IMPLEMENTED_MODELS
+        and media in IMPLEMENTED_MEDIA
+        and media in DOCUMENTED_MEDIA[FAMILIES[model]]
+    )
+
 
 # ---------------------------------------------------------------------------------------------
 # Observations
@@ -573,6 +619,7 @@ class Reason(enum.StrEnum):
     """Review reasons; the codes are explained in blackbox-reference.md §5."""
 
     A_GEOMETRY = "A-GEOMETRY"
+    A_GEOMETRY_OEM = "A-GEOMETRY-OEM"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
@@ -620,28 +667,44 @@ def cross_reference_pins(observation: BaselineObservation) -> Pins | None:
     return None
 
 
-def _review_baseline(observation: BaselineObservation) -> Review:
+def discrepancies(observation: BaselineObservation) -> tuple[Reason, ...]:
+    """How the observation differs from the documentation: from the model's own reference, or,
+    for a page it does not list, from the other reference with the same head width (``-XREF``).
+
+    Kept on record whatever the disposition (D29-OEM preserves documented values)."""
     media = observation.media
     if media is None:
-        # No compatibility identifier yet; nothing documents its pins (BR-Q02).
-        return Review(Disposition.DEFERRED, (Reason.D_NO_IDENTIFIER,))
+        return ()
     family = FAMILIES[observation.model]
     documented = media in DOCUMENTED_MEDIA[family]
     pins = DOCUMENTED_PINS[family][media] if documented else cross_reference_pins(observation)
     if pins is None:
-        return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
+        return ()
     reasons: list[Reason] = []
     if placement(observation, pins) is Placement.NEITHER:
         reasons.append(Reason.C_PINS if documented else Reason.C_PINS_XREF)
     length = PRINTABLE_LENGTH.get(media)
     if length is not None and observation.active_height != length:
         reasons.append(Reason.C_LENGTH if documented else Reason.C_LENGTH_XREF)
-    if reasons:
-        return Review(Disposition.CONFLICTING, tuple(reasons))
-    if not documented:
-        # Consistent with another reference, but not documented for this model (D7-Q05).
+    return tuple(reasons)
+
+
+def _review_baseline(observation: BaselineObservation) -> Review:
+    media = observation.media
+    if media is None:
+        # No compatibility identifier yet; nothing documents its pins (BR-Q02).
+        return Review(Disposition.DEFERRED, (Reason.D_NO_IDENTIFIER,))
+    family = FAMILIES[observation.model]
+    if media not in DOCUMENTED_MEDIA[family]:
+        # Media identification is undocumented for the model, whatever its geometry: a page a
+        # driver offers is not a documented combination (D27-NOINFER, D7-Q05).
         return Review(Disposition.DEFERRED, (Reason.D_UNDOCUMENTED,))
-    if observation.model in IMPLEMENTED_MODELS and media in IMPLEMENTED_MEDIA:
+    if discrepancies(observation):
+        if implemented(observation.model, media) and media in OBSERVED_GEOMETRY[family]:
+            # Consistent driver output takes precedence for raster geometry (D29-OEM).
+            return Review(Disposition.APPLICABLE, (Reason.A_GEOMETRY_OEM,))
+        return Review(Disposition.CONFLICTING, discrepancies(observation))
+    if implemented(observation.model, media):
         return Review(Disposition.APPLICABLE, (Reason.A_GEOMETRY,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))
 
@@ -654,7 +717,9 @@ def _review_functional(observation: FunctionalObservation) -> Review:
         return Review(Disposition.DEFERRED, (Reason.D_COMPRESSION,))
     if profile == "quality":
         return Review(Disposition.DEFERRED, (Reason.D_QUALITY,))
-    if observation.model in IMPLEMENTED_MODELS:
+    # The profiles run on 62 mm tape: applicable where Prent implements 62 mm on the model and
+    # can encode a job for it.
+    if implemented(observation.model, "62") and observation.model not in ENCODER_REJECTS:
         return Review(Disposition.APPLICABLE, (Reason.A_RASTER_INVARIANT,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))
 

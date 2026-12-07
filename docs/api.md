@@ -489,8 +489,8 @@ accepted, and a read failure keeps the job's state. Nothing reconnects.
 
 ## Brother QL raster catalogue
 
-Status: **implemented, unit-tested; not a driver, not verified on hardware** (issue #19,
-decisions D19-SCOPE to D19-GEO in
+Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues #19 and
+#29, decisions D19-SCOPE to D19-GEO in
 [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05), architecture
 decisions 45 to 47). `prent.drivers.brother_ql_raster` holds the factual model and media data
 for the future `brother_ql_raster` driver. It encodes nothing, opens no transport and prints
@@ -514,34 +514,44 @@ media_support("QL-700", "102")  # Support.UNSUPPORTED
 | `DRIVER_IDENTIFIER` | constant | `"brother_ql_raster"` (decision 31). Not registered |
 | `MODEL_IDENTIFIERS`, `MEDIA_IDENTIFIERS` | tuples of `CompatibilityIdentifier` | The complete inventory, 19 models and 28 media, in inventory order (tusj-compatibility.md §3.5), each with an `IdentifierStatus`, the `references` that list it and, when undocumented, the open `finding` |
 | `IdentifierStatus` | enum | `IMPLEMENTED`, `DOCUMENTED` (a reference specifies it; not implemented), `UNDOCUMENTED` (no specification; no alias assumed) |
-| `list_models()`, `list_media()` | functions | Implemented models (`QL-700`, `QL-820NWB`) and media (`12`, `29`, `38`, `50`, `54`, `62`, `62x29`), in inventory order (TC-ID-06) |
+| `list_models()`, `list_media()` | functions | The 12 implemented models and 25 implemented media (below), in inventory order (TC-ID-06) |
 | `model_identifier(id)`, `media_identifier(id)` | functions | Inventory entry of a known identifier; `UnknownModelError` / `UnknownMediaError` otherwise |
 | `get_model(id)` | function | `BrotherModel` of an implemented model. A known but unimplemented model raises `UnsupportedModelError`, never `UnknownModelError` |
 | `get_media(id)` | function | Physical `Media` of an implemented media. A known but unimplemented media raises `UnsupportedMediaError`, never `UnknownMediaError` |
 | `media_support(model, media)` | function | D7-Q05 disposition (`Support`) of an implemented model with a known media |
 | `resolve(model, media)` | function | `ResolvedCombination` (`model`, `media`, `geometry`, `printable_area`) for a supported combination; raises as described below |
-| `BrotherModel` | frozen | `profile` (core `ModelProfile`), `family`, `continuous_margin_min_dots` / `_max_dots`, `die_cut_margin_dots` (`int` or `Unresolved`), `documented_media`, `excluded_media`; `media_documentation(media)` |
-| `HeadFamily` | frozen | `name`, `reference`, `head_pins`, `raster_line_bytes`, `media_geometry` |
-| `MediaGeometry`, `PinLayout` | frozen | Documented dots per media and head family: tape width, width offset, pins (left margin, print area, right margin), printable area, die-cut label length and length offset |
+| `BrotherModel` | frozen | `profile` (core `ModelProfile`), `family`, `continuous_margin_min_dots` / `_max_dots`, `die_cut_margin_dots` (`int` or `Unresolved`), `documented_media`, `excluded_media`, `commands`, `raster_orientation` (`H-RLM` for every implemented model, D27-ORI; `None` default, added in #29); `media_documentation(media)` |
+| `HeadFamily` | frozen | `name`, `reference`, `head_pins`, `raster_line_bytes`, `media_geometry`, `observed_geometry` (media whose raster geometry follows the drivers' output instead of conflicting documentation, D29-OEM, mapped to the finding that records the documented value; empty default, added in #29) |
+| `MediaGeometry`, `PinLayout` | frozen | Documented dots per media and head family: tape width, width offset, pins (left margin, print area, right margin), printable area, die-cut label length and length offset, and `print_information_width_mm` (the `ESC i z` width where it differs from the nominal width: 104 for 103 mm media; `None` default, added in #29) |
 | `MediaDocumentation` | enum | `DOCUMENTED`, `EXCLUDED`, `NOT_DOCUMENTED`: what the model's reference says about a media |
 | `Unresolved` | frozen | Stands in for a value the references do not establish: `finding`, `verification` |
 
-**Models.** Both are 300 × 300 dpi (the 600 dpi mode is out of scope), with a 720-pin head, 90
-bytes per raster line and continuous lengths of 150 to 11811 dots.
-`max_print_width_dots` is the head's pin count; printable widths are per media and narrower.
+**Models.** The 12 models of the black-box reference dataset (issue #29). All are 300 × 300
+dpi (the 600 dpi mode is out of scope); `max_print_width_dots` is the head's pin count, and
+printable widths are per media and narrower. Every model supports continuous and die-cut media,
+automatic cutting (cutter behaviour: BR-HW05) and status reporting over USB, with a continuous
+feed margin of 35 to 1500 dots.
 
-| Capability | QL-700 (`BRO-QL-V6`) | QL-820NWB (`BRO-QL800-R101`) |
-|---|---|---|
-| `continuous_media`, `die_cut_media` | supported | supported |
-| `automatic_cutting` | supported (cutter behaviour: BR-HW05) | supported (cutter behaviour: BR-HW05) |
-| `compression` | unsupported | supported |
-| `two_color` | unsupported | **unknown**: commands documented, media and plane mapping not (BR-Q04); deferred |
-| `status_reporting` | supported (over USB) | supported (over USB; the network flow has none) |
-| Continuous feed margin | 35 to 1500 dots | 35 to 1500 dots |
-| Die-cut feed margin value | **`Unresolved("BR-C07", "BR-HW10")`** | 0 |
+| Model | Family (reference) | Head pins / line bytes | Length, dots | `compression` | `two_color` | Die-cut margin value |
+|---|---|---|---|---|---|---|
+| QL-550 | V6-720 (`BRO-QL-V6`) | 720 / 90 | 295–11811 | unsupported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-570 | V6-720 | 720 / 90 | 150–11811 | **unknown** (BR-C13) | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-580N | V6-720 | 720 / 90 | 150–11811 | supported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-650TD | V6-720 | 720 / 90 | 295–11811 | **unknown** (serial only) | unsupported | 0 |
+| QL-700 | V6-720 | 720 / 90 | 150–11811 | unsupported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-800 | R101-720 (`BRO-QL800-R101`) | 720 / 90 | 150–11811 | unsupported | **unknown** (BR-Q04) | 0 |
+| QL-810W, QL-820NWB | R101-720 | 720 / 90 | 150–11811 | supported | **unknown** (BR-Q04) | 0 |
+| QL-1050, QL-1060N | V6-1296 (`BRO-QL-V6`) | 1296 / 162 | 295–35433 | supported | unsupported | 0 |
+| QL-1100, QL-1110NWB | R100-1296 (`BRO-QL1100-R100`) | 1296 / 162 | 301–35434 | supported | unsupported | 0 |
 
-**Media.** Physical sizes are the nominal sizes the references name the media by: `12` to `62`
-continuous with that width in millimetres, `62x29` die-cut 62 × 29 mm; all black only.
+**Media.** Physical sizes are the nominal sizes the references name the media by, all black
+only: continuous `12`, `29`, `38`, `50`, `54`, `62`, `102`, `103`; die-cut `17x54`, `17x87`,
+`23x23`, `29x42`, `29x90`, `39x48`, `52x29`, `54x29`, `60x86`, `62x29`, `62x100`, `102x51`,
+`102x152`, `103x164`; round `d12`, `d24`, `d58`. Their dot geometry is per head family; the
+tables, the 233 supported combinations and the geometry taken from the drivers' output
+(D29-OEM) are in
+[models-and-media.md §6 and §9](protocols/brother/models-and-media.md#9-catalogue-issue-29).
+The seven media of issue #19 on the 720-pin head:
 
 | Media | Printable width, dots | Pins left / print / right | Tape width / width offset | Die-cut |
 |---|---|---|---|---|
@@ -553,9 +563,9 @@ continuous with that width in millimetres, `62x29` die-cut 62 × 29 mm; all blac
 | `62` | 696 | 12 / 696 / 12 | 732 / 18 | — |
 | `62x29` | 696 × 271 | 12 / 696 / 12 | 732 / 18 | label 341, length offset 35 |
 
-"Left" and "right" are the references' names. Which physical end of the head they are on, and
-how they map to raster byte order, is unresolved (BR-C03) until the asymmetric hardware test
-pattern of BR-HW01.
+"Left" and "right" are the references' names. In raster data Brother's "right" margin lies at
+the first data byte under `H-RLM` (D27-ORI), which reproduces the official drivers' output;
+the physical side is not recorded (D27-BITPOS).
 
 **Resolution order and errors** (`resolve`):
 
@@ -565,13 +575,14 @@ pattern of BR-HW01.
 | Model known, not implemented (for example `QL-500`, `QL-1100NWB`) | `UnsupportedModelError` |
 | Media not in the inventory | `UnknownMediaError` |
 | Media excluded by the model's reference (`QL-700` + `102`, `102x51`, `102x152`) | `IncompatibleMediaError`, `support = UNSUPPORTED` |
-| Media not listed for the model, or undocumented (`QL-820NWB` + `102`; `18`, `39x90`, `62red`) | `IncompatibleMediaError`, `support = UNKNOWN` |
-| Media listed for the model but not implemented (for example `62x100`) | `IncompatibleMediaError`, `support = UNKNOWN` |
+| Media not listed for the model, or undocumented (`QL-820NWB` + `102`; `QL-1050` + `103`, BR-C26; `18`, `39x90`, `62red`) | `IncompatibleMediaError`, `support = UNKNOWN` |
+| Media listed for the model but not implemented | `IncompatibleMediaError`, `support = UNKNOWN` |
 | Media listed and implemented | `ResolvedCombination` |
 
 Every `IncompatibleMediaError` from `resolve` carries a note (`__notes__`) with the documented
-reason. A supported combination means that its documented geometry is available, not that
-Prent can print it.
+reason. A supported combination means that the model's reference identifies the media and its
+raster geometry is established (documented and reproduced by the model's official driver output
+[B], or taken from that output where the two conflict, D29-OEM), not that Prent can print it.
 
 ## Image preparation
 
@@ -942,7 +953,7 @@ with a printer or the `usblp` driver.
 | TC-ID-03 | Exact identifier validation (`Media`, `PrinterConfig`); exact, case-sensitive Brother media lookup | Domain rule and Brother catalogue implemented and tested | Brother driver |
 | TC-ID-05 | `UnknownModelError`, `UnknownMediaError`; `Printer` and `list_media` raise the driver's errors; the Brother catalogue raises them only for identifiers outside the inventory | Exceptions implemented; facade contract tested; Brother catalogue tested | Brother driver |
 | TC-ID-06 | `list_models`, `list_media` keep the driver's order; `list_drivers` sorted; the Brother catalogue lists in inventory order | Contract tested; Brother catalogue tested | Brother driver |
-| TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media; Brother inventory of 19 models and 28 media with `IdentifierStatus`, and dispositions of all 28 media for QL-700 and QL-820NWB | Contract tested; Brother catalogue tested | Brother driver; the other 17 models when implemented |
+| TC-ID-07 | `Support` per combination; `list_media(driver, model)` lists accepted media; Brother inventory of 19 models and 28 media with `IdentifierStatus`, and dispositions of all 28 media for the 12 implemented models | Contract tested; Brother catalogue tested | Brother driver; the other 7 models when implemented |
 | TC-ID-08 | `IncompatibleMediaError.support` vs `UnknownMediaError`, raised by `Printer` construction and by the Brother catalogue's `resolve` | Implemented; contract tested; Brother catalogue tested | Brother driver |
 | TC-CN-01 | `parse_connection`, `TcpAddress` (IPv4 and host names, default port); `TcpTransport` connects to them | Implemented and tested; TCP loopback-tested | Brother driver |
 | TC-CN-02 | `UsbAddress` (IDs and serial); `UsbTransport`, `usb_transport_factory` open the device it names (decision 44) | Implemented and tested; USB fake-PyUSB-tested | Brother driver; hardware verification |
@@ -956,12 +967,12 @@ with a printer or the `usblp` driver.
 | TC-CN-08 | `TransportTimeouts`: per-operation, validated, finite defaults; delivered to the factory. `TcpTransport` enforces them, except name resolution of host names (decision 41). `DeviceFileTransport` bounds readiness waits with one deadline per write but not its system calls, and reports `timeouts=UNSUPPORTED` (decision 42). `UsbTransport` applies them to bulk transfers in whole milliseconds rounded up, never 0, but not to enumeration, claiming or cleanup, and reports `timeouts=UNSUPPORTED` (decision 44) | Implemented and tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | `usblp` and libusb behaviour on hardware; defaults are provisional (approved 2026-12-05), not hardware-verified |
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
-| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for the seven initial media | Types implemented; contract tested; Brother values tested | Brother driver; other media |
+| TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for 25 media on four head families | Types implemented; contract tested; Brother values tested | Brother driver; other media |
 | TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on QL-820NWB, unresolved on QL-700, BR-C07) and the die-cut length offset. The #23 encoder sends a continuous margin of 35 dots by default (`RasterJobSettings.margin_dots`). Decision 21: no universal field | Brother values tested; margin command byte-tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
-| TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
-| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; 150 and 11811 dots for QL-700 and QL-820NWB | Implemented and tested | Brother driver |
-| TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the seven initial media; other media when implemented |
-| TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction; Brother `media_support` and `resolve` for QL-700 and QL-820NWB | Implemented; contract tested; Brother catalogue tested | Brother driver |
+| TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for the 12 implemented Brother models | Implemented and tested | Brother driver |
+| TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; Brother limits per model (for example 150 and 11811 dots for QL-700 and QL-820NWB) | Implemented and tested | Brother driver |
+| TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the implemented media; other media when implemented |
+| TC-MD-06 | `require_media_compatible`, BR-Q05 rule; enforced at `Printer` construction; Brother `media_support` and `resolve` for the 12 implemented models | Implemented; contract tested; Brother catalogue tested | Brother driver |
 | TC-IM-01 | `prent.imaging.to_monochrome` accepts `1`, `L`, `LA`, `RGB`, `RGBA` and `P` Pillow images; `prepare_image` requires the documented printable width for every implemented combination | Implemented; unit-tested on both models and all seven media | Brother driver |
 | TC-IM-02 | Nothing is rotated; wrongly oriented images are rejected | Implemented and tested | Brother driver |
 | TC-IM-03 | Width, die-cut length and continuous maximum validated with `ImageValidationError`; never resized or cropped | Implemented; tested on both models and all seven media | Brother driver |
