@@ -10,7 +10,10 @@ from prent import (
     ConfigurationError,
     CutMode,
     InvalidPrintOptionsError,
+    ModelCapabilities,
     PrintOptions,
+    PrintPriority,
+    Resolution,
     Support,
     Threshold,
     UnsupportedCapabilityError,
@@ -20,6 +23,21 @@ from prent import (
 # ---------------------------------------------------------------------------
 # Compression (TC-PJ-04, TC-PJ-08, D4-CMP)
 # ---------------------------------------------------------------------------
+
+
+def test_print_priority_has_speed_and_quality() -> None:
+    """Issue #39: a priority, independent of resolution."""
+    assert {p.value for p in PrintPriority} == {"speed", "quality"}
+
+
+def test_quality_priority_capability_defaults_to_unknown() -> None:
+    caps = ModelCapabilities(
+        resolution=Resolution(300, 300),
+        max_print_width_dots=720,
+        min_length_dots=150,
+        max_length_dots=11811,
+    )
+    assert caps.quality_priority is Support.UNKNOWN
 
 
 def test_compression_has_three_modes() -> None:

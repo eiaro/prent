@@ -21,6 +21,7 @@ __all__ = [
     "CompressionMode",
     "CutMode",
     "PrintOptions",
+    "PrintPriority",
     "PrintResult",
     "Threshold",
     "resolve_compression",
@@ -63,6 +64,22 @@ def resolve_compression(mode: CompressionMode, support: Support) -> bool:
         return support is Support.SUPPORTED
     require_supported(support, capability="compression")
     return True
+
+
+class PrintPriority(enum.StrEnum):
+    """Whether the printer is asked to favour print speed or print quality.
+
+    A priority, not a resolution: it selects neither dots per inch nor a different raster. A
+    driver sends ``QUALITY`` only where the model's ``quality_priority`` capability is
+    supported and rejects it elsewhere; ``SPEED`` is the printer's default behaviour and needs
+    no capability.
+    """
+
+    SPEED = "speed"
+    """Favour print speed: the printer's default."""
+
+    QUALITY = "quality"
+    """Favour print quality."""
 
 
 class CutMode(enum.StrEnum):

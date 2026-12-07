@@ -94,8 +94,9 @@ standard library; `registry` uses `importlib.metadata` for entry points.
   combinations are rejected (BR-Q05 decision, below).
 - **Job options** — copies, cut behaviour, threshold and compression preference are
   implemented. Rotation, quality, dithering, colour mode and cut-at-end are deferred to their
-  own issues (decision 18). Drivers reject what the model cannot do; nothing is silently
-  ignored.
+  own issues (decision 18); the Brother encoder already takes a speed or quality priority
+  (decision 56), not yet a `PrintOptions` field. Drivers reject what the model cannot do;
+  nothing is silently ignored.
 - **Outcomes** — `sent`, `printed`, `failed`, `unknown`, with preserved error context and an
   explicit submission state (`not_started`, `interrupted`, `completed`) that tells whether the
   job may have reached the printer.
@@ -283,6 +284,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 53 | PackBits compression (below): `RasterJobSettings.compression` (`CompressionMode`, `DISABLED` by default) resolved against the model's `compression` capability (D4-CMP); `M 02`, per-line PackBits in `compression.py` and `Z` for blank lines; required compression rejected before any byte where support is not `SUPPORTED` | Introduced in issue #33; subject to maintainer review of its pull request |
 | 54 | Die-cut and round label encoding (below): a fixed-length page with `ESC i z` type `0Bh`, width, length and their validity flags, exactly the printable length in lines, and `ESC i d` 0, the only margin accepted; `ESC i z` sizes as the official drivers send them (D35-LEN); all 12 catalogued models (D35-FEED), with a rejection kept for any `Unresolved` die-cut margin; continuous output byte-identical | Introduced in issue #35; subject to maintainer review of its pull request |
 | 55 | Multi-page jobs and copies (below): `encode_prepared_images` and `encode_raster_labels` encode *L* labels with *c* copies as *L* × *c* pages of one job; initialisation once, every page with its own control codes (`ESC i z` n9 0 then 1), `0C` between pages and `1A` at the end; copies are repeated raster data in label-major order (`AABBCC`), each label packed once (D27-COPY); one model and media per job; the cut interval counts expanded pages; single-page output byte-identical | Introduced in issue #37; subject to maintainer review of its pull request |
+| 56 | Speed and quality priority (below): a protocol-independent `PrintPriority` (`SPEED`, `QUALITY`) and a three-state `ModelCapabilities.quality_priority` in the core; `RasterJobSettings.priority`, `SPEED` by default, sets bit 6 (`40h`) of `ESC i z` n1 on every page for `QUALITY` and changes nothing else; quality rejected before any byte where the capability is not `SUPPORTED`; all 12 catalogued models supported; independent of resolution | Introduced in issue #39; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -922,6 +924,32 @@ Introduced in issue #37; subject to maintainer review of its pull request.
   the implementation: one label with one copy gives exactly their bytes, checked for all 233
   supported combinations. `commands.print_page()` (`0C`) is new. No driver is registered;
   mapping `PrintOptions.copies` and `CutMode` onto these settings is driver work.
+
+### Speed and quality priority (decision 56)
+
+Introduced in issue #39; subject to maintainer review of its pull request.
+
+- **Core.** `PrintPriority` (`SPEED`, `QUALITY`) names the choice without a protocol detail;
+  `ModelCapabilities.quality_priority` is a three-state capability, `UNKNOWN` by default like
+  the others (AGENTS.md §9). Both are additive: no existing field, default or signature
+  changes. `PrintOptions` does not carry a priority yet: mapping options onto driver settings
+  is production-driver work, and an option no driver reads would be silently accepted.
+- **Encoding.** `RasterJobSettings.priority` defaults to `SPEED`, which leaves bit 6 of `ESC i z`
+  n1 clear: default output is byte-identical to before. `QUALITY` ORs `40h` into the flags the
+  page already has (`86h` → `C6h` on continuous tape with printer recovery, `8Eh` → `CEh` on
+  die-cut and round media), on every page of a multi-page job, compressed or not. The full flag
+  value is never hard-coded. No other command, raster line, line count, dimension or
+  orientation changes.
+- **Not resolution.** Quality priority is a flag of the print information command, documented
+  next to the media flags (raster-protocol.md §2); high resolution is `ESC i K` bit 6 (§6),
+  which stays off. The prepared raster is 300 × 300 dpi either way.
+- **Capability.** All 12 catalogued models are `SUPPORTED`: V6, QL800 and QL1100 define the flag
+  for every model they cover [M], and every driver set offers the option [B]. `QUALITY` on a
+  model whose support is `UNSUPPORTED` or `UNKNOWN` raises `UnsupportedCapabilityError` before
+  any byte is produced; `SPEED` needs no capability.
+- **Two colour.** The flag is not valid for two-colour printing (QL800 p.36). Two-colour media
+  are already rejected before encoding; whichever issue adds two-colour output must reject
+  quality priority there.
 
 ## Open questions
 

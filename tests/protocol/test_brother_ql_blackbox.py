@@ -30,12 +30,17 @@ What is tested:
    compressed job selects mode 2 and its raster decodes, through an independent PackBits
    decoder, to exactly the uncompressed raster, as the drivers' "compressed" profile does;
    Prent compresses on exactly the models whose reference documents it.
-7. The catalogue and the review agree: a combination is supported exactly when the model's
+7. Quality priority (issue #39): on all 12 models, Prent's quality-priority job differs from its
+   speed-priority job only in bit 6 of ``ESC i z`` n1, ``86h`` becoming ``C6h`` on 62 mm
+   continuous tape with printer recovery, and its raster is unchanged, as the drivers'
+   "quality" profile leaves theirs; Prent offers quality priority on exactly the models whose
+   reference defines the flag.
+8. The catalogue and the review agree: a combination is supported exactly when the model's
    reference identifies the media; its raster geometry is the documented one, or the drivers'
    consistent output where the two differ (D29-OEM), and the documented discrepancies stay on
    record; pages the reference does not identify stay unknown; every supported combination of
    every model is covered by an applicable observation of that model's driver.
-8. Multi-page jobs and copies (issue #37): for every multi-page observation of all 12 models,
+9. Multi-page jobs and copies (issue #37): for every multi-page observation of all 12 models,
    Prent's job for the labels and copies the sequence implies (A4) has exactly the observed page
    sequence, one page per label requested, ``0C`` between pages, ``1A`` at the end and n9 0 then
    1, on continuous and die-cut media, uncompressed and, where documented, compressed.
@@ -71,6 +76,7 @@ from brother_ql_blackbox import (
     IMPLEMENTED_MODELS,
     OBSERVED_GEOMETRY,
     PRINTABLE_LENGTH,
+    QUALITY_DOCUMENTED,
     BaselineObservation,
     DatasetError,
     Disposition,
@@ -91,7 +97,14 @@ from brother_ql_job_parser import parse_job
 from packbits_decoder import decode_raster_section
 from PIL import Image
 
-from prent import CompressionMode, IncompatibleMediaError, Rounding, Support, mm_to_dots
+from prent import (
+    CompressionMode,
+    IncompatibleMediaError,
+    PrintPriority,
+    Rounding,
+    Support,
+    mm_to_dots,
+)
 from prent.drivers.brother_ql_raster import (
     CUT_EACH_LABEL,
     MEDIA_IDENTIFIERS,
@@ -122,10 +135,11 @@ EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
 # baseline observations (D29-OEM), and 45 functional ones. The 10 cross-reference conflicts
 # are deferred: the model's reference does not identify those media. Issue #31 activated the
 # 3 QL-550 no-cut observations: the encoder no longer rejects QL-550 jobs. Issue #33 activated
-# the 21 compressed observations. Issue #37 activated the 54 multipage observations.
+# the 21 compressed observations. Issue #37 activated the 54 multipage observations. Issue #39
+# activated the 36 quality observations.
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 524,
-    Disposition.DEFERRED: 64,
+    Disposition.APPLICABLE: 560,
+    Disposition.DEFERRED: 28,
     Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
@@ -135,7 +149,7 @@ EXPECTED_REASONS = {
     ("baseline", Reason.D_NO_IDENTIFIER): 18,
     ("functional", Reason.A_RASTER_INVARIANT): 60,
     ("functional", Reason.A_COMPRESSION): 21,
-    ("functional", Reason.D_QUALITY): 36,
+    ("functional", Reason.A_QUALITY): 36,
     ("functional", Reason.X_MIRROR): 36,
     ("multipage", Reason.A_MULTIPAGE): 54,
 }
@@ -715,7 +729,74 @@ def test_compression_preserves_the_raster(observation: FunctionalObservation) ->
 
 
 # ---------------------------------------------------------------------------------------------
-# 7. Catalogue and review agree (issue #29)
+# 7. Quality priority (issue #39)
+# ---------------------------------------------------------------------------------------------
+
+QUALITY_CASES = [o for o in DATASET.functional if review(o).reasons == (Reason.A_QUALITY,)]
+SPEED_FLAGS_62 = 0x86  # ESC i z n1 on 62 mm continuous with printer recovery [B]
+QUALITY_FLAGS_62 = 0xC6
+
+
+def test_quality_cases_are_the_reviewed_ones() -> None:
+    assert len(QUALITY_CASES) == 36
+    assert {o.model for o in QUALITY_CASES} == QUALITY_DOCUMENTED == IMPLEMENTED_MODELS
+    assert all(o.profile == "quality" for o in QUALITY_CASES)
+
+
+def test_prent_offers_quality_exactly_where_the_reference_defines_it() -> None:
+    supported = {
+        model.identifier
+        for model in list_models()
+        if model.capabilities.quality_priority is Support.SUPPORTED
+    }
+    assert supported == QUALITY_DOCUMENTED
+
+
+@pytest.mark.parametrize("observation", QUALITY_CASES, ids=ident)
+def test_quality_priority_preserves_the_raster(observation: FunctionalObservation) -> None:
+    """Quality sets bit 6 of n1 (86h becomes C6h) and changes nothing else: no other byte, no
+    raster line, line count or resolution, under every orientation hypothesis and, where
+    documented, compressed."""
+    assert observation.observed_compression == 0
+    assert observation.raster_relationship == "unchanged"
+    combination = resolve(observation.model, "62")
+    model = combination.model
+    line_bytes = model.family.raster_line_bytes
+    prepared = prepare_image(
+        compression_label(
+            combination.printable_area.width_dots, model.capabilities.min_length_dots
+        ),
+        combination,
+    )
+    modes = [CompressionMode.DISABLED]
+    if model.capabilities.compression is Support.SUPPORTED:
+        modes.append(CompressionMode.REQUIRED)
+    for hypothesis in ORIENTATION_HYPOTHESES:
+        for mode in modes:
+            speed_settings = RasterJobSettings(
+                orientation=hypothesis,
+                cutter=cutting(model),
+                printer_recovery=True,
+                compression=mode,
+            )
+            quality_settings = replace(speed_settings, priority=PrintPriority.QUALITY)
+            speed = encode_prepared_image(prepared, speed_settings)
+            quality = encode_prepared_image(prepared, quality_settings)
+            speed_page = parse_job(speed, line_bytes).pages[0]
+            quality_page = parse_job(quality, line_bytes).pages[0]
+            assert speed_page.print_information[3] == SPEED_FLAGS_62
+            assert quality_page.print_information[3] == QUALITY_FLAGS_62
+            offset = speed.index(speed_page.print_information) + 3
+            assert quality == speed[:offset] + bytes((QUALITY_FLAGS_62,)) + speed[offset + 1 :]
+            assert quality_page.lines == speed_page.lines
+            assert quality_page.line_count == prepared.length_dots
+            for command in quality_page.commands:
+                if command.startswith(b"\x1b\x69\x4b"):
+                    assert command[3] & 0x40 == 0  # ESC i K high resolution stays off
+
+
+# ---------------------------------------------------------------------------------------------
+# 8. Catalogue and review agree (issue #29)
 # ---------------------------------------------------------------------------------------------
 
 ALL_MEDIA = [entry.identifier for entry in MEDIA_IDENTIFIERS]
@@ -776,7 +857,7 @@ def test_every_supported_combination_is_observed(model: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# 8. Multi-page jobs and copies (issue #37)
+# 9. Multi-page jobs and copies (issue #37)
 # ---------------------------------------------------------------------------------------------
 
 MULTIPAGE_CASES = [o for o in DATASET.multipage if review(o).reasons == (Reason.A_MULTIPAGE,)]

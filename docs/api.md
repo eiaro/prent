@@ -100,7 +100,7 @@ image in the form that driver accepts.
 | Name | Kind | Purpose |
 |---|---|---|
 | `Support` | enum | `SUPPORTED`, `UNSUPPORTED`, `UNKNOWN`. `is_supported` is true only for `SUPPORTED` |
-| `ModelCapabilities` | frozen, keyword-only | `resolution`, `max_print_width_dots`, `min_length_dots`, `max_length_dots`; three-state `continuous_media`, `die_cut_media`, `automatic_cutting`, `two_color`, `compression`, `status_reporting` |
+| `ModelCapabilities` | frozen, keyword-only | `resolution`, `max_print_width_dots`, `min_length_dots`, `max_length_dots`; three-state `continuous_media`, `die_cut_media`, `automatic_cutting`, `two_color`, `compression`, `quality_priority` (added in #39), `status_reporting` |
 | `ModelProfile` | frozen | `identifier` and `capabilities` of a model a driver offers |
 | `require_supported(support, *, capability)` | function | Raises `UnsupportedCapabilityError` for `UNSUPPORTED` and for `UNKNOWN` |
 
@@ -108,8 +108,9 @@ Each three-state capability defaults to `UNKNOWN`, so a driver that does not sta
 capability never makes it look supported. The length limits are for continuous media along the
 feed, in dots at the model's resolution. `min_length_dots` must not exceed `max_length_dots`.
 Capabilities are added only when a real driver needs them (AGENTS.md §9). Gap and black-mark
-sensing, partial cutting, native copies, print-quality modes and supported transports are not
-modelled yet.
+sensing, partial cutting, native copies and supported transports are not modelled yet.
+`quality_priority` says whether the printer can be asked to favour print quality over speed; it
+is independent of resolution (issue #39).
 
 ## Geometry
 
@@ -164,13 +165,15 @@ identifier the driver does not know at all is a different case. The driver raise
 | `CutMode` | enum | `NONE`, `EACH_LABEL` (cut after every label and every copy) |
 | `CompressionMode` | enum | `DISABLED`, `PREFERRED`, `REQUIRED` |
 | `resolve_compression(mode, support)` | function | Returns whether to compress, or raises |
+| `PrintPriority` | enum | `SPEED` (the printer's default), `QUALITY`; a priority, not a resolution. Used by the Brother `RasterJobSettings` (issue #39); not a `PrintOptions` field yet |
 | `Threshold` | frozen | Normalised luminance threshold τ in [0, 1], held as an exact `Fraction` |
 
 The defaults were approved by the maintainer on 2026-12-05. τ = 1/2 is exactly `Fraction(1, 2)`.
 `NONE` is the default cut mode, so the default works on printers without a cutter. Tusj
 requests `CutMode.EACH_LABEL` and `Threshold.from_luminance(180)` explicitly. Cut at end of
-job, rotation, dithering, colour mode and print quality are deferred to their own
-implementation issues. They are not options yet.
+job, rotation, dithering and colour mode are deferred to their own implementation issues. They
+are not options yet. Speed and quality priority is encoded by the Brother raster encoder
+(`PrintPriority`, issue #39) but is not a `PrintOptions` field until a driver maps it.
 
 `PrintOptions` validates each value on its own. Drivers check the options against the
 model's capabilities and reject what the model cannot do. For example, a cut on a model whose
@@ -678,7 +681,8 @@ QL-700 with `62x29` is prepared and, since issue #35, encoded like any other die
 Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues
 [#23](https://github.com/eiaro/prent/issues/23), [#31](https://github.com/eiaro/prent/issues/31)
 [#33](https://github.com/eiaro/prent/issues/33), [#35](https://github.com/eiaro/prent/issues/35)
-and [#37](https://github.com/eiaro/prent/issues/37), architecture decisions 50 to 55). The
+[#37](https://github.com/eiaro/prent/issues/37) and [#39](https://github.com/eiaro/prent/issues/39),
+architecture decisions 50 to 56). The
 encoder turns a `PreparedImage` into the complete bytes of one single-page raster job on
 continuous media for all 12 catalogued models, and on die-cut and round media for all 12
 ([below](#die-cut-and-round-labels-issue-35)), uncompressed or, where the model documents it,
@@ -741,7 +745,7 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 | `encode_raster_job(combination, rows, settings)` | function | The same for logical rows that already have the prepared geometry; the diagnostics use it. It never pads |
 | `encode_prepared_images(prepared, settings, *, copies=1)` | function | One multi-page job for a sequence of `PreparedImage` of one model and media, `copies` of each (issue #37) |
 | `encode_raster_labels(combination, labels, settings, *, copies=1)` | function | The same for labels given as logical rows (issue #37) |
-| `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31), `margin_dots` (`None`: the model's documented value for the media: 35, the continuous minimum, or 0 on die-cut and round media) and `compression` (a `CompressionMode`, `DISABLED` by default; added in #33) |
+| `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31), `margin_dots` (`None`: the model's documented value for the media: 35, the continuous minimum, or 0 on die-cut and round media) and `compression` (a `CompressionMode`, `DISABLED` by default; added in #33) and `priority` (a `PrintPriority`, `SPEED` by default; added in #39) |
 | `CutterSettings` | frozen dataclass | The requested cutter behaviour: `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end`. The encoder sends only the commands the model defines (below) |
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
 | `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode`, `select_compression` |
@@ -906,6 +910,32 @@ only in `M 02` (TIFF) in place of `M 00` and in its raster lines: each full-head
 The compressed bytes are Prent's own and are not expected to match an official driver's; every
 line is tested to decode, with an independent decoder, to the uncompressed line. Not verified
 on hardware (BR-HW11).
+
+### Speed and quality priority (`priority`, issue #39)
+
+`RasterJobSettings.priority` is a `PrintPriority`. `SPEED`, the default, leaves bit 6 of
+`ESC i z` n1 clear: the job is byte-identical to the job before issue #39. `QUALITY` sets that
+bit (`40h`, `PRINT_INFORMATION_QUALITY_PRIORITY`) on every page and keeps every other flag:
+
+| Media | Printer recovery | `SPEED` n1 | `QUALITY` n1 |
+|---|---|---|---|
+| continuous | on | `86h` | `C6h` |
+| continuous | off | `06h` | `46h` |
+| die-cut, round | on | `8Eh` | `CEh` |
+| die-cut, round | off | `0Eh` | `4Eh` |
+
+Nothing else changes: no other command, raster line, line count, dimension, orientation or
+compression choice. Quality priority is not high resolution (`ESC i K` bit 6 stays off). It
+works with single- and multi-page jobs, compressed and uncompressed, on all 233 supported
+combinations.
+
+| Model | `quality_priority` | `SPEED` | `QUALITY` |
+|---|---|---|---|
+| All 12 catalogued models | `SUPPORTED` (V6 p.20, QL800 p.36, QL1100 p.37) | flag clear | flag set |
+| A model whose capability is `UNSUPPORTED` or `UNKNOWN` | — | flag clear | `UnsupportedCapabilityError`, before any byte |
+
+A value that is not a `PrintPriority` raises `InvalidPrintOptionsError`. What the flag changes
+physically is not documented and not verified on hardware.
 
 ### Command primitives (`commands`)
 

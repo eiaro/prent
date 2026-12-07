@@ -67,6 +67,32 @@ def test_print_information_constants() -> None:
     assert commands.PRINT_INFORMATION_MEDIA_WIDTH == 0x04
     assert commands.PRINT_INFORMATION_MEDIA_LENGTH == 0x08
     assert commands.PRINT_INFORMATION_PRINTER_RECOVERY == 0x80
+    assert commands.PRINT_INFORMATION_QUALITY_PRIORITY == 0x40
+
+
+def test_print_information_quality_priority_is_bit_6() -> None:
+    """n1 bit 6 (40h) is print-quality priority (raster-protocol.md §2, issue #39). It is only a
+    flag: every other byte is the same as with speed priority."""
+    arguments: dict[str, object] = {
+        "media_type": MediaTypeCode.CONTINUOUS,
+        "width_mm": 62,
+        "length_mm": 0,
+        "raster_lines": 400,
+        "first_page": True,
+    }
+    speed = commands.print_information(**arguments, flags=0x86)  # type: ignore[arg-type]
+    quality = commands.print_information(**arguments, flags=0xC6)  # type: ignore[arg-type]
+    assert quality == bytes.fromhex("1b 69 7a c6 0a 3e 00 90 01 00 00 00 00")
+    assert quality[:3] + quality[4:] == speed[:3] + speed[4:]
+    die_cut = commands.print_information(
+        media_type=MediaTypeCode.DIE_CUT,
+        width_mm=62,
+        length_mm=29,
+        raster_lines=271,
+        first_page=False,
+        flags=0x4E,
+    )
+    assert die_cut == bytes.fromhex("1b 69 7a 4e 0b 3e 1d 0f 01 00 00 01 00")
 
 
 @pytest.mark.parametrize(
@@ -79,8 +105,9 @@ def test_print_information_constants() -> None:
         {"raster_lines": 0},
         {"raster_lines": 2**32},
         {"first_page": 1},
-        {"flags": 0x40},  # print-quality priority is not offered
         {"flags": 0x01},
+        {"flags": 0x10},
+        {"flags": 0x20},
         {"flags": 0x100},
     ],
 )
