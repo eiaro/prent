@@ -2,8 +2,10 @@
 
 Fixture packets are built here from the documented layout in
 docs/protocols/brother/status-and-transports.md §1 (offsets, codes and bit tables), not from
-Prent's decoder or captured traffic. This is simulated protocol verification only: nothing here
-is verified on hardware (BR-HW03, BR-HW06).
+Prent's decoder, except for the issue #46 regression tests: those decode the four packets
+captured from a QL-700 over USB on 2026-12-07 (tests/fixtures/brother_ql/status/, with their
+provenance record). Decoding captured packets in a test is simulation: it is not verification of
+the corrected driver on hardware (BR-HW03, BR-HW06).
 
 Requirements: TC-ST-02, TC-ST-03, TC-ST-06.
 """
@@ -11,6 +13,7 @@ Requirements: TC-ST-02, TC-ST-03, TC-ST-06.
 from __future__ import annotations
 
 import pytest
+from brother_ql_status_captures import QL700_CAPTURES
 from PIL import Image
 
 from prent import (
@@ -36,8 +39,11 @@ from prent.drivers.brother_ql_raster import (
 )
 from prent.drivers.brother_ql_raster import status as status_module
 from prent.drivers.brother_ql_raster.commands import status_information_request
+from prent.drivers.brother_ql_raster.identifiers import BRO_QL_V6
 from prent.drivers.brother_ql_raster.status import (
+    ABSENT_MEDIA_VERIFIED_MODELS,
     COMPLETION_VERIFIED_MODELS,
+    HARDWARE_ERROR_2,
     PACKET_SIZE,
     JobEvidence,
     PacketReader,
@@ -47,6 +53,8 @@ from prent.drivers.brother_ql_raster.status import (
     decode_status_packet,
     error_conditions,
     job_result,
+    media_absent,
+    printer_conditions,
     printer_status,
 )
 
@@ -238,11 +246,39 @@ def test_undefined_error_bits_are_reported_as_unknown(
     assert f"error information {byte}, bit {bit}" in condition.description
 
 
-def test_v6_error_2_bit_0_stays_unknown_with_its_conflict_noted() -> None:
-    """BR-C15 is unresolved (D4-CONF): the bit is not decoded as wrong media on V6 models."""
-    (condition,) = error_conditions(decoded(status_type=ERROR_OCCURRED, error_2=0x01), V6)
+UNOBSERVED_V6 = [
+    model
+    for model in list_models()
+    if model.family.reference == BRO_QL_V6 and model.identifier != "QL-700"
+]
+
+
+@pytest.mark.parametrize("model", UNOBSERVED_V6, ids=lambda model: model.identifier)
+def test_v6_error_2_bit_0_stays_unknown_on_unobserved_models(model: BrotherModel) -> None:
+    """BR-C15 stays unresolved for V6 models not observed on hardware (issue #46): the QL-700
+    observation is not extrapolated to them."""
+    (condition,) = error_conditions(decoded(status_type=ERROR_OCCURRED, error_2=0x01), model)
     assert condition.code == "unknown_error_2_bit_0"
     assert "does not match" in condition.description
+
+
+def test_ql700_error_2_bit_0_is_a_media_mismatch() -> None:
+    """BR-HW03-WRONGMEDIA (issue #46): a 29 mm job with 62 mm media loaded set error 2 bit 0."""
+    observed = decode_status_packet(QL700_CAPTURES["media_mismatch"])
+    (condition,) = error_conditions(observed, V6)
+    assert condition.code == "replace_media"
+    assert "does not match" in condition.description
+
+
+def test_hardware_error_meanings_are_only_the_observed_ones() -> None:
+    """Changing this table needs a recorded hardware observation (issue #46)."""
+    assert HARDWARE_ERROR_2 == {"QL-700": {0: "replace_media"}}
+    assert frozenset({"QL-700"}) == ABSENT_MEDIA_VERIFIED_MODELS
+
+
+def test_ql700_other_error_2_bits_keep_the_v6_meanings() -> None:
+    assert codes(V6, status_type=ERROR_OCCURRED, error_2=0x11) == ["replace_media", "cover_open"]
+    assert codes(V6, status_type=ERROR_OCCURRED, error_2=0x02) == ["unknown_error_2_bit_1"]
 
 
 def test_every_set_bit_is_reported_in_bit_order() -> None:
@@ -299,6 +335,140 @@ def test_media_type_is_decoded_per_family(
 
 def test_no_media_reports_no_media_object() -> None:
     assert printer_status(decoded(media_type=0x00, media_width=0), R101).media is None
+
+
+# -- Absent media (issue #46) ---------------------------------------------------------------
+
+# BR-HW03-NOMEDIA, captured: a QL-700 without a roll replied with media type, width and length 0
+# and both error information bytes 0.
+QL700_NO_MEDIA = QL700_CAPTURES["no_media"]
+
+
+def test_captured_ql700_packets_decode_as_observed() -> None:
+    """The four captures (issue #46): status type, phase, error bytes and media fields, and the
+    undocumented bytes 5 (``30h``) and 14 (``15h``) that the decoder must not check (BR-Q15)."""
+    fields = {
+        name: (
+            item.status_type,
+            item.phase,
+            item.error_information_1,
+            item.error_information_2,
+            item.media_type,
+            item.media_width_mm,
+            item.media_length_mm,
+        )
+        for name, item in (
+            (name, decode_status_packet(raw)) for name, raw in QL700_CAPTURES.items()
+        )
+    }
+    assert fields == {
+        "idle": (REPLY, RECEIVING, 0, 0, 0x0A, 62, 0),
+        "cover_open": (ERROR_OCCURRED, RECEIVING, 0, 0x10, 0x0A, 62, 0),
+        "no_media": (REPLY, RECEIVING, 0, 0, 0x00, 0, 0),
+        "media_mismatch": (ERROR_OCCURRED, PRINTING, 0, 0x01, 0x0A, 62, 0),
+    }
+    assert all(raw[3:5] == b"45" for raw in QL700_CAPTURES.values())  # QL-700 (§1.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "errors", "state", "media"),
+    [
+        ("idle", [], PrinterState.IDLE, (MediaForm.CONTINUOUS, 62, 0)),
+        ("cover_open", ["cover_open"], PrinterState.IDLE, (MediaForm.CONTINUOUS, 62, 0)),
+        ("no_media", ["no_media"], PrinterState.IDLE, None),
+        ("media_mismatch", ["replace_media"], PrinterState.PRINTING, (MediaForm.CONTINUOUS, 62, 0)),
+    ],
+)
+def test_captured_ql700_packets_as_printer_status(
+    name: str,
+    errors: list[str],
+    state: PrinterState,
+    media: tuple[MediaForm, int, int] | None,
+) -> None:
+    raw = QL700_CAPTURES[name]
+    status = printer_status(decode_status_packet(raw), V6)
+    assert [condition.code for condition in status.errors] == errors
+    assert status.state is state
+    reported = status.media
+    assert (
+        None if reported is None else (reported.form, reported.width_mm, reported.length_mm)
+    ) == media
+    assert status.raw == raw
+
+
+def test_ql700_absent_media_signature_is_no_media() -> None:
+    status = printer_status(decode_status_packet(QL700_NO_MEDIA), V6)
+    assert [condition.code for condition in status.errors] == ["no_media"]
+    assert status.media is None
+    assert status.state is PrinterState.IDLE
+    assert status.raw == QL700_NO_MEDIA
+
+
+def test_absent_media_with_the_error_bit_is_reported_once() -> None:
+    reply = decoded(media_type=0x00, media_width=0, error_1=0x01)
+    assert [condition.code for condition in printer_conditions(reply, V6)] == ["no_media"]
+
+
+def test_absent_media_comes_before_other_errors() -> None:
+    reply = decoded(media_type=0x00, media_width=0, error_2=0x10)
+    assert [condition.code for condition in printer_conditions(reply, V6)] == [
+        "no_media",
+        "cover_open",
+    ]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [model for model in list_models() if model.identifier != "QL-700"],
+    ids=lambda model: model.identifier,
+)
+def test_absent_media_signature_is_not_extrapolated(model: BrotherModel) -> None:
+    """Unverified models: the media is reported as absent, but no condition is invented."""
+    status = printer_status(decode_status_packet(QL700_NO_MEDIA), model)
+    assert status.media is None
+    assert status.errors == ()
+
+
+@pytest.mark.parametrize(
+    ("media_type", "width", "length", "absent"),
+    [
+        (0x00, 0, 0, True),
+        (0x00, 62, 0, False),
+        (0x00, 0, 29, False),
+        (0x0A, 0, 0, False),
+        (0x99, 0, 0, False),
+    ],
+)
+def test_absent_media_signature(media_type: int, width: int, length: int, absent: bool) -> None:
+    reply = decoded(media_type=media_type, media_width=width, media_length=length)
+    assert media_absent(reply) is absent
+
+
+@pytest.mark.parametrize(
+    ("media_type", "width", "length"),
+    [(0x00, 62, 0), (0x00, 0, 29), (0x4A, 62, 0), (0x99, 0, 0)],
+)
+def test_unknown_media_is_not_absent_media(media_type: int, width: int, length: int) -> None:
+    """Media the driver cannot identify is reported with ``form=None``, not as absent."""
+    status = printer_status(
+        decoded(media_type=media_type, media_width=width, media_length=length), V6
+    )
+    assert status.errors == ()
+    assert status.media is not None
+    assert (status.media.form, status.media.width_mm, status.media.length_mm) == (
+        None,
+        width,
+        length,
+    )
+
+
+@pytest.mark.parametrize("kind", [PRINTING_COMPLETED, PHASE_CHANGE, NOTIFICATION])
+def test_absent_media_signature_is_established_for_replies_only(kind: int) -> None:
+    """Job evidence decodes error bits only: a non-error packet without media is not a failure."""
+    other = decoded(status_type=kind, media_type=0x00, media_width=0)
+    assert printer_conditions(other, V6) == ()
+    evidence = evidence_after(V6, 1, packet(status_type=kind, media_type=0x00, media_width=0))
+    assert evidence.errors == ()
 
 
 def test_media_sizes_are_the_printers_own_values() -> None:

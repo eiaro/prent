@@ -61,9 +61,13 @@ USB a job is handled in three steps on one connection:
 
 1. *Before the job*: ``ESC i S`` is sent and packets are read until its reply, within the
    ``read`` timeout. Packets queued before the reply are earlier activity and are discarded. A
-   reply with an error, or one showing the printer printing, raises
+   printer with an error may answer with an "error occurred" packet instead of a reply (a
+   QL-700 with its cover open, issue #46): when no reply arrives, the last such packet received
+   is taken as the printer's answer. A reply always takes precedence, so an error report queued
+   from earlier activity cannot outweigh a reply showing the error cleared. An answer with an
+   error, or one showing the printer printing, raises
    :class:`~prent.core.exceptions.PrinterError` with ``NOT_STARTED``: nothing of the job is
-   sent. Without any reply, the job is sent without status, and is ``SENT``.
+   sent. Without any answer, the job is sent without status, and is ``SENT``.
 2. *The job*: the payload, unchanged, written once.
 3. *After the job*: packets are read until they settle the job's evidence
    (:class:`~prent.drivers.brother_ql_raster.status.JobEvidence`) or ``completion_timeout``
@@ -78,7 +82,11 @@ verified. Verification decides only between ``PRINTED`` and ``SENT``. With no se
 (a silent printer, or completion missing for some page), a USB print returns about
 ``completion_timeout`` after the job was transmitted, plus at most one ``read`` timeout: about
 35 s with the defaults (30 s and 5 s). A printer that does not reply to the status request
-costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. The status
+costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. A printer
+that answers with an error report (a QL-700 with its cover open) also costs about one ``read``
+timeout, even though the report itself arrives at once (about 2.7 ms on the QL-700): the
+driver keeps reading in case a reply follows and supersedes a stale report. No shorter window
+is used because no evidence establishes how soon such a reply would arrive (issue #46). The status
 request is not job data: a job write confirmed to have transferred nothing still raises
 ``NOT_STARTED`` (``call_transferred_nothing``, decision 35).
 
@@ -134,8 +142,8 @@ from prent.drivers.brother_ql_raster.status import (
     StatusType,
     completion_support,
     count_pages,
-    error_conditions,
     job_result,
+    printer_conditions,
     printer_status,
 )
 from prent.transports.base import Transport, TransportFactory, TransportTimeouts
@@ -396,14 +404,16 @@ class BrotherQLRasterDriver:
         """Send ``ESC i S`` over *connection* and decode the printer's reply (TC-ST-10).
 
         Over USB only (:meth:`status_capabilities`). Packets queued before the reply are
-        discarded. A reply that reports errors is returned, not raised.
+        discarded. When the printer answers with an "error occurred" packet and sends no reply
+        within the ``read`` timeout, that packet is decoded instead (issue #46). A status that
+        reports errors is returned, not raised; its ``raw`` is the packet decoded.
 
         Raises:
             UnsupportedCapabilityError: over TCP (``UNKNOWN``: no documented status channel) or
                 a Linux device file (``UNSUPPORTED``), before any connection; or when the opened
                 USB interface cannot be read.
-            TransportTimeoutError: with ``submission=NOT_STARTED`` if no reply arrived within
-                the ``read`` timeout.
+            TransportTimeoutError: with ``submission=NOT_STARTED`` if neither a reply nor an
+                error report arrived within the ``read`` timeout.
             TransportError: with ``submission=NOT_STARTED`` if communication failed. A status
                 request cannot print, so it never makes a job's outcome uncertain.
             ProtocolError: with ``submission=NOT_STARTED`` if the reply is malformed or
@@ -465,9 +475,18 @@ class BrotherQLRasterDriver:
         Everything before the reply is discarded as earlier activity. Packets and bytes
         received after the reply, in the same read, are kept for the job. Errors are
         ``NOT_STARTED`` with respect to any job: the request cannot print.
+
+        A printer with an error may answer with an "error occurred" packet and no reply (issue
+        #46). Such packets are kept while reading continues; only when no reply arrives before
+        the reading ends (a read timeout or the deadline) is the last of them the answer, with
+        nothing kept for the job. Reading on instead of stopping at the error report lets a
+        reply that follows a stale error report take precedence. An answer that is an error
+        report always has an error condition (at least ``unspecified_error``), so a job never
+        follows it.
         """
         request = Transmission(transport, commands.status_information_request())
         reader = PacketReader()
+        error_report: StatusPacket | None = None
         try:
             request.send()
             deadline = time.monotonic() + self._timeouts.read
@@ -480,6 +499,8 @@ class BrotherQLRasterDriver:
                 for index, packet in enumerate(packets):
                     if packet.status_type == StatusType.REPLY:
                         return _Exchange(packet, tuple(packets[index + 1 :]), reader)
+                    if packet.status_type == StatusType.ERROR_OCCURRED:
+                        error_report = packet
         except TransportError as exc:
             raise _not_started(exc) from exc
         if reader.pending:
@@ -488,6 +509,8 @@ class BrotherQLRasterDriver:
                 f"{PACKET_SIZE} bytes)",
                 submission=SubmissionState.NOT_STARTED,
             )
+        if error_report is not None:
+            return _Exchange(error_report, (), reader)
         return None
 
     def _before_job(
@@ -495,13 +518,13 @@ class BrotherQLRasterDriver:
     ) -> tuple[JobEvidence, _Exchange] | None:
         """Check the printer before the job; return the evidence collector for after it.
 
-        ``None`` if the printer did not reply: the job is then sent without status.
+        ``None`` if the printer did not answer: the job is then sent without status.
         """
         exchange = self._exchange(transport)
         if exchange is None:
             return None
         reply = exchange.reply
-        conditions = error_conditions(reply, model)
+        conditions = printer_conditions(reply, model)
         if not conditions and reply.phase == Phase.PRINTING:
             conditions = (_BUSY,)
         if conditions:
@@ -559,8 +582,9 @@ class BrotherQLRasterDriver:
 
 @dataclass(frozen=True, slots=True)
 class _Exchange:
-    """A status request's reply, the packets that followed it in the same read, and the
-    reader holding any incomplete packet after them."""
+    """A status request's answer (its reply, or an error report sent instead), the packets
+    that followed a reply in the same read, and the reader holding any incomplete packet after
+    them."""
 
     reply: StatusPacket
     following: tuple[StatusPacket, ...]

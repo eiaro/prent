@@ -637,12 +637,18 @@ A job is transmitted once; the driver never retries, reconnects or resends. `tes
 opens and closes the transport and sends nothing.
 
 **Status over USB (issue #43, architecture decision 58).** `status()` sends `ESC i S` and
-decodes the 32-byte reply; packets queued before the reply are discarded. A print is one
+decodes the 32-byte reply; packets queued before the reply are discarded. A printer with an
+error may answer with an "error occurred" packet instead of a reply (a QL-700 with its cover
+open, issue #46): when no reply arrives within the `read` timeout, the last such packet is
+decoded and returned; a reply, when one arrives, always takes precedence. Such an answer
+therefore takes about one `read` timeout (5 s by default), even though the QL-700's error report
+arrives within milliseconds; lowering `TransportTimeouts.read` shortens it (see
+[hardware-verification.md](hardware-verification.md#ql-700-status-observations-issue-46)). A print is one
 connection in three steps:
 
 | Step | What happens | Result |
 |---|---|---|
-| Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout | A reply with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
+| Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout; without a reply, an "error occurred" packet received is the answer | An answer with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
 | The job | The payload, unchanged and once | As before |
 | After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT, BR-HW06), so `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
 
@@ -651,7 +657,11 @@ Error conditions (`PrinterCondition.code`), per the model's reference: `no_media
 `replace_media`, `expansion_buffer_full`, `communication_error`, `cover_open`, `feed_error`,
 `system_error`, `unspecified_error` (an error status without a bit), `printer_busy` (printing
 before the job), and `unknown_error_<byte>_bit_<bit>` for a set bit the reference does not
-define. Notices: `cooling`, `cooling_finished`, `unknown_notification_<hex>`. The decoder,
+define. Hardware observations refine this per model only (issue #46): on QL-700, error 2 bit 0
+is `replace_media`, and a status reply with media type, width and length all 0 is `no_media`
+even without an error bit. On every other model the reference meanings apply. `media` is `None`
+only for that absent-media signature; media the driver cannot identify (including type `00h`
+with a size) is reported with `form=None`. Notices: `cooling`, `cooling_finished`, `unknown_notification_<hex>`. The decoder,
 packet reader and evidence collector are in `prent.drivers.brother_ql_raster.status`.
 
 **Delivery certainty of the job.** The status request is not job data. The job's own bytes

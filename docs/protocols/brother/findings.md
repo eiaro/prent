@@ -306,7 +306,7 @@ item is reported as unsupported or unknown (D4-CONF).
 | BR-C14 | Cut every *n* and cut at end on QL-560 | Hardware, or treat as unsupported |
 | BR-C13 | Compression on QL-570 (and the serial/LAN wording for QL-580N/1060N) | Not blocking under *preferred* (falls back to uncompressed); *required* is rejected while unknown |
 | BR-C07 | Die-cut margin value on V6 models, **including QL-700 with `62x29`** (a Tusj target). *Resolved for implementation by D35-FEED (#35): 0, from 50 driver observations [B]; die-cut jobs are encoded* | BR-HW10 as integration testing |
-| BR-C15 | Wrong-media detection on V6 models (QL-700) | BR-HW03 |
+| BR-C15 | Wrong-media detection on V6 models (QL-700). *#46: observed on QL-700 (BR-HW03-WRONGMEDIA), decoded as `replace_media` for QL-700 only* | BR-HW03 on the other V6 models |
 | BR-C05, BR-C17, BR-C18, BR-C20 | Preview feed or media-match check for `102x51`, `102x152`, `60x86`, `103x164` on the families named | Hardware, or keep the documented value per family. *#29:* the documented value is kept per family; the drivers reproduce the printable geometry of `102x51` and `103x164` [B]. *#35 (D35-LEN):* print information sends the nominal 152 and 86, as the drivers do; the status media-match check is unaffected and stays open |
 | BR-Q01 | `QL-1100NWB` (D4-1100NWB) | New evidence only |
 | BR-Q02 | `18` and `39x90` | Maintainer decision or new evidence. The correspondence of every documented identifier is approved (D29-Q02) |

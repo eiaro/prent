@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "model": "QL-700",
+  "transport": "usb://0x04f9:0x2042",
+  "date": "2026-12-07",
+  "tested_commit": "47f9eb85eada4b43e73174a4f60de357437363cc",
+  "packets": {
+    "idle": {
+      "test": "BR-HW03-IDLE",
+      "condition": "Idle, 62 mm continuous loaded; reply to ESC i S",
+      "hex": "80 20 42 34 35 30 00 00 00 00 3e 0a 00 00 15 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    },
+    "cover_open": {
+      "test": "BR-HW03-COVER",
+      "condition": "Cover open, 62 mm continuous loaded; the only packet answering ESC i S (no reply followed)",
+      "hex": "80 20 42 34 35 30 00 00 00 10 3e 0a 00 00 15 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    },
+    "no_media": {
+      "test": "BR-HW03-NOMEDIA",
+      "condition": "No roll installed; reply to ESC i S",
+      "hex": "80 20 42 34 35 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    },
+    "media_mismatch": {
+      "test": "BR-HW03-WRONGMEDIA",
+      "condition": "29 mm job sent with 62 mm continuous loaded; error packet after the job",
+      "hex": "80 20 42 34 35 30 00 00 00 01 3e 0a 00 00 15 00 00 00 02 01 00 00 00 00 00 00 00 00 00 00 00 00"
+    }
+  }
+}

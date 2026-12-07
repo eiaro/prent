@@ -1,15 +1,19 @@
 """Brother QL status packets and print-job evidence (issue #43).
 
 Implemented from docs/protocols/brother/status-and-transports.md §1-§2, which summarises the
-manufacturer's references (V6 §4 p.13-17; QL800 p.26-31; QL1100 p.26-31). Nothing here is
-verified on hardware (BR-HW03, BR-HW06).
+manufacturer's references (V6 §4 p.13-17; QL800 p.26-31; QL1100 p.26-31). Apart from the QL-700
+observations recorded in docs/hardware-verification.md (issue #46), nothing here is verified
+on hardware (BR-HW03, BR-HW06).
 
 - :func:`decode_status_packet` checks only the print-head mark, the size and the fixed ``B``
   (bytes 0-2) and the 32-byte length; reserved and "not set" bytes are never checked (BR-Q15).
 - :func:`error_conditions` turns every set error bit into one :class:`PrinterCondition`, with
   the meaning the model's own reference gives the bit. A bit that reference does not define
   (including bits marked "not used", BR-C15) becomes an ``unknown_error_<byte>_bit_<bit>``
-  condition: it is reported, never dropped (TC-ST-03).
+  condition: it is reported, never dropped (TC-ST-03). Where a bit's meaning is established on
+  hardware for one model, :data:`HARDWARE_ERROR_2` gives it for that model only (issue #46).
+- :func:`printer_conditions` adds to them the conditions a status reply establishes without an
+  error bit: the absent-media signature, for models in :data:`ABSENT_MEDIA_VERIFIED_MODELS`.
 - :class:`PacketReader` assembles packets from reads of any size and rejects a stream that
   does not start with a packet header: it never skips bytes to find one.
 - :class:`JobEvidence` collects the packets that follow a job and decides what they establish
@@ -43,7 +47,9 @@ from prent.drivers.brother_ql_raster.identifiers import (
 from prent.drivers.brother_ql_raster.models import BrotherModel
 
 __all__ = [
+    "ABSENT_MEDIA_VERIFIED_MODELS",
     "COMPLETION_VERIFIED_MODELS",
+    "HARDWARE_ERROR_2",
     "PACKET_SIZE",
     "JobEvidence",
     "Notification",
@@ -56,6 +62,8 @@ __all__ = [
     "decode_status_packet",
     "error_conditions",
     "job_result",
+    "media_absent",
+    "printer_conditions",
     "printer_status",
 ]
 
@@ -275,6 +283,16 @@ _ERROR_2 = {
     BRO_QL800_R101: _NEWER_ERROR_2,
     BRO_QL1100_R100: _NEWER_ERROR_2,
 }
+HARDWARE_ERROR_2: dict[str, dict[int, str]] = {
+    # BR-C15, BR-HW03-WRONGMEDIA (issue #46): a QL-700 over USB set error information 2 bit 0
+    # when a 29 mm job was sent with 62 mm media loaded. V6 marks the bit "not used" but its
+    # ESC i z text links it to wrong media; the other V6 models are not observed.
+    "QL-700": {0: "replace_media"},
+}
+"""Error information 2 bits whose meaning is established on hardware for one model, keyed by
+model identifier. They take precedence over the model's reference and apply to that model
+only: a model with a similar name or the same reference is not covered."""
+
 # Undefined bits with something on record about them.
 _UNKNOWN_HINTS = {
     # BR-C15: V6 marks the bit "not used", but its ESC i z text links it to wrong media.
@@ -288,6 +306,12 @@ _MEDIA_FORMS = {
     BRO_QL1100_R100: {0x0A: MediaForm.CONTINUOUS, 0x0B: MediaForm.DIE_CUT},
 }
 _NO_MEDIA = 0x00
+
+ABSENT_MEDIA_VERIFIED_MODELS: frozenset[str] = frozenset({"QL-700"})
+"""Models for which a status reply with the absent-media signature (:func:`media_absent`) is
+established on hardware to mean that no media is loaded, while both error information bytes
+are zero (BR-HW03-NOMEDIA, issue #46). For them :func:`printer_conditions` reports
+``no_media``; for every other model the signature only means that no media is reported."""
 
 
 def _reference(model: BrotherModel) -> str:
@@ -306,16 +330,18 @@ def error_conditions(packet: StatusPacket, model: BrotherModel) -> tuple[Printer
     """The error conditions *packet* reports for *model*, in bit order: error information 1,
     then 2.
 
-    Every set bit is reported: with the meaning the model's reference gives it, or as
+    Every set bit is reported: with the meaning established on hardware for the model
+    (:data:`HARDWARE_ERROR_2`), else the meaning the model's reference gives it, or as
     ``unknown_error_<byte>_bit_<bit>``. An "error occurred" packet without a set bit gives
     ``unspecified_error``, and a "turned off" packet ``printer_turned_off``, so neither is
     lost.
     """
     reference = _reference(model)
+    error_2 = _ERROR_2[reference] | HARDWARE_ERROR_2.get(model.identifier, {})
     found: list[PrinterCondition] = []
     for byte, value, table in (
         (1, packet.error_information_1, _ERROR_1[reference]),
-        (2, packet.error_information_2, _ERROR_2[reference]),
+        (2, packet.error_information_2, error_2),
     ):
         for bit in range(8):
             if not value & (1 << bit):
@@ -340,6 +366,36 @@ def error_conditions(packet: StatusPacket, model: BrotherModel) -> tuple[Printer
     return tuple(found)
 
 
+def media_absent(packet: StatusPacket) -> bool:
+    """Whether *packet* has the absent-media signature: media type ``00h`` ("no media", §1.3)
+    with media width and length both 0.
+
+    A media type of ``00h`` with a non-zero width or length is not this signature: it is media
+    the driver cannot identify, reported as such.
+    """
+    return packet.media_type == _NO_MEDIA and packet.media_width_mm == packet.media_length_mm == 0
+
+
+def printer_conditions(packet: StatusPacket, model: BrotherModel) -> tuple[PrinterCondition, ...]:
+    """The error conditions *packet* establishes for *model* as the printer's current status:
+    :func:`error_conditions`, preceded by ``no_media`` for a reply to a status request with the
+    absent-media signature from a model in :data:`ABSENT_MEDIA_VERIFIED_MODELS`, when no error
+    bit already reports it.
+
+    Used for status queries and the check before a job. The evidence after a job uses
+    :func:`error_conditions` alone: the absent-media signature is established only for replies.
+    """
+    found = error_conditions(packet, model)
+    if (
+        packet.status_type == StatusType.REPLY
+        and model.identifier in ABSENT_MEDIA_VERIFIED_MODELS
+        and media_absent(packet)
+        and not any(condition.code == "no_media" for condition in found)
+    ):
+        found = (_condition("no_media"), *found)
+    return found
+
+
 def _notices(packet: StatusPacket) -> tuple[PrinterCondition, ...]:
     value = packet.notification
     if value == Notification.NOT_AVAILABLE:
@@ -357,7 +413,7 @@ def _notices(packet: StatusPacket) -> tuple[PrinterCondition, ...]:
 
 
 def _media(packet: StatusPacket, model: BrotherModel) -> ReportedMedia | None:
-    if packet.media_type == _NO_MEDIA:
+    if media_absent(packet):
         return None
     return ReportedMedia(
         form=_MEDIA_FORMS[_reference(model)].get(packet.media_type),
@@ -377,10 +433,13 @@ def printer_status(packet: StatusPacket, model: BrotherModel) -> PrinterStatus:
 
     Media sizes are the printer's own values, which differ from the nominal size for some media
     (for example 103 mm media reports 104, §1.3); they are not mapped to media identifiers.
+    ``media`` is ``None`` for the absent-media signature (:func:`media_absent`); media of a type
+    the model's reference does not define, including type ``00h`` with a size, is reported with
+    ``form=None``. ``errors`` are :func:`printer_conditions`.
     """
     state = _STATES.get(packet.phase, PrinterState.UNKNOWN)
     return PrinterStatus(
-        error_conditions(packet, model),
+        printer_conditions(packet, model),
         state=state,
         media=_media(packet, model),
         notices=_notices(packet),

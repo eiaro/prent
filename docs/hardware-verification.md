@@ -302,8 +302,10 @@ the transport selected (interface, alternate setting, endpoints):
 ## Brother QL status (issue #43)
 
 Status decoding and print-outcome verification (architecture decision 58) are tested in
-simulation only, with mock transports and status packets built from the documented layout. No
-status packet has been read from a printer. To verify over USB, recording model, firmware,
+simulation only, with mock transports and status packets built from the documented layout or,
+since issue #46, captured from a QL-700. Four QL-700 packets have been read from a printer
+([QL-700 status observations](#ql-700-status-observations-issue-46)); the driver's handling of
+them has not yet been run on hardware. To verify over USB, recording model, firmware,
 operating system, the raw 32-byte packets and their order (the driver keeps them in
 `PrinterStatus.raw`):
 
@@ -318,6 +320,70 @@ operating system, the raw 32-byte packets and their order (the driver keeps them
 - Cooling pauses on a long job: whether `completion_timeout` (30 s) is enough, and that the USB
   transport's zero-length reads are handled.
 - **BR-HW08** (optional): whether `ESC i S` returns anything over TCP port 9100.
+
+### QL-700 status observations (issue #46)
+
+Physical QL-700 USB runs of the hardware suite (issue #25), reported by the maintainer in
+issue #46. The captured packets are committed as regression fixtures in
+`tests/fixtures/brother_ql/status/` (record in its README and in
+[provenance.md](provenance.md#records)).
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-07 |
+| Model | Brother QL-700, serial `000A6G808554`, USB `04f9:2042` (Editor Lite off) |
+| Firmware | Not recorded |
+| Host | Raspberry Pi, Linux ARM64, kernel `6.18.50+rpt-rpi-v8-aarch64`; Python 3.13.5; PyUSB 1.3.1 |
+| Prent | Commit `47f9eb85eada4b43e73174a4f60de357437363cc` (branch `test/brother-ql-hardware`) |
+| Media | 62 mm continuous; exact roll product code not recorded |
+| Tester | Maintainer |
+
+Captured packets (bytes 0-31, hex):
+
+| Test | Condition | Packet | Prent at `47f9eb85eada` | Handling since #46 (simulation only) |
+|---|---|---|---|---|
+| BR-HW03-IDLE | Idle, `ESC i S` sent | `80 20 42 34 35 30 00 00 00 00 3e 0a 00 00 15 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00`: reply, receiving, no error, continuous 62 mm | Idle, no errors, continuous 62 x 0 | Unchanged |
+| BR-HW03-COVER | Cover open, `ESC i S` sent | `80 20 42 34 35 30 00 00 00 10 3e 0a 00 00 15 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00`: status type `02h` (error occurred), error 2 = `10h` (cover open), receiving. It arrived about 2.7 ms after the USB read began; no reply followed | Discarded while waiting for a reply, then timed out | The error report is the answer when no reply arrives: `status()` returns `cover_open`; a print raises `PrinterError` (`NOT_STARTED`), nothing of the job sent |
+| BR-HW03-NOMEDIA | No roll installed, `ESC i S` sent | `80 20 42 34 35 30` followed by 26 bytes `00`: reply, media type, width and length 0, both error bytes 0 | Idle, no errors, `media=None` | `no_media` (QL-700 only, `ABSENT_MEDIA_VERIFIED_MODELS`); a print raises `PrinterError` (`NOT_STARTED`) |
+| BR-HW03-WRONGMEDIA | 29 mm job sent with 62 mm continuous loaded | `80 20 42 34 35 30 00 00 00 01 3e 0a 00 00 15 00 00 00 02 01 00 00 00 00 00 00 00 00 00 00 00 00`: error occurred, error 2 = `01h`, phase printing, continuous 62 mm, after the job | `FAILED`, condition `unknown_error_2_bit_0` | `FAILED`, condition `replace_media` (QL-700 only, `HARDWARE_ERROR_2`); resolves BR-C15 for QL-700 |
+
+Also observed: byte 5 is `30h` in every packet. Byte 14 is `15h` whenever media is loaded and
+`00h` without a roll; the references define neither byte (V6 marks them reserved or "not set"),
+and the decoder does not check them (BR-Q15). These are observations of the printer. The
+handling in the last column was changed afterwards and **has not yet been run on the printer**.
+
+Not established by these observations, and kept as they were:
+
+- error 2 bit 0 and the absent-media signature on every other model, including the other V6
+  models;
+- whether the QL-700 answers *every* `ESC i S` with an error report while the cover is open, or
+  only the first;
+- whether an error report can be left over from earlier activity, and if so whether a reply
+  could follow it, and how soon.
+
+**Latency with an error report (reviewed for #46, unchanged).** With the cover open, the driver
+reads until a read times out, so `status()` and a blocked print take about one `read` timeout
+(5 s by default) although the error report arrived after about 2.7 ms. A shorter follow-up
+window after an error report was considered and not adopted. It would end the wait sooner only
+by assuming how quickly a reply can follow a stale error report, and no stale error report or
+its timing has been observed. The single 2.7 ms measurement shows when the printer answers,
+not how long a reply that supersedes a stale report could take. Stopping at the first error
+report would let a stale one block a job, which the current rule prevents. The limitation is
+therefore kept. `TransportTimeouts.read` bounds it, and also bounds the wait for an ordinary
+reply. Evidence that could justify a window: the timing of ordinary replies, and whether a
+second `ESC i S` with the cover open is answered with another error report.
+
+Targeted retests of the corrected handling, recording the raw packets, their order and their
+arrival times relative to the read:
+
+- BR-HW03-COVER: `status()` returns `cover_open` after about one `read` timeout; a print with
+  the cover open sends nothing; closing the cover and querying again gives a reply without
+  errors. Also send a second status query with the cover still open (for the question above).
+- BR-HW03-NOMEDIA: `status()` returns `no_media` with `media=None`; a print without a roll sends
+  nothing.
+- BR-HW03-WRONGMEDIA: the result is `FAILED` with `replace_media`.
+- BR-HW03-IDLE and one BR-HW06 print with 62 mm media loaded: unchanged behaviour (no
+  condition, the job is printed and `SENT`).
 
 ## Planned for v0.1.0
 
