@@ -18,6 +18,8 @@ and [Semantic Versioning](https://semver.org/).
   compression.
 - Raw TCP, optional direct USB, and Linux printer device-file transports.
   Bidirectional Brother USB supports printer status and job error reporting.
+  QL-700 over bidirectional USB can report `printed` when the printer supplies
+  complete job evidence.
 - Entry-point discovery for application-installed drivers and a mock transport
   for hardware-independent tests.
 

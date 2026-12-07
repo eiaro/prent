@@ -242,7 +242,7 @@ def test_recording_changes_nothing_the_driver_does_and_keeps_interleaved_polling
     trace = run.print_job(printer, run.prepare(printer, small_image(printer), EACH), summary="t")
     assert transport.calls == expected_transport.calls
     assert transport.written == expected_transport.written
-    assert trace.outcome == expected_outcome.value == "sent"
+    assert trace.outcome == expected_outcome.value == "printed"  # QL-700 verified (#49)
     assert transport.calls.count("poll") >= 3  # between the parts, as without the wrapper
     assert len(trace.job_writes) > 1
     assert trace.job_bytes_accepted == trace.payload_bytes

@@ -317,7 +317,24 @@ the outcome unknown. TCP and Linux device-file submissions do not read Brother
 status. See [status and completion](../../user/supported-printers-and-media.md#status-and-completion)
 for released model and transport behavior.
 
-The driver tracks each completion report, the return to receiving, and any
-error packets. The release baseline does not qualify any model for `printed`.
-See the [hardware record](../hardware-verification.md) for observed cases and
-the [open questions](open-questions.md) for deferred investigations.
+### QL-700 completion evidence
+
+For a QL-700 on bidirectional USB, the driver counts page completions after
+the reply to its pre-job status request. The return to receiving must follow
+the last page completion. The driver waits up to the completion timeout
+(default 30 seconds after transmission) for the evidence to settle.
+
+| Evidence | Outcome |
+|---|---|
+| Exactly one completion per page, then receiving, with no intervening printer error | `printed` |
+| Missing or surplus completions, or no return to receiving | `sent` if transmission completed and the status channel stayed healthy |
+| Printer error before the evidence settles | `failed` with `INTERRUPTED` if the error stopped transmission, or `COMPLETED` if transmission finished. Some pages may have printed. |
+| Broken status channel or malformed packets while monitoring the job | `unknown` |
+
+A printer error before the job is submitted raises `PrinterError` with
+`NOT_STARTED`. If the pre-job request times out without a reply or a reported
+error, the driver can send the job without completion monitoring.
+
+The qualification covers QL-700 on bidirectional USB. See the
+[physical evidence and its limits](../hardware-verification.md#ql-700-usb-completion)
+and [open questions](open-questions.md) for deferred investigations.

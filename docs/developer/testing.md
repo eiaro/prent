@@ -20,7 +20,10 @@ uv run --locked pytest -m "hardware and smoke" -s tests/hardware
 
 Invoking the command authorizes one four-label interval-cut job. The smoke test
 checks transmission and printer status before, during, and after the job. The
-current harness expects `sent` and complete packet evidence. It does not
+current harness expects `printed` on a QL-700 with qualified completion, or
+`sent` on a model without qualified completion, plus complete packet evidence
+in either case. See the [recorded QL-700 smoke run](../reference/hardware-verification.md#ql-700-usb-completion)
+for the earlier bundle that expected `sent`. The test does not
 inspect the resulting labels. An unavailable status channel prevents a passing
 smoke test.
 

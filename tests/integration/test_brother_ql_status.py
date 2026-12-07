@@ -151,7 +151,10 @@ def test_effective_status_capabilities_per_model_and_transport(
     model: str, connection: str, expected: tuple[Support, Support, Support]
 ) -> None:
     """Hardware support (the model's status packet) is not effective support: TCP has no
-    documented status channel, the device file is write-only, and completion is unverified."""
+    documented status channel, the device file is write-only, and completion is verified only
+    for the QL-700 over USB (issue #49)."""
+    if model == "QL-700" and connection == USB:
+        expected = (S, S, S)
     printer, factory = printer_with(model=model, connection=connection)
     assert printer.capabilities.status_reporting is S  # the model
     effective = printer.status_capabilities()
@@ -171,8 +174,19 @@ def test_effective_completion_follows_verification(verified: None) -> None:
 def test_descriptions_explain_sent_results() -> None:
     usb, _ = printer_with()
     tcp, _ = printer_with(connection=TCP)
-    assert "'sent'" in usb.status_capabilities().description
+    assert "not yet confirmed" in usb.status_capabilities().description
     assert "documented" in tcp.status_capabilities().description
+
+
+def test_the_ql700_description_explains_printed_results() -> None:
+    usb, _ = printer_with(model="QL-700")
+    description = usb.status_capabilities().description
+    assert "confirmed on hardware" in description
+    assert "'printed'" in description
+    assert "incomplete" in description
+    for connection in (TCP, FILE):
+        other, _ = printer_with(model="QL-700", connection=connection)
+        assert "'printed'" not in other.status_capabilities().description
 
 
 # -- Printer.status() (TC-ST-10, TC-ST-03) ---------------------------------------------------
@@ -278,8 +292,8 @@ def test_status_query_over_a_write_only_usb_interface_is_rejected() -> None:
 
 
 def test_job_is_framed_by_the_status_exchange_and_sent_unchanged() -> None:
-    """The payload is the encoder's, unchanged (raster regression); completion is SENT while
-    no model's evidence rule is verified (D4-PRT)."""
+    """The payload is the encoder's, unchanged (raster regression); completion is SENT for
+    QL-820NWB, whose evidence rule is not verified (D4-PRT)."""
     transport = MockTransport(reads=[IDLE, *PAGE])
     result, payload = print_one(transport)
     assert result == PrintResult(PrintOutcome.SENT, COMPLETED)
@@ -293,7 +307,7 @@ def test_completion_ends_the_wait_at_once_without_verification(copies: int) -> N
     """Verification decides PRINTED versus SENT, never how long to wait: the loop stops at the
     completion sequence. A further scripted packet stays unread; had the loop gone on, it would
     have read it and then waited out the hour-long deadline."""
-    assert frozenset() == status_module.COMPLETION_VERIFIED_MODELS
+    assert "QL-820NWB" not in status_module.COMPLETION_VERIFIED_MODELS
     transport = MockTransport(reads=[IDLE, *(PAGE * copies), COVER_OPEN])
     result, _ = print_one(transport, options=PrintOptions(copies=copies), completion_timeout=3600)
     assert result == PrintResult(PrintOutcome.SENT, COMPLETED)

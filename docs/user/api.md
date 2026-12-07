@@ -287,6 +287,8 @@ carry status. `PrinterStatus(errors=())` holds the printer's error conditions;
 
 ### Status types
 
+For current Brother model and connection support, see [status and completion](supported-printers-and-media.md#status-and-completion).
+
 | Name | Kind | Purpose |
 |---|---|---|
 | `PrinterStatus(errors=(), *, state, media, notices, raw)` | frozen | A status reading. `errors` stays the only positional field; the keyword-only fields default to `UNKNOWN`, `None`, `()` and `b""`, so earlier construction is unchanged |

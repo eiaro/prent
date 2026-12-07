@@ -59,6 +59,7 @@ from prent import (
     PrintOptions,
     PrintResult,
     ProtocolError,
+    Support,
     TransportError,
 )
 from prent.drivers.brother_ql_raster import BrotherQLRasterDriver, get_model
@@ -67,6 +68,7 @@ from prent.drivers.brother_ql_raster.status import (
     PacketReader,
     StatusPacket,
     StatusType,
+    completion_support,
     count_pages,
     error_conditions,
     printer_status,
@@ -1507,14 +1509,23 @@ class HardwareRun:
     # Shared checks
 
     def evidence_checks(self, trace: JobTrace, *, pages: int, prefix: str = "") -> None:
-        """A job that should print without error, over a transport with status (USB)."""
+        """A job that should print without error, over a transport with status (USB).
+
+        The expected outcome is ``printed`` for a model whose completion is verified (the
+        QL-700, issue #49), otherwise ``sent`` (D4-PRT)."""
         self.check(
             f"{prefix}submission",
             "the whole payload was transmitted",
             "submitted",
             trace.submission.value,
         )
-        self.check(f"{prefix}outcome", "outcome without a printer error", "sent", trace.outcome)
+        verified = completion_support(get_model(self.config.model)) is Support.SUPPORTED
+        self.check(
+            f"{prefix}outcome",
+            "outcome without a printer error",
+            "printed" if verified else "sent",
+            trace.outcome,
+        )
         evidence = trace.evidence
         if not self.check(
             f"{prefix}reply-before-job",

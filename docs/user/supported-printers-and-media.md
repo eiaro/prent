@@ -1,6 +1,6 @@
 # Supported printers and media
 
-Prent supports monochrome Brother QL raster printing at 300 ? 300 dpi. The
+Prent supports monochrome Brother QL raster printing at 300 × 300 dpi. The
 driver accepts the combinations below. Model and media IDs are case-sensitive.
 
 ## Media for every supported model
@@ -28,7 +28,8 @@ encoding are outside this release.
 | Connection | Printer status and job errors | Successful transmission |
 |---|---|---|
 | TCP | Unavailable in the Brother driver | `sent` |
-| Bidirectional USB | Status queries and printer-reported job errors | `sent` when no failure is reported and completion remains unconfirmed |
+| Bidirectional USB, QL-700 | Status queries and printer-reported job errors | `printed` when the printer reports completion for every page, then returns to receiving without an error. Incomplete or inconsistent completion evidence yields `sent` when the status channel stays healthy. |
+| Bidirectional USB, other models | Status queries and printer-reported job errors where supported | `sent` when no failure is reported and the status channel stays healthy |
 | Write-only USB or Linux printer device | Unavailable | `sent` |
 
 ## Physical verification

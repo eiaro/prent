@@ -49,7 +49,9 @@ It queries the printer, prints **one job of 4 labels with interval cutting** (2 
 loaded roll, evaluates the transmission, the status packets and the completion evidence, and
 ends with `SMOKE PASS` (exit status 0) or `SMOKE FAIL` with the reasons (exit status 1). PASS
 requires a fully transmitted job with the expected API outcome and complete
-completion evidence without errors. The current harness expects `sent`; anything else, including a printer that is
+completion evidence without errors. The current harness expects `printed` for
+QL-700 over bidirectional USB and `sent` for models without qualified completion.
+Any other result, including a printer that is
 not reachable or not ready, or a `tcp://` connection (no status channel), is FAIL. If the
 printer is not idle before the job, nothing is printed.
 
