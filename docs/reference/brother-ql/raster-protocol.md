@@ -1,7 +1,7 @@
 # Brother QL raster protocol: commands and job structure
 
 This reference describes the command format used by the Brother QL driver.
-Prent emits monochrome 300 ? 300 dpi jobs, with model-specific options. Sections
+Prent emits monochrome 300 × 300 dpi jobs, with model-specific options. Sections
 on two-colour and high-resolution commands record manufacturer behavior outside
 the implemented scope. See the [hardware records](../hardware-verification.md)
 for physical observations and the [source index](../protocol-references.md) for citations.
@@ -106,11 +106,11 @@ Facts derived from the references' own examples [D]:
   count 1822, which is the documented printable length. QL1100's status table also reports
   104 for both 103 mm media [M] (p.29). The width byte for 103 mm media is therefore 104.
 - The QL600 and QL800 examples are for 102 mm continuous tape, which neither family lists as a
-  media (BR-C10, editorial).
-- V6 marks `0x80` as "always ON", yet its own example omits it (n1 = `0E`) (BR-C11).
+  media.
+- V6 marks `0x80` as "always ON", yet its own example omits it (n1 = `0E`).
 - `0x40` is a priority flag, not a resolution: the 600 dpi mode is `ESC i K` bit 6 (§6). Prent
   sets `0x40` for quality priority and leaves it clear for speed priority, without changing any
-  other flag (issue #39, P39-QUAL). On continuous media with printer recovery the official
+  other flag. On continuous media with printer recovery the official
   drivers send `86h` for speed and `C6h` for quality [B] (blackbox-reference.md §18).
 
 Two-colour pages: a pair of colour-plane commands (`w 01 …` then `w 02 …`) counts as **one**
@@ -126,7 +126,7 @@ raster line in n5–n8 [M] (QL800 p.36).
   references define only `00`.
 - `n` is the number of data bytes that follow (one byte). **Without compression `n` is the full
   head width in bytes**: 90 for 720-pin heads and 162 for 1296-pin heads [M]. QL600 p.33 says
-  104 (BR-C01). With compression, `n` is the compressed length (§4) [M].
+  104. With compression, `n` is the compressed length (§4) [M].
 - An uncompressed line therefore covers every head pin, margins included. The margin pins are
   sent as 0 [D, from the pin tables and n].
 
@@ -137,19 +137,19 @@ raster line in n5–n8 [M] (QL800 p.36).
 - Bytes are sent first byte to last byte. The references' figure draws each byte MSB first [M]
   (QL800 §2.3.5 p.22; same figure in QL600 p.22 and QL1100 p.22). Prent reads this as: within
   each byte, the most significant bit is the pixel nearest the "first byte" end of the line
-  [D]. Hardware must confirm this (BR-HW01).
+  [D]. See [physical orientation observations](../hardware-verification.md).
 - Raster lines are sent in feed order. The figure numbers raster lines 1, 2, 3 … along the feed
   direction [M].
 
 ### 3.3 Raster alignment
 
-The driver uses the catalogued orientation rule (H-RLM, D27-ORI), derived
+The driver uses the catalogue’s raster orientation, derived
 from official driver output across the supported models. It fills the
 full-head raster row with the content aligned using the selected media's
 margin geometry. The diagnostic prints on 62 mm continuous media provide
 limited physical evidence. Equal margins on that roll cannot establish the
 margin side on narrower rolls. See the [orientation investigation](../../archive/brother-ql/hardware-investigations.md#br-hw01-raster-orientation-diagnostics)
-and [reference findings](../../archive/brother-ql/findings.md).
+and [archived raster and command findings](../../archive/brother-ql/findings.md#1-conflicts-and-defects-in-the-references).
 
 ## 4. Compression
 
@@ -171,19 +171,19 @@ p.38–39). In Prent's words:
 - Compression applies only to raster line data [M].
 
 Derived limits [D]: a signed count byte allows runs of 1–128 identical bytes and literal runs of
-1–128 bytes. The value −128 (`80h`) is not defined by the references. Prent should not emit it
-(BR-Q08). The references' worked example is consistent with these rules (checked by hand, not
+1–128 bytes. The value −128 (`80h`) is not defined by the references. Prent does not emit it. The references' worked example is consistent with these rules
+(checked by hand, not
 reproduced).
 
 The single literal run of head width + 1 bytes fits a 90-byte line (count byte 89). A 162-byte
-line cannot be one literal run: its count byte, 161, would read as a repeat run (BR-C27) [D].
+line cannot be one literal run: its count byte, 161, would read as a repeat run [D].
 
-**Implementation (issue #33, P33-CMP).** `compression.py` encodes each full-head line on its
+**PackBits encoding in Prent.** `compression.py` encodes each full-head line on its
 own: three or more identical bytes as a repeat run, everything else as literal runs, every run
 at most 128 bytes, never `80h`. A line whose encoding would be longer than the line is sent as
 literal runs: 91 bytes for 90, 164 bytes (two runs) for 162. In a compressed job an all-zero
 line is sent as `Z`. The compressed bytes are Prent's own and need not match an official
-driver's; the decoded raster is tested to be identical. Not verified on hardware (BR-HW11).
+driver's; the decoded raster is tested to be identical. PackBits remains unverified on hardware.
 
 ### 4.2 When printing starts
 
@@ -192,13 +192,15 @@ driver's; the decoded raster is tested to be identical. Not verified on hardware
 - V6 says the same for USB, and adds that with TIFF compression on QL-580N/650TD/1050/1060N the
   printer waits for the print command [M] (V6 §2 p.4).
 
-### 4.3 Compression support per model (Q-07)
+<a name="43-compression-support-per-model-q-07"></a>
+
+### 4.3 Compression support per model
 
 | Model | TIFF compression [M] | Source |
 |---|---|---|
 | QL-500, QL-550, QL-560, QL-700 | **Not supported** | V6 p.5 (job data list), p.22–23 |
-| QL-570 | **Conflicting** (BR-C13): the command heading includes QL-570, but the TIFF value and the job-data list exclude it | V6 p.5, p.22–23 |
-| QL-580N, QL-1060N | Supported. V6 adds that the serial and LAN interfaces "should set" TIFF, which can be read as recommended or required on those interfaces (BR-C13) | V6 p.5, p.23 |
+| QL-570 | **Conflicting**: the command heading includes QL-570, but the TIFF value and the job-data list exclude it | V6 p.5, p.22–23 |
+| QL-580N, QL-1060N | Supported. V6 adds that the serial and LAN interfaces "should set" TIFF, which can be read as recommended or required on those interfaces | V6 p.5, p.23 |
 | QL-650TD | Supported **only on the serial interface** | V6 p.5, p.23 |
 | QL-1050 | Supported | V6 p.5, p.23 |
 | QL-600 | **Not supported** (compression command marked "QL-710W / QL-720NW Only") | QL600 p.10, p.16 |
@@ -208,20 +210,10 @@ driver's; the decoded raster is tested to be identical. Not verified on hardware
 | QL-1100, QL-1110NWB, QL-1115NWB | Supported | QL1100 p.38 |
 | QL-1100NWB | Unknown | — |
 
-Consequence for TC-PJ-04 [D]: Tusj always requests compression. Two Tusj-relevant models differ:
-**QL-700 has no compression**, while QL-820NWB has it.
+For the driver’s current model support and application options, see
+[model capabilities](model-capabilities.md) and the [compression options](../../user/api.md#compression).
 
-**Decision D4-CMP:** compression is *disabled*, *preferred* or *required*.
-
-- *Preferred* (the Tusj-compatible setting) uses TIFF where §4.3 documents support. Otherwise
-  it falls back to uncompressed encoding, including where support is conflicting (QL-570,
-  BR-C13) or unknown (QL-1100NWB).
-- *Required* is rejected before submission on those models.
-- *Disabled* never compresses.
-
-Tusj's QL-700 printing therefore keeps working uncompressed.
-
-## 5. Two-colour printing (Q-04)
+## 5. Two-colour printing
 
 Documented **only in QL800** (QL-800/810W/820NWB). The other three references define no
 two-colour command, flag or status value [M]. The QL800 reference does not restrict two-colour
@@ -248,19 +240,19 @@ Not documented [U]:
 - Which colour (black or red) is the high-energy plane and which is the low-energy plane.
 - The media: no two-colour media appears in QL800's page-size, pin or status tables. So the
   geometry of `62red` is undocumented, and so is how the printer reports two-colour media in
-  status (BR-Q04).
+  status.
 - How to print **black-only** content on two-colour media: two-colour mode with an empty second
   plane, or ordinary `g` lines in single-colour mode. Also what happens on a mismatch in either
-  direction (TC-IM-07).
+  direction.
 - Whether compression may be combined with `w`. The compression section mentions only the `g`
   command, and QL-800 has no compression at all.
 
-Answer to Q-04: only the QL-800 series has a documented two-colour protocol. No model has
+The manufacturer references document two-colour encoding for the QL-800 series. No model has
 documented two-colour **media**. Black-only printing on `62red` needs hardware verification on a
-QL-8xx before it can be offered (BR-HW04). On every other model, `62red` has no documented
-basis (TC-IM-07: reject clearly).
+QL-8xx before it can be offered. On every other model, `62red` has no documented
+basis.
 
-## 6. Cutting (Q-06)
+## 6. Cutting
 
 | Function | Command [M] | Meaning [M] |
 |---|---|---|
@@ -269,7 +261,7 @@ basis (TC-IM-07: reject clearly).
 | Cut at end | `ESC i K`, bit 3 (`08h`), default **on** | For multi-page jobs, whether to cut after the last page |
 
 Model restrictions in V6 [M] (p.5, p.20–21), with conflicts between the job-data list and the
-command headings (BR-C14):
+command headings:
 
 | Model | Auto cut | Cut every *n* | Cut at end |
 |---|---|---|---|
@@ -281,26 +273,17 @@ command headings (BR-C14):
 
 The newer references put no model restriction on these commands [M].
 
-Mapping Tusj behaviour to commands [D]:
-
-- "Cut after each copy or label" (TC-PJ-02) is auto cut on, every 1 label.
-- "No cut" (TC-PJ-07) is auto cut off.
-- "Cut only at the end" (TC-PJ-07) is auto cut off with cut-at-end on, **or** auto cut on with
-  *n* = the page count. The references do not say whether cut-at-end acts when auto cut is off
-  [U] (BR-Q10).
-
-Physical cutter presence is not stated as a hardware capability anywhere. It is implied only by
-which models accept the auto-cut command [D]. TC-PJ-03 ("reject cut where there is no cutter")
-can be implemented from the documentation for **QL-500 only**. For the others, documented
-command support stands in for cutter presence until hardware confirms it (BR-HW05). Half-cut,
-cut position and cut-after-feed amounts are not defined in any of the four references.
+Prent uses the documented cut controls to select no cutting, cutting after
+each label, interval cutting, or cutting at the end of the job. See
+[model-specific cutting limitations](model-capabilities.md) and
+[print options](../../user/user-guide.md#choose-printing-options).
 
 ## 7. High-resolution mode
 
 `ESC i K` bit 6 (`40h`): 600 dpi along the feed, 300 dpi across [M]. V6 limits it to
 QL-570/580N/700. The newer references do not restrict it, except that QL1100's resolution
-section lists 300 × 300 only (BR-C06). The references do not document lengths, margins or raster
-counts in this mode (BR-Q06). Tusj does not use it.
+section lists 300 × 300 only. The references do not document lengths, margins or raster
+counts in this mode. Prent emits 300 × 300 dpi raster jobs.
 
 ## 8. Multi-page jobs and copies
 
@@ -310,16 +293,15 @@ counts in this mode (BR-Q06). Tusj does not use it.
   n9 = 0 on the first page and 1 on later pages, and its own raster count.
 - Pages end with `0C`. The last page ends with `1A`.
 - No reference defines a native copy count. Copies are printed as repeated pages [D, from the
-  absence in all four references]. This fits TC-PJ-01: *N* copies are *N* pages in one
-  submission.
+  absence in all four references]. Prent repeats each label within one submission.
 - `ESC i A` with auto cut decides how many pages pass between cuts (§6).
 - The references show the host waiting for a page's completion status before sending the next
   page over USB and serial (QL800 §1 p.8, flow charts §5.1, p.40). The network flow shows no
-  waiting (status-and-transports.md §4). Whether a whole multi-page job may be written to USB in
-  one burst, without reading status between pages, is not stated [U] (BR-Q11). It matters for
-  TC-PJ-01 and TC-ST-04.
+  waiting. See [how Prent reads status during USB transmission](status-and-transports.md#7-implementation-in-prent).
 
-## 9. Reference per-page sequence (Q-15)
+<a name="9-reference-per-page-sequence-q-15"></a>
+
+## 9. Reference per-page sequence
 
 The order in which the references list the control codes, per family [M] (V6 p.5; QL600 p.10;
 QL800 p.9–10; QL1100 p.9–10). No reference says the order is mandatory [U]:
@@ -345,4 +327,4 @@ them explicitly in every job, because it cannot know what another host set befor
 marking one, and does not say how long the setting lasts. `ESC @` is described only as
 "Initializes mode settings" (QL800 p.28). Whether initialisation selects no compression is
 therefore not documented [U]. Prent sends `M 00` in every job where the reference defines `M`
-(P25-CMP), and `M 02` in its place when the job is compressed (P33-CMP, issue #33).
+and `M 02` in its place when the job is compressed.

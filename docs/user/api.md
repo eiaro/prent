@@ -69,7 +69,7 @@ so drivers give them per model and media as a `PrintableArea`.
 
 ### Model/media compatibility
 
-Maintainer decision, 2026-12-05:
+Drivers apply these rules when resolving a model and media combination.
 
 | Disposition of the combination | Result |
 |---|---|
@@ -77,9 +77,7 @@ Maintainer decision, 2026-12-05:
 | `Support.UNSUPPORTED` | rejected: `IncompatibleMediaError`, `support = UNSUPPORTED` |
 | `Support.UNKNOWN` | rejected by default: `IncompatibleMediaError`, `support = UNKNOWN` |
 
-There is no override. A future *explicit* override for unknown combinations may be added. It
-must never bypass known physical constraints or missing critical protocol parameters. An
-identifier the driver does not know at all is a different case. The driver raises
+The SDK offers no override. For an unrecognised identifier, the driver raises
 `UnknownModelError` or `UnknownMediaError` before it applies this rule.
 
 ## Print options
@@ -152,8 +150,8 @@ against white, converting to `"L"`, applying τ) is in `prent.imaging`; see
 | `UNKNOWN` | `INTERRUPTED`, `COMPLETED` | optional |
 
 When an error is given, its `submission` must equal the result's. Neither `SENT` nor a
-completed transmission is evidence of physical printing (D4-PRT, MG-05). `FAILED` after data
-was transmitted may still mean that some labels were printed.
+completed transmission confirms physical printing. A job can print some labels before returning
+`FAILED`. See [print outcomes and submission state](user-guide.md#read-status-and-print-results).
 
 `InvalidPrintResultError` derives from both `PrentError` and `ValueError`. It signals a
 programming error in the code that builds the result, normally a driver. It is not an
@@ -307,7 +305,6 @@ it every value is `UNKNOWN` (or `UNSUPPORTED` when the model's `status_reporting
 driver claiming support its model lacks raises `DriverContractError`. Driver contract version 1
 is unchanged.
 
-
 ## Exceptions
 
 ```text
@@ -346,7 +343,7 @@ PrentError                        .submission is always NOT_STARTED for the clas
   have printed.
 - **Distinct failures.** Printer errors and transport errors are separate branches.
 - **Naming.** The connection error is called `TransportConnectionError` so that it does not
-  shadow the built-in `ConnectionError`. The maintainer approved this name on 2026-12-05.
+  shadow the built-in `ConnectionError`.
 - **Driver defects.** `DriverContractError` reports a programming error in a driver, detected
   by the facade. Its `submission` says whether the job may have printed. It is raised, never
   returned in a result.

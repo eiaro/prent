@@ -14,18 +14,18 @@ for the models it lists. Its identifier names that implementation, not a manufac
 - one driver may serve models from several manufacturers that implement the same language.
 
 The identifier is lowercase ASCII, `[a-z][a-z0-9_]*`, stable across releases and compared
-exactly. Name the protocol the driver speaks, not the vendor (decision 31). The Brother QL
-raster driver will be `brother_ql_raster`. Names such as `zpl`, `epl`, `ipl`, `fingerprint`,
+exactly. Name the protocol the driver speaks, not the vendor. The Brother QL
+raster driver uses `brother_ql_raster`. Names such as `zpl`, `epl`, `ipl`, `fingerprint`,
 `tspl`, `brother_escp` and `brother_ptemplate` illustrate the rule for future drivers; none of
 them is registered or implemented. Application-specific names (for example Tusj's
 `brother_ql` configuration value) are mapped by the application, not by Prent.
 
 ## Before you write code
 
-Read [provenance.md](../provenance.md). Protocol code must come from manufacturer documentation or
+Read [source provenance policy](../provenance.md). Protocol code must come from manufacturer documentation or
 other independently obtained factual specifications. Do not copy, translate or use as a
 template code from GPL printer libraries. Record your references in
-[protocol-references.md](../reference/protocol-references.md), and describe models only from established
+[manufacturer protocol references](../reference/protocol-references.md), and describe models only from established
 specifications: an unknown capability is `Support.UNKNOWN`, never `SUPPORTED`.
 
 ## The contract
@@ -65,7 +65,7 @@ class ExampleDriver:
 |---|---|---|
 | `identifier` | no | Stable driver identifier |
 | `contract_version` | no | The contract version the driver implements. Must equal `DRIVER_CONTRACT_VERSION` |
-| `models()` | no | Supported model profiles, in a stable, documented order, unique identifiers (TC-ID-06) |
+| `models()` | no | Supported model profiles, in a stable, documented order, unique identifiers |
 | `media()` | no | Every media the driver knows, in a stable, documented order, unique identifiers |
 | `resolve(model, media)` | no | Validate the combination; return a `PrintTarget` with its printable area |
 | `prepare(target, image, options)` | no | Validate options and image, prepare and encode; return a `PreparedJob` |
@@ -79,8 +79,8 @@ dependencies installed.
 
 ### Thread safety and state
 
-Prent may call one driver object from several threads at once, for different printers
-(TC-CN-10). Keep no per-job or per-connection state on the driver. Open each connection inside
+Prent may call one driver object from several threads at once, for different printers.
+Keep no per-job or per-connection state on the driver. Open each connection inside
 `submit`, `test_connection` or `query_status`, and close it before returning.
 
 ### Errors
@@ -91,10 +91,10 @@ Raise `PrentError` subclasses for known failures, and chain the underlying excep
 - `resolve` raises `UnknownModelError` for an identifier it does not know at all,
   `UnsupportedModelError` for a known model it does not support, `UnknownMediaError` for an
   unknown media, and `IncompatibleMediaError` (through `require_media_compatible`) for a known
-  media that the model cannot use or that has not been verified on it (TC-ID-05, TC-ID-08).
+  media that the model cannot use or that has not been verified on it.
 - `prepare` raises `InvalidPrintOptionsError`, `UnsupportedCapabilityError` (through
   `require_supported` and `resolve_compression`) and `ImageValidationError`. Reject what the
-  model cannot do; never ignore an option silently (TC-PJ-03).
+  model cannot do; never ignore an option silently.
 - Errors without a `submission` argument (configuration, capability, option, image and
   prepared-job errors) mean *nothing was sent*. Raise them only before any job data is
   transmitted.
@@ -107,7 +107,7 @@ Raise `PrentError` subclasses for known failures, and chain the underlying excep
 - `model` is the `ModelProfile` whose identifier equals the requested one;
 - `media` is the `Media` whose identifier equals the requested one;
 - `printable_area` is the raster area in dots for this model **and** media, from documented dot
-  values (TC-MD-05). It has a length for fixed-length media and none for continuous media, and
+  values. It has a length for fixed-length media and none for continuous media, and
   its width cannot exceed the model's `max_print_width_dots`.
 
 Prent rejects a target for a different model or media with `DriverContractError`.
@@ -123,17 +123,17 @@ PreparedJob(
     target=target,  # exactly the target passed in
     options=options,  # exactly the options passed in
     geometry=JobGeometry(width_dots, length_dots),  # effective raster size of one label
-    image=prepared_image,  # a new preview object, never `image` itself (TC-IM-08)
+    image=prepared_image,  # a new preview object, never `image` itself
     payload=encoded,  # the complete encoded job, exactly `bytes`
 )
 ```
 
 Rules:
 
-- **Deterministic.** Identical inputs give identical output (TC-IM-06).
+- **Deterministic.** Identical inputs give identical output.
 - **Complete and authoritative.** Put the whole encoded job in `payload`, as exactly `bytes`
   (not `bytearray`, `memoryview` or a subclass; `PreparedJob` rejects them). `submit` transmits
-  `payload` and must never read `job.image`, prepare or encode again (TC-IM-10).
+  `payload` and must never read `job.image`, prepare or encode again.
 - **Independent of the input.** Encode from the input image during `prepare`, so that a caller
   changing that image afterwards cannot change the job. Return a **new** preview object, never
   the caller's `image`: the facade rejects that with `DriverContractError`, because a later
@@ -141,11 +141,11 @@ Rules:
 - **Effective geometry.** `geometry` is what will actually be printed: after padding, at the
   model's resolution. `PreparedJob` rejects a width larger than the printable width, a length
   longer than a fixed-length label, and a continuous length outside the model's minimum and
-  maximum (TC-MD-04).
-- **Feed and margins are yours.** There is no universal feed or margin field (decision 21).
+  maximum.
+- **Feed and margins.** See the public [print options](../user/api.md#print-options)
+  for driver-specific feed and margin requests.
   Resolve feed, margins and offsets from your model and media data. If your language has a
   configurable margin, validate the requested value in `prepare` and encode it in `payload`.
-  TC-MD-02 (exposing the feed to applications) is still open.
 - **Shallow versus deep immutability.** The job object is shallowly immutable, `payload` is
   deeply immutable, and `image` may be mutable (for example a Pillow image). Prent does not copy
   it; changing it in place changes only the preview.
@@ -157,7 +157,7 @@ The type of `image` is defined by the driver. Prent's own image preparation uses
 ### Reusing Prent's monochrome conversion
 
 A driver that prints thresholded monochrome raster data can reuse `prent.imaging`
-(`pip install "prent[image]"`, decision 48) instead of writing its own conversion:
+(`pip install "prent[image]"`) instead of writing its own conversion:
 
 - `check_image(image)` validates a Pillow input (supported modes, one frame, not empty);
 - `to_monochrome(image, threshold)` composites transparency over white, takes Pillow's `"L"`
@@ -168,7 +168,7 @@ A driver that prints thresholded monochrome raster data can reuse `prent.imaging
 Keep your geometry rules (printable width, length limits, where padding goes) in your driver,
 and check the image's size before converting it. Import Pillow lazily, as `prent.imaging` does,
 so that importing your driver works without it. The Brother QL preparation
-(`prent.drivers.brother_ql_raster.prepare_image`, decision 49) is an example: it validates the
+(`prent.drivers.brother_ql_raster.prepare_image`) is an example: it validates the
 documented geometry, converts, pads and returns a `PreparedImage` that owns its pixels. It does
 not align the content on the print head; that is part of encoding.
 
@@ -178,8 +178,8 @@ not align the content on the print head; that is part of encoding.
 equals the printer's (same driver identifier, model profile and capabilities including
 resolution, media and printable area). Check that `payload` has the form your driver produces.
 
-Transmit the job **once**. Never reconnect and resend after transmission may have begun
-(TC-CN-09). Report what you can honestly establish:
+Transmit the job **once**. Never reconnect and resend after transmission may have begun. Report the
+[outcome supported by the available evidence](../user/api.md#outcomes-and-results):
 
 | Situation | Do this |
 |---|---|
@@ -212,16 +212,15 @@ Prent also normalises what you raise, as a safety net:
   it as an unknown outcome; avoid it by catching your expected operational failures and
   reporting them as described above.
 
-Copies are part of the job and are transmitted as one submission (TC-PJ-01). Per-copy outcome
+Copies are part of the job and are transmitted as one submission. Per-copy outcome
 reporting is not part of contract version 1.
 
 ## Using transports in submit
 
-Drivers talk to printers only through the transport contract
-([transport-development.md](transport-development.md)). Take a `TransportFactory` and
+Drivers talk to printers through the [transport contract](transport-development.md#the-contract). Take a `TransportFactory` and
 `TransportTimeouts` as constructor arguments, so that tests can inject
 `MockTransportFactory` (dependency injection). Keep no transport on the driver object: create
-one per hardware operation (decision 26) and use it once.
+one per hardware operation and use it once.
 
 ```python
 from prent import PreparedJob, PrintOutcome, PrintResult, SubmissionState, TransportError
@@ -262,7 +261,7 @@ class ExampleDriver:
 Rules:
 
 - **Parse in the driver.** `Printer` passes the connection string verbatim and does not parse
-  it (decision 40). Accept only the schemes your driver can serve; reject others with
+  it. Accept only the schemes your driver can serve; reject others with
   `ConfigurationError` before creating a transport.
 - **One `Transmission` per submission, for every write and read of the job.** It continues
   partial writes, never resumes after a failed write, and gives each error the job's
@@ -273,7 +272,7 @@ Rules:
   Returning `UNKNOWN` with `COMPLETED` after a failed status read is correct: everything was
   sent, completion is unknown.
 - **Read only when it is supported.** Check `transport.capabilities.reading` (or the model's
-  `status_reporting`) *before* sending. A write-only transport gives `SENT` (D4-SENT).
+  `status_reporting`) *before* sending. A write-only transport gives `SENT`.
   `transmission.read` on a transport that cannot be read raises `DriverContractError` once job
   data may have been sent.
 - **Assemble messages from partial reads.** `read(n)` may return fewer than `n` bytes. Keep a
@@ -294,11 +293,10 @@ create a transport, open and close it (`with transport: pass`), and transmit no 
 Condition codes are stable, machine-readable identifiers that you define and document. Prent
 calls `query_status` only when the model's `status_reporting` is `SUPPORTED`. Raise
 `UnsupportedCapabilityError` when status cannot be read over the given connection (for example
-over a write-only transport; TC-ST-08). Use `require_readable(transport)`, which raises that
+over a write-only transport). Use `require_readable(transport)`, which raises that
 error for a transport whose `reading` is not `SUPPORTED`. Call it **after** `open()`: a transport
 may report `reading` as `UNKNOWN` until it is open and refine it once when `open()` succeeds
-(the USB transport does; decision 43). Before sending job data, check readability the same way
-if the submission needs to read.
+(see [readability after opening](transport-development.md#capabilities)). Check readability the same way before a submission that needs to read.
 
 `PrinterStatus` also takes keyword-only `state` (`PrinterState`), `media` (`ReportedMedia`),
 `notices` (conditions that are not errors) and `raw` (the undecoded message, for diagnostics);
@@ -307,8 +305,7 @@ reference does not define, as a condition: never drop one silently.
 
 ### Effective status support (optional member)
 
-A driver may also provide `status_capabilities(target, connection) -> StatusCapabilities`
-(issue #43). It is **not** part of the `Driver` protocol, so contract version 1 is unchanged and
+A driver may also provide `status_capabilities(target, connection) -> StatusCapabilities`. It is **not** part of the `Driver` protocol, so contract version 1 is unchanged and
 drivers without it stay valid; `Printer.status_capabilities()` then reports every value as
 `UNKNOWN` (`UNSUPPORTED` if the model's `status_reporting` is). If you provide it:
 
@@ -327,13 +324,13 @@ Reading status after a job: read through the job's `Transmission`, so read error
 job's submission state, and bound the whole wait with your own monotonic deadline: a read
 timeout bounds one read only. Never attribute status that arrived before your job to it. The
 Brother driver sends a status request before the job and discards everything queued before
-the reply (architecture decision 58).
+the reply.
 
 Reading status while a job is being sent: send the payload in parts with
 `Transmission.send(size)` and, between them, call `Transmission.poll(max_bytes, timeout)`
 with a short `timeout`; it returns `b""` when nothing arrived. Check `Transmission.can_poll`
 first: only transports that implement `PollableTransport` can be polled, and a driver must
-still work without it (decision 59). Never resend a part, and keep reading and writing on one
+still work without it. Never resend a part, and keep reading and writing on one
 thread.
 
 ## Registering a driver
@@ -409,8 +406,8 @@ deprecation policy for third-party drivers is planned for v1.0.0 (ROADMAP).
   `written`, `received` and `calls`, and that the factory was called once (no reconnect).
   `tests/support/transport_drivers.py` and `tests/integration/test_transport_submission.py`
   show the pattern with a fictional protocol.
-- Hardware tests are opt-in (`-m hardware`), need explicit printer selection and are recorded in
-  [hardware-verification.md](../archive/brother-ql/hardware-investigations.md).
+- [Hardware tests](testing.md#optional-hardware-smoke-test) require explicit printer selection.
+  Record results under [hardware verification](../reference/hardware-verification.md).
 
 Prent's own tests use the fake drivers in `tests/support/fake_drivers.py` as a pattern. They
 are fictional and encode no real protocol.
