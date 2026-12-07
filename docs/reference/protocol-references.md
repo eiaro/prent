@@ -4,21 +4,9 @@ Every protocol behaviour implemented in Prent must trace to an entry here. Recor
 document, its revision, where it was obtained and which models it covers. Do not record a
 document as reviewed until someone has actually read it for the relevant behaviour.
 
-## Status
-
-Brother QL raster documentation was reviewed for issue #4 on 2026-12-05. The findings are in
-[protocols/brother/](protocols/brother/README.md). They were approved by the maintainer on
-2026-12-05. Functional values from these references may be used in code and fixtures under
-[provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces).
-Brother has not licensed or endorsed Prent. Implemented from these references so far (issue #19):
-the model and media values for QL-700 (`BRO-QL-V6`) and QL-820NWB (`BRO-QL800-R101`) with seven
-media, in `src/prent/drivers/brother_ql_raster/`, each citing its reference and page. Issue #23
-adds uncompressed single-page raster encoding for continuous media on those two models
-(`commands.py`, `raster.py`, `job.py`), from the command values summarised in
-[raster-protocol.md](protocols/brother/raster-protocol.md); raster orientation is not
-established (BR-HW01). Status decoding and execution are not implemented yet. Issue #27 adds the
-black-box reference dataset below as test evidence; no runtime value comes from it yet. On its
-evidence the maintainer decided the raster orientation rule `H-RLM` (D27-ORI).
+Prent uses the sources below for Brother QL raster encoding, status decoding,
+and USB transport behavior. See the [driver reference](brother-ql/README.md)
+and [source provenance](../provenance.md) for implementation scope and terms.
 
 ## Entry format
 
@@ -36,9 +24,9 @@ evidence the maintainer decided the raster orientation rule `H-RLM` (D27-ORI).
 ## Brother QL
 
 Detailed findings, per model family and media, are in
-[protocols/brother/](protocols/brother/README.md). Only the reference register is kept here.
+the [Brother QL implementation reference](brother-ql/README.md).
 All documents were retrieved on 2026-12-05 from `download.brother.com` and are **not** committed
-(usage conditions: [protocols/brother/README.md](protocols/brother/README.md#usage-conditions-of-the-documents-summary-not-legal-advice)).
+(usage conditions: [Brother document usage conditions](../archive/brother-ql/protocol-research-index.md#usage-conditions-of-the-documents-summary-not-legal-advice)).
 
 ### Primary references (raster)
 
@@ -49,8 +37,8 @@ All documents were retrieved on 2026-12-05 from `download.brother.com` and are *
 | `BRO-QL800-R101` | Software Developer's Manual – Raster Command Reference | Version 1.01 (© 2016) | <https://download.brother.com/welcome/docp100278/cv_ql800_eng_raster_101.pdf>, 2026-12-05 | QL-800/810W/820NWB | `66c4949f4a3080d9fa5b0a65518d19457c5d58d04c9bcd83d77b48bbc27fefbf` | Condition of Use (p.3) | Full read, as above, plus two-colour commands |
 | `BRO-QL1100-R100` | Software Developer's Manual – Raster Command Reference | Version 1.00 (© 2017; support-site date 2018-02-16) | <https://download.brother.com/welcome/docp100366/cv_ql1100_eng_raster_100.pdf>, 2026-12-05 | QL-1100/1110NWB/1115NWB | `efb9711a2d9be5d82ced9ba11e424c3243bf61830d108ff2a5798df2fd41cce7` | Condition of Use (p.3) | Full read, as above |
 
-Applicability of the 19 Tusj model identifiers: [models-and-media.md §2](protocols/brother/models-and-media.md#2-model-to-reference-applicability-matrix-19-identifiers).
-`QL-1100NWB` is covered by **no** reference (BR-Q01).
+See [manufacturer reference coverage by model](../archive/brother-ql/model-and-media-investigation.md#2-model-to-reference-applicability-matrix-19-identifiers) for the candidate catalogue.
+`QL-1100NWB` is covered by **no** reference.
 
 ### Future-protocol references (registered, not analysed)
 
@@ -62,35 +50,35 @@ Applicability of the 19 Tusj model identifiers: [models-and-media.md §2](protoc
 
 ### Supplementary manufacturer sources
 
-Official Brother web pages, used under decision 5 to fill factual gaps in a bounded way. They
+Official Brother web pages supplement the command references under the [manufacturer documentation policy](../provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces). They
 are not command references. Each was read once on 2026-12-05.
 
 | ID | Page | URL | Used for |
 |---|---|---|---|
 | `BRO-WEB-QL800-SUPPLIES` | Consumables & Accessories, QL-800 | <https://support.brother.com/g/b/colist.aspx?c=eu_ot&cao=tcdk&lang=en&prod=lpql800euk> | DK-22251 description (models-and-media §3.1) |
 | `BRO-WEB-FAQ-2COLOUR` | FAQ "2-colour Printing is not possible." (`faqp00100320_000`, dated 18/03/2026; related models QL-800, QL-810W/810Wc, QL-820NWB/820NWBc) | <https://support.brother.com/g/b/faqend.aspx?c=gb&faqid=faqp00100320_000&lang=en&prod=lpql820nwbeuk> | Two-colour model scope and restrictions (raster-protocol §5) |
-| `BRO-WEB-FAQ-EDLITE` | FAQ "Printing is not possible. (P-touch Editor5.3 for Mac)" (`faqp00000659_005`, dated 13/11/2020) | <https://support.brother.com/g/b/faqend.aspx?c=eu_ot&faqid=faqp00000659_005&lang=en&prod=lpql700euk> | Editor Lite lamp and button (status-and-transports §3.3) |
-| `BRO-WEB-QL820NWB-SPEC` | Specifications, QL-820NWB | <https://support.brother.com/g/b/spec.aspx?c=as_ot&lang=en&prod=lpql820nwbeas> | Head, resolution, interfaces, cutter (models-and-media §2) |
+| `BRO-WEB-FAQ-EDLITE` | FAQ "Printing is not possible. (P-touch Editor5.3 for Mac)" (`faqp00000659_005`, dated 13/11/2020) | <https://support.brother.com/g/b/faqend.aspx?c=eu_ot&faqid=faqp00000659_005&lang=en&prod=lpql700euk> | [Editor Lite lamp and button](brother-ql/status-and-transports.md#33-mass-storage-mode-and-editor-lite) |
+| `BRO-WEB-QL820NWB-SPEC` | Specifications, QL-820NWB | <https://support.brother.com/g/b/spec.aspx?c=as_ot&lang=en&prod=lpql820nwbeas> | Head, resolution, interfaces and cutter |
 
 Seen on Brother's support site but not retrieved: QL-1100-series *ESC/P Command Reference* 1.00
-and *P-touch Template Command Reference* 1.00 (URLs in the README).
+and *P-touch Template Command Reference* 1.00 (see [archived future-protocol sources](../archive/brother-ql/protocol-research-index.md#future-protocol-references-registered-only)).
 
-### Questions from M1 planning, and where they are answered
+### Technical topics
 
 | Question | Answered in |
 |---|---|
-| Print-head width in dots and resolution, per model | models-and-media §1–2 |
-| Raster line length and alignment, per model | models-and-media §1, §6.2; raster-protocol §3 (orientation open, BR-C03) |
-| Minimum and maximum print length | models-and-media §2, §6.5 |
-| Compression modes supported, per model | raster-protocol §4.3 |
-| Two-colour raster encoding | raster-protocol §5 (QL-800 series only; media undocumented) |
-| Status packet layout and error bits | status-and-transports §1 |
-| QL-800-series USB behaviour, Editor Lite, status differences | status-and-transports §1, §3.3 (Editor Lite undocumented) |
-| USB vendor/product identifiers | status-and-transports §3.1 |
+| Print-head width in dots and resolution, per model | [model families and reference applicability](../archive/brother-ql/model-and-media-investigation.md#1-reference-families) |
+| Raster line length and alignment, per model | [documented pin layouts](../archive/brother-ql/model-and-media-investigation.md#6-geometry) and [raster alignment](brother-ql/raster-protocol.md#33-raster-alignment) |
+| Minimum and maximum print length | [documented media geometry and print lengths](../archive/brother-ql/model-and-media-investigation.md#6-geometry) |
+| Compression modes supported, per model | [compression support per model](brother-ql/raster-protocol.md#43-compression-support-per-model) |
+| Two-colour raster encoding | [two-colour commands and limitations](brother-ql/raster-protocol.md#5-two-colour-printing) |
+| Status packet layout and error bits | [status packet fields](brother-ql/status-and-transports.md#1-status-packet) |
+| QL-800-series USB behaviour, Editor Lite, status differences | [status packet fields](brother-ql/status-and-transports.md#1-status-packet) and [Editor Lite modes](brother-ql/status-and-transports.md#33-mass-storage-mode-and-editor-lite) |
+| USB vendor/product identifiers | [USB vendor and product IDs](brother-ql/status-and-transports.md#3-usb) |
 
 ## USB
 
-Standards used by the USB transport (`src/prent/transports/usb.py`, issue #17). The transport
+Standards used by the USB transport (`src/prent/transports/usb.py`). The transport
 uses only the interface class, subclass and protocol codes and the bulk-endpoint requirements
 below; it implements no printer command.
 
@@ -106,22 +94,21 @@ defines them (`usb.util.ENDPOINT_TYPE_BULK`, `usb.util.ENDPOINT_IN`).
 
 ## Black-box reference dataset
 
-Observations of what official Brother drivers emit, made in Prent's private laboratory (issue
-#27). They are evidence class [B]: neither a manufacturer specification nor hardware
+Prent’s private laboratory recorded what official Brother drivers emit. They are evidence class [B]: neither a manufacturer specification nor hardware
 verification. Review, provenance and regeneration:
-[protocols/brother/blackbox-reference.md](protocols/brother/blackbox-reference.md).
+[black-box dataset review](../archive/brother-ql/blackbox-reference.md).
 
 | ID | Fixture | Content | Produced by | Schema | SHA-256 | Reviewed for |
 |---|---|---|---|---|---|---|
-| `PRENT-LAB-BB1` | `tests/fixtures/brother_ql/blackbox/observations.json` | 624 conformant observations (417 baseline geometry, 153 functional, 54 multi-page) of 12 official Brother Linux driver sets: QL-550/570/580N/650TD/700/1050/1060N/800/810W/820NWB/1100/1110NWB | `prent-lab`, `make reference` → `exports/prent-ci/observations.json`, exported 2026-12-06 | 1, `review_required: true` | `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf` | Every observation against the pin tables, die-cut lengths, compression support and decisions in `protocols/brother/`; BR-C21 (resolved by D27-ORI), BR-C22 to BR-C26 |
+| `PRENT-LAB-BB1` | `tests/fixtures/brother_ql/blackbox/observations.json` | 624 conformant observations (417 baseline geometry, 153 functional, 54 multi-page) of 12 official Brother Linux driver sets: QL-550/570/580N/650TD/700/1050/1060N/800/810W/820NWB/1100/1110NWB | `prent-lab`, `make reference` → `exports/prent-ci/observations.json`, exported 2026-12-06 | 1, `review_required: true` | `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf` | The [dataset review](../archive/brother-ql/blackbox-reference.md#5-dispositions) records comparisons with pin tables, die-cut lengths and compression support, including discrepancies. |
 
 No raw capture, command stream or driver material is committed; captures appear only as SHA-256
-digests. Driver package versions are recorded in the laboratory, not here (V-6).
+digests. Driver package versions are recorded in the laboratory.
 
 ## Captured traffic
 
-Captured protocol traffic may confirm or supplement documented behaviour, under the fixture
-rules in [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures). A capture
+Captured protocol traffic may confirm or supplement documented behaviour, under the
+[captured traffic provenance rules](../provenance.md#3-captured-protocol-traffic-as-test-fixtures). A capture
 does not replace a documentation reference: where behaviour is observed only in captures,
 record it here as *observed, undocumented* together with the model and firmware.
 

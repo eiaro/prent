@@ -1,6 +1,7 @@
 """Brother QL orientation diagnostics for BR-HW01 (issue #23; D4-ORI).
 
-The patterns are Prent's own design (docs/hardware-verification.md). The expected bytes are
+The patterns are Prent's own design (docs/archive/brother-ql/hardware-investigations.md). The
+expected bytes are
 worked out by hand from the documented 62 mm pin layout (12 / 696 / 12: whole data bytes 2 to
 87 lie in the print area) and the 29 mm layout (408 / 306 / 6). They are arithmetic under
 named hypotheses: these tests show that each payload carries the intended marks, not how the
@@ -258,7 +259,7 @@ def test_unknown_pattern_and_unencodable_combinations_are_rejected() -> None:
 
 
 def test_documented_send_once_procedure_with_the_mock_transport() -> None:
-    """The procedure in docs/hardware-verification.md, with a mock instead of a printer: one
+    """Exercise the archived BR-HW01 procedure with a mock instead of a printer: one
     transport, one Transmission, the payload written once and nothing else."""
     payload = diagnostic_payload(
         "QL-820NWB", "62", ORIENTATION_PATTERN, orientation=LFM, cutter=CUT_EACH_LABEL,

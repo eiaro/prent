@@ -1,5 +1,8 @@
 # Brother QL black-box reference dataset: review
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../../README.md) for current behavior.
+
 *Issue [#27](https://github.com/eiaro/prent/issues/27), 2026-12-06.* Reviewed by the agent.
 Dispositions updated for the catalogue expansion of issue
 [#29](https://github.com/eiaro/prent/issues/29) and maintainer decision D29-OEM (§13); the
@@ -8,7 +11,7 @@ The maintainer decided BR-Q18 to BR-Q21 on 2026-12-06 (§10). PV-05 (driver lice
 is still open. The dataset itself is unchanged and keeps `review_required: true`; only the
 maintainer may remove that flag.
 
-The evidence tags are those of [README.md](README.md#evidence-classes): [M] documented by the
+The evidence tags are those of [README.md](protocol-research-index.md#evidence-classes): [M] documented by the
 manufacturer, [D] derived by Prent, [H] Prent hardware observation. **[B]** was approved with
 this review (BR-Q21). It marks an observation of what an official Brother driver emits, made in
 Prent's black-box laboratory. [B] is evidence about driver output. It is not a manufacturer
@@ -21,7 +24,7 @@ Serves: BR-HW01, BR-C02, BR-C03, BR-C04; TC-IM-13, TC-PJ-01, TC-PJ-02, TC-PJ-07,
 | Item | Value |
 |---|---|
 | Fixture | `tests/fixtures/brother_ql/blackbox/observations.json` |
-| Reference ID | `PRENT-LAB-BB1` ([protocol-references.md](../../protocol-references.md#black-box-reference-dataset)) |
+| Reference ID | `PRENT-LAB-BB1` ([protocol-references.md](../../reference/protocol-references.md#black-box-reference-dataset)) |
 | Schema version | 1 |
 | Size, SHA-256 | 281 691 bytes, `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf` |
 | Producer | Prent's private black-box laboratory `prent-lab` (§2) |
@@ -114,7 +117,7 @@ Executed by `tests/protocol/test_brother_ql_blackbox.py`. All checks pass.
 | Structure | Every record has exactly its section's keys, `evidence` `B`, `hardware_verified` `false`, 64-digit lowercase SHA-256 digests, and only the values listed in §3 |
 | Counts | 417 + 153 + 54 = 624 |
 | Uniqueness | No duplicate (model, media, pattern), (model, profile, pattern) or (model, case) |
-| Completeness | Continuous pages have T01–T03, die-cut pages T01. Every functional (model, profile) has T01–T03. Every media documented for a model ([models-and-media.md §4](models-and-media.md#4-supported-model-and-media-combinations)) is observed for that model. `mirror`, `no-cut` and `quality` are observed on all 12 driver sets |
+| Completeness | Continuous pages have T01–T03, die-cut pages T01. Every functional (model, profile) has T01–T03. Every media documented for a model ([models-and-media.md §4](model-and-media-investigation.md#4-supported-model-and-media-combinations)) is observed for that model. `mirror`, `no-cut` and `quality` are observed on all 12 driver sets |
 | Internal consistency | `head_pins` is the family's head width (720 or 1296); `0 ≤ first ≤ last < head_pins`; `last − first + 1 = active_width`. Compression 2 exactly for `compressed`, `horizontal-mirror` exactly for `mirror`. Identical capture digests always carry identical observed values. Each input image belongs to one page and pattern |
 
 Findings about the export, none of which invalidates an observation:
@@ -283,7 +286,7 @@ stayed unresolved (BR-Q20). *Issue #29, D29-OEM:* BR-C02, BR-C04 and BR-C22 to B
 resolved for raster geometry from these observations; the documented values in this table
 stay on record. BR-C26 stays unknown, because V6 does not identify 103 mm media. Driver
 geometry is not taken as evidence of a physical hardware limit
-([models-and-media.md §9.4](models-and-media.md#94-raster-geometry-from-the-driver-output)).
+([models-and-media.md §9.4](model-and-media-investigation.md#94-raster-geometry-from-the-driver-output)).
 
 Deferred pages without documented pins: `90X1` has 125 / 1026 / 145, and `38x90` has the `38`
 continuous layout with length 991. A Prent identifier and a documented layout are needed
@@ -346,7 +349,7 @@ records.
 | `mirror` | Raster mirrored relative to the baseline, all 12 | Not offered: an image transformation the caller can apply to the image (AGENTS.md §12) | excluded |
 
 The drivers offer `compressed` exactly on the models whose reference documents TIFF compression
-on every interface ([raster-protocol.md §4.3](raster-protocol.md#43-compression-support-per-model-q-07)).
+on every interface ([raster-protocol.md §4.3](../../reference/brother-ql/raster-protocol.md#43-compression-support-per-model-q-07)).
 They do not offer it on QL-570 (BR-C13) or QL-650TD (serial only). A missing driver option is
 not evidence about the hardware (D27-NOINFER), so BR-C13 stays open.
 
@@ -454,7 +457,7 @@ Not in the dataset: `18`, `39x90`, `62red` and the two-colour profile (no driver
 ## 13. Catalogue expansion (issue #29)
 
 *2026-12-06.* Issue #29 implemented the geometry of every model in the dataset
-([models-and-media.md §9](models-and-media.md#9-catalogue-issue-29)), with the maintainer's
+([models-and-media.md §9](model-and-media-investigation.md#9-catalogue-issue-29)), with the maintainer's
 decisions D29-Q02 (name correspondence approved) and D29-OEM (consistent model-specific driver
 output takes precedence over conflicting documentation for raster geometry; media
 identification stays with the documentation). The dataset is unchanged and keeps

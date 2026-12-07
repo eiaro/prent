@@ -112,7 +112,7 @@ request is not job data: a job write confirmed to have transferred nothing still
 
 Pillow (``prent[image]``) is needed to prepare jobs and is imported only then; PyUSB
 (``prent[usb]``) only when a ``usb://`` transport is created. Nothing here is verified on
-hardware except as recorded in ``docs/hardware-verification.md``.
+hardware except as recorded in ``docs/reference/hardware-verification.md``.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """Brother QL status packets and print-job evidence (issue #43).
 
-Implemented from docs/protocols/brother/status-and-transports.md §1-§2, which summarises the
+Implemented from docs/reference/brother-ql/status-and-transports.md §1-§2, which summarises the
 manufacturer's references (V6 §4 p.13-17; QL800 p.26-31; QL1100 p.26-31). Apart from the QL-700
-observations recorded in docs/hardware-verification.md (issue #46), nothing here is verified
-on hardware (BR-HW03, BR-HW06).
+observations recorded in docs/reference/hardware-verification.md (issue #46), nothing here is
+verified on hardware (BR-HW03, BR-HW06).
 
 - :func:`decode_status_packet` checks only the print-head mark, the size and the fixed ``B``
   (bytes 0-2) and the 32-byte length; reserved and "not set" bytes are never checked (BR-Q15).
@@ -80,7 +80,7 @@ Status, and so completion evidence, is read only over USB, so this qualifies not
 a device file. A model is added only with a recorded hardware result for it:
 
 - ``QL-700``: issue #49, from the issue #25 and #47 runs and the passing smoke test of
-  2026-12-07 (docs/hardware-verification.md, "Completion qualified for QL-700 over USB")."""
+  2026-12-07 (docs/reference/hardware-verification.md, "QL-700 USB completion")."""
 
 
 class StatusType(enum.IntEnum):

@@ -3,7 +3,7 @@
 :class:`UsbTransport` moves bytes to and from one USB printer named by a
 ``usb://0xVVVV:0xPPPP[/SERIAL]`` address, using PyUSB bulk transfers. It knows no manufacturer,
 model or command language: it never interprets, frames or buffers the bytes it carries. See
-``docs/transport-development.md`` for the contract and the rules below (decision 44).
+``docs/developer/transport-development.md`` for the contract and the rules below (decision 44).
 
 Optional dependency
     PyUSB is installed with the ``prent[usb]`` extra and imported only when a transport is
@@ -108,7 +108,7 @@ _monotonic = time.monotonic
 # USB Printer Class: USB-IF "Universal Serial Bus Device Class Definition for Printing Devices",
 # version 1.1 (January 2000), sections 3.2 and 5.3 (interface descriptor): class 07h, subclass
 # 01h, protocol 01h unidirectional (bulk OUT), 02h bidirectional (bulk OUT and bulk IN), 03h
-# IEEE 1284.4. See docs/protocol-references.md.
+# IEEE 1284.4. See docs/reference/protocol-references.md.
 _PRINTER_CLASS = 0x07
 _PRINTER_SUBCLASS = 0x01
 _UNIDIRECTIONAL = 0x01

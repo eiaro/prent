@@ -1,6 +1,6 @@
 """Whole-job outcomes through the facade, a fake driver and the mock transport.
 
-Exercises the submission table in docs/driver-development.md end to end in simulation:
+Exercises the submission table in docs/developer/driver-development.md end to end in simulation:
 TC-ST-01, TC-ST-02, TC-ST-03, TC-ST-04, TC-ST-05, TC-CN-09, MG-04 to MG-06. The driver, its
 status reply and its models are fictional; this establishes the architecture, not behaviour on
 any real printer.

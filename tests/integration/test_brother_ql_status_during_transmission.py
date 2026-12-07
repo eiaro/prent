@@ -11,7 +11,7 @@ between two parts, so each group of packets below is read before a given part is
 This is simulated verification of the driver's handling. On hardware, a four-page QL-700
 interval-cut job read this way received all four completions (the smoke test of 2026-12-07,
 issue #49), and QL-700 completion over USB is now qualified (``PRINTED``). Why packets were lost
-before #47 is not established (docs/hardware-verification.md).
+before #47 is not established (docs/reference/hardware-verification.md).
 
 Requirements: TC-ST-02, TC-ST-04, TC-CN-08, TC-CN-09; D4-PRT; issue #49.
 """

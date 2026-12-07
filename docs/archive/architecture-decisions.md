@@ -1,14 +1,17 @@
 # Architecture
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../README.md) for current behavior.
+
 Status: **partly implemented**. The protocol-independent core domain model (issue
 [#7](https://github.com/eiaro/prent/issues/7)) and the driver contract, driver registry and
 `Printer` facade (issue [#9](https://github.com/eiaro/prent/issues/9)) are implemented and
 tested in simulation with fake drivers. The transport contract, connection parsing, job
 transmission tracking and the mock transport (issue
 [#11](https://github.com/eiaro/prent/issues/11)) are implemented and tested in simulation. Their
-public API is documented in [api.md](api.md), the driver contract in
-[driver-development.md](driver-development.md) and the transport contract in
-[transport-development.md](transport-development.md). The TCP, Linux device-file and USB
+public API is documented in [api.md](sdk-development-reference.md), the driver contract in
+[driver-development.md](../developer/driver-development.md) and the transport contract in
+[transport-development.md](../developer/transport-development.md). The TCP, Linux device-file and USB
 transports are implemented (issues #13, #15, #17). The Brother QL raster model and media
 catalogue is implemented as data (issue [#19](https://github.com/eiaro/prent/issues/19),
 decisions 45 to 47). Monochrome image preparation (`prent.imaging`, optional Pillow) and Brother
@@ -70,7 +73,7 @@ transport imports the optional PyUSB package only when a USB transport is constr
 
 Implemented (issue #7): configuration, capabilities, media, geometry, job options, outcomes and
 errors, as immutable, validated types. Implemented (issue #9): the driver contract, the driver
-registry and the `Printer` facade. See [api.md](api.md).
+registry and the `Printer` facade. See [api.md](sdk-development-reference.md).
 
 Modules: `support` (three-state `Support`), `capabilities`, `geometry` (resolution, rounding,
 printable area), `media`, `jobs` (options, compression, threshold, result), `outcomes` (outcome
@@ -117,7 +120,7 @@ option validation, image preparation, command encoding, job execution, status in
 and error translation. The contract allows both a stateless "encode then write" flow and a
 stateful exchange (query status, send, read status) inside one `submit` call, because printer
 languages differ. A driver identifier names a command-language implementation, not a
-manufacturer (decision 22). The contract is in [driver-development.md](driver-development.md).
+manufacturer (decision 22). The contract is in [driver-development.md](../developer/driver-development.md).
 
 Encoding is a pure function of (image, model, media, options) → bytes. Execution is the only
 part that touches a transport. Preview and print share the same preparation code so a preview
@@ -129,14 +132,14 @@ catalogue for the future `brother_ql_raster` driver (decisions 45 to 47). Module
 (physical media in millimetres), `geometry` (documented dot geometry per head family),
 `models` (core `ModelProfile` plus Brother protocol parameters), `catalog` (lookups and
 model/media validation) and `evidence` (`Unresolved`). It imports only the standard library and
-`prent.core`. See [api.md](api.md#brother-ql-raster-catalogue).
+`prent.core`. See [api.md](sdk-development-reference.md#brother-ql-raster-catalogue).
 
 Implemented (issue #21): `prent.imaging`, the printer-independent monochrome conversion of a
 Pillow image (decision 48), and `prent.drivers.brother_ql_raster.preparation`, which validates
 an image against the documented Brother geometry, pads short continuous labels and returns a
 `PreparedImage` (decision 49). The Brother package now also imports `prent.imaging`. There is
 still no driver class, no registration, no encoding, status decoding or execution. See
-[api.md](api.md#image-preparation).
+[api.md](sdk-development-reference.md#image-preparation).
 
 Implemented (issue #23): `commands` (documented raster commands as byte primitives), `raster`
 (full-head raster lines under an explicit `RasterOrientation` hypothesis), `job` (framing of
@@ -144,7 +147,7 @@ one uncompressed, single-page job on continuous media, per model) and `diagnosti
 (asymmetric BR-HW01 test patterns and identified payloads), all in the Brother package
 (decision 50). The encoder is pure: it reads a `PreparedImage`, returns `bytes`, and imports no
 transport. There is still no driver class, no registration, no production orientation, no
-status decoding and no execution. See [api.md](api.md#brother-ql-raster-encoding).
+status decoding and no execution. See [api.md](sdk-development-reference.md#brother-ql-raster-encoding).
 
 ```text
 encode_prepared_image(prepared, RasterJobSettings(orientation=H, cutter=..., printer_recovery=...))
@@ -173,7 +176,7 @@ transport. Implemented (issue #13): the TCP transport, module `tcp` (decision 41
 Implemented (issue #15): the Linux device-file transport, module `device_file` (decision 42).
 Implemented (issue #17): the USB transport over optional PyUSB, module `usb` (decisions 43
 and 44).
-The contract is in [transport-development.md](transport-development.md).
+The contract is in [transport-development.md](../developer/transport-development.md).
 
 Byte pipes with an explicit, single-use lifecycle and per-operation timeouts. They report what
 they can do (`reading`, `timeouts`), report partial writes and partial reads, and never
@@ -289,7 +292,6 @@ and compatibility review before it is added (AGENTS.md §16).
 | 58 | Brother QL status and outcome verification (below): status read over USB only; `ESC i S` before each USB job, with everything queued before its reply discarded; printer errors before the job raised `NOT_STARTED`, after it `FAILED`; completion evidence per page counted from the payload, `PRINTED` only for models verified by BR-HW06 (none); bounded waits; a broken status channel `UNKNOWN`. Core: additive `PrinterStatus` fields, `StatusCapabilities`, `Printer.status_capabilities()` through an optional driver member; driver contract version 1 unchanged | Introduced in issue #43; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 | 59 | Status during job transmission (below): an optional `PollableTransport` protocol (`poll(max_bytes, timeout)`, `b""` when nothing arrived) implemented by the USB and mock transports, with `Transmission.poll` and `can_poll`; over USB the Brother driver writes a monitored job in consecutive parts of at most 16 KiB and reads status between them, in order; a printer error read between parts stops the transmission (`FAILED`, `INTERRUPTED`); a broken status channel stops only the reading (`UNKNOWN`, `COMPLETED`). Single-threaded; no retry; payload, TCP and device-file behaviour and driver contract version 1 unchanged | Introduced in issue #47; subject to maintainer review of its pull request and to physical retesting |
-| 60 | QL-700 completion qualified over USB (issue #49): `COMPLETION_VERIFIED_MODELS = {"QL-700"}`, so complete, consistent evidence without an error is `PRINTED` and effective `completion` is `SUPPORTED` for QL-700 over USB. Evidence rule, waits, error handling and every other model and transport unchanged; incomplete or surplus evidence `SENT`, errors `FAILED`, a broken channel `UNKNOWN`. Physical basis: issue #25/#47 runs and the smoke test PASS of 2026-12-07 (hardware-verification.md); fault injection not repeated | Maintainer decision in issue #49; subject to review of its pull request |
 
 ### Print execution contract (decision 20)
 
@@ -430,7 +432,7 @@ choice for v0.1.0:
   separate failures are not the same result.
 
 This is a **known API limitation** (maintainer decision, 2026-12-05): the result is immutable,
-the stored exception is not. Consequences, documented in [api.md](api.md): do not mutate the
+the stored exception is not. Consequences, documented in [api.md](sdk-development-reference.md): do not mutate the
 stored error; a stored error
 keeps its traceback (and the frames it references) alive as long as the result; re-raising it
 updates its traceback. No refactoring is planned. A serialisable error summary can be added
@@ -506,7 +508,7 @@ classifies every failure during a submission by the **job's** state:
   job's state.
 
 `Transmission` is a helper, not a requirement of driver contract version 1; drivers are
-documented to use it ([driver-development.md](driver-development.md#using-transports-in-submit)).
+documented to use it ([driver-development.md](../developer/driver-development.md#using-transports-in-submit)).
 
 ### Timeouts (decision 37, TC-CN-08)
 
@@ -575,7 +577,7 @@ documented to use it ([driver-development.md](driver-development.md#using-transp
   failure after `send()` was invoked is `INTERRUPTED`.
 - **Exports.** `TcpTransport` and `tcp_transport_factory` are exported from `prent.transports`.
 - **Closing** does not linger and is not a delivery guarantee (see
-  [transport-development.md](transport-development.md#tcp-transport)).
+  [transport-development.md](../developer/transport-development.md#tcp-transport)).
 
 ### Device-file transport (decision 42)
 
@@ -612,7 +614,7 @@ Approved by the maintainer before implementation as normative requirements (2026
   `INTERRUPTED`. Certainty is never downgraded; `COMPLETED` is never reported.
 - **Closing** is not a delivery guarantee: whether the device driver completes or discards a
   transfer still in progress at close is unverified (see
-  [transport-development.md](transport-development.md#device-file-transport)).
+  [transport-development.md](../developer/transport-development.md#device-file-transport)).
 
 ### Capability refinement (decision 43)
 
@@ -1060,9 +1062,9 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   checked before each read, so at most one `read` timeout longer). A lost connection or a
   malformed or truncated packet is `UNKNOWN` with `COMPLETED`.
 - **`PRINTED` (D4-PRT).** Completion evidence gives `PRINTED` only for a model listed in
-  `COMPLETION_VERIFIED_MODELS`; for any other model it gives `SENT`, and effective
-  `completion` is `UNKNOWN`. Enabling a model is a data change backed by a recorded result.
-  The set was empty until decision 60 added the QL-700 (issue #49).
+  `COMPLETION_VERIFIED_MODELS`, which is empty until BR-HW06 records the evidence rule on
+  hardware; until then it gives `SENT`, and effective `completion` is `UNKNOWN`. Enabling a
+  model is a data change backed by a recorded result.
 - **Close failures.** A close failure after the printer's evidence established `FAILED` keeps
   that result, with a note; after `SENT` it stays `UNKNOWN` with `COMPLETED` (as in #41).
 - **Delivery certainty.** The status request is not job data. `Transmission` tracks the job's
@@ -1092,7 +1094,7 @@ simulation only.
   printing, status-and-transports.md §3.4), so the first pages of a job report completion while
   later pages are still being sent. If the device keeps only a limited number of unread
   packets, earlier ones are lost. This is the leading hypothesis (H1); it is **not established**
-  (see [hardware-verification.md](hardware-verification.md#incomplete-completion-evidence-on-ql-700-issue-47)).
+  (see [hardware-verification.md](brother-ql/hardware-investigations.md#incomplete-completion-evidence-on-ql-700-issue-47)).
 - **Interleaved, not concurrent.** Status is read between the parts of the job on the same
   thread. A concurrent reader would keep an IN transfer pending all the time, but it would need
   threads around a transport documented as single-threaded (decision 34) and a concurrent
@@ -1135,8 +1137,7 @@ simulation only.
 - **Evidence rules unchanged.** Intermediate phase changes to receiving do not complete a job;
   completion still needs one "printing completed" per page, then the return to receiving.
   Receiving alone is never completion. Incomplete evidence is `SENT`, never `PRINTED`, and
-  `COMPLETION_VERIFIED_MODELS` stayed empty in #47 (D4-PRT; the QL-700 was added in #49,
-  decision 60, after a four-page interval-cut job received complete evidence on hardware).
+  `COMPLETION_VERIFIED_MODELS` stays empty (D4-PRT).
 - **Cost.** At most 10 ms per part while the printer is silent, plus the reads of the packets
   that arrive. Whether such gaps affect print quality in sequential printing is to be checked
   on hardware.

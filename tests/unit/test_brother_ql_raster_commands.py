@@ -1,6 +1,6 @@
 """Brother QL raster command primitives (issue #23; TC-PJ-05).
 
-Expected bytes are typed from docs/protocols/brother/raster-protocol.md §1.2, §2, §3.1 and §6,
+Expected bytes are typed from docs/reference/brother-ql/raster-protocol.md §1.2, §2, §3.1 and §6,
 independently of the implementation. They are the documented command values [M] with Prent's
 arithmetic for little-endian fields [D]; none is a captured or hardware-verified sequence.
 """

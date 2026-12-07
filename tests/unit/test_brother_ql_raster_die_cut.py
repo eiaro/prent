@@ -1,7 +1,7 @@
 """Brother QL die-cut and round label jobs (issue #35; D4-FEED, D27-NOPAD, D27-NOFEED,
 D29-OEM, D35-FEED, D35-LEN).
 
-Expected bytes are typed from docs/protocols/brother/raster-protocol.md §2 and §9 and
+Expected bytes are typed from docs/reference/brother-ql/raster-protocol.md §2 and §9 and
 models-and-media.md §6.3 and §6.4: ``ESC i z`` with media type ``0Bh``, width and length in
 millimetres and the type, width and length validity flags (V6's 29 x 90 mm example: ``0E``);
 ``ESC i d 00 00``; one raster line per dot of the label's printable length. The expected

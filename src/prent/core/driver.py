@@ -8,7 +8,7 @@ language.
 
 The contract is a structural :class:`typing.Protocol`. A driver does not inherit from a Prent
 base class; it provides the members below and declares the contract version it implements in
-:attr:`Driver.contract_version`. See ``docs/driver-development.md``.
+:attr:`Driver.contract_version`. See ``docs/developer/driver-development.md``.
 
 The core knows no manufacturer, command language or concrete transport. A driver receives the
 connection identifier verbatim and is responsible for opening its own transport.

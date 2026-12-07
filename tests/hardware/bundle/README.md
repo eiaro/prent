@@ -48,7 +48,10 @@ sh run.sh smoke
 It queries the printer, prints **one job of 4 labels with interval cutting** (2 pieces) on the
 loaded roll, evaluates the transmission, the status packets and the completion evidence, and
 ends with `SMOKE PASS` (exit status 0) or `SMOKE FAIL` with the reasons (exit status 1). PASS
-needs complete completion evidence without errors; anything else, including a printer that is
+requires a fully transmitted job with the expected API outcome and complete
+completion evidence without errors. The current harness expects `printed` for
+QL-700 over bidirectional USB and `sent` for models without qualified completion.
+Any other result, including a printer that is
 not reachable or not ready, or a `tcp://` connection (no status channel), is FAIL. If the
 printer is not idle before the job, nothing is printed.
 
@@ -132,3 +135,7 @@ On the development machine the report can be regenerated from the copied folder 
 `uv run python tests/hardware/br_hw_report.py --results <folder>`.
 
 Prent is MIT-licensed (`LICENSE`).
+
+For repository commands and recorded physical evidence, see
+[Testing](https://github.com/eiaro/prent/blob/main/docs/developer/testing.md) and
+[Hardware verification](https://github.com/eiaro/prent/blob/main/docs/reference/hardware-verification.md).

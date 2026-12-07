@@ -14,7 +14,8 @@ as possibly transmitted, and the operator must inspect the printer. One transpor
 :class:`~prent.transports.Transmission`, one ``send()``; no loop and no retry. The submission
 state, the bytes sent and any error are appended to ``br-hw01-log.jsonl``. A ``completed``
 state means the data was transmitted, not that a label printed. See
-docs/hardware-verification.md, BR-HW01 procedure. This is not a pytest module and not a CLI.
+docs/archive/brother-ql/hardware-investigations.md, BR-HW01 procedure. This is not a pytest
+module and not a CLI.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 `observations.json` holds 624 black-box observations [B] of the raster output of 12 official
 Brother Linux driver sets. The review is in
-[docs/protocols/brother/blackbox-reference.md](../../../../docs/protocols/brother/blackbox-reference.md);
+[docs/protocols/brother/blackbox-reference.md](../../../../docs/archive/brother-ql/blackbox-reference.md);
 the tests are `tests/protocol/test_brother_ql_blackbox.py`.
 
 Fixture record (provenance decision 3, [docs/provenance.md](../../../../docs/provenance.md)):
@@ -25,5 +25,5 @@ Fixture record (provenance decision 3, [docs/provenance.md](../../../../docs/pro
 
 In the laboratory, run `make reference`. It writes `exports/prent-ci/observations.json`. Copy
 that file here byte for byte and follow
-[blackbox-reference.md §2](../../../../docs/protocols/brother/blackbox-reference.md#2-provenance-and-regeneration):
+[blackbox-reference.md §2](../../../../docs/archive/brother-ql/blackbox-reference.md#2-provenance-and-regeneration):
 the fixture test fails until the new file has been reviewed and its SHA-256 recorded.

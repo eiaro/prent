@@ -2,7 +2,8 @@
 
 :class:`DeviceFileTransport` writes bytes to one Linux printer device file named by a
 ``file:///dev/usb/lpN`` address. It knows no manufacturer, model or command language: it never
-interprets, frames or buffers the bytes it carries. See ``docs/transport-development.md`` for
+interprets, frames or buffers the bytes it carries. See
+``docs/developer/transport-development.md`` for
 the contract and the rules below (decision 42).
 
 Platform

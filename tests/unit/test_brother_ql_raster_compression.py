@@ -1,7 +1,7 @@
 """Brother QL PackBits compression and compressed job framing (issue #33; TC-PJ-04, TC-PJ-05,
 TC-PJ-08; D4-CMP, BR-Q08, BR-C27).
 
-Expected bytes are typed by hand from the run rules in docs/protocols/brother/raster-protocol.md
+Expected bytes are typed by hand from the run rules in docs/reference/brother-ql/raster-protocol.md
 §4.1 and the command bytes of §1.2 (``M 02``, ``Z``). Round trips go through the independent
 decoder in tests/support/packbits_decoder.py, never through Prent's encoder. Compressed bytes
 need not match an official driver's; the decoded line must match exactly. Nothing here touches

@@ -253,7 +253,7 @@ class HardwareConfig:
         if missing:
             raise ValueError(
                 f"hardware tests need {', '.join(missing)}: name the printer explicitly "
-                "(see docs/hardware-verification.md, Hardware test suite)"
+                "(see docs/developer/testing.md)"
             )
         model = os.environ["PRENT_HW_MODEL"]
         if model not in MODELS:

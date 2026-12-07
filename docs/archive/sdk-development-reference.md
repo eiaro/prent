@@ -1,5 +1,8 @@
 # Public API: core SDK
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../README.md) for current behavior.
+
 Status: **implemented, tested in simulation (unit tests with fake drivers only)**. The domain
 model is from issue [#7](https://github.com/eiaro/prent/issues/7); the driver contract, the
 driver registry and the `Printer` facade are from issue
@@ -14,7 +17,7 @@ with orientation diagnostics from issue [#23](https://github.com/eiaro/prent/iss
 [#41](https://github.com/eiaro/prent/issues/41) ([Brother QL raster driver](#brother-ql-raster-driver)).
 It is tested in simulation; on hardware only the 62 mm QL-820NWB orientation labels have been
 printed. The API is pre-1.0 and may change; changes are recorded in
-[CHANGELOG.md](../CHANGELOG.md).
+[CHANGELOG.md](../../CHANGELOG.md).
 
 Every name below is importable from `prent`, except those in [Transports](#transports), which
 are imported from `prent.transports` and `prent.transports.mock`, those in
@@ -25,7 +28,7 @@ are imported from `prent.imaging` and `prent.drivers.brother_ql_raster`, and tho
 `prent.drivers.brother_ql_raster` and its `commands`, `raster` and `diagnostics` modules, and
 those in [Brother QL raster driver](#brother-ql-raster-driver), which are imported from
 `prent.drivers.brother_ql_raster`. The core is in `prent.core`, which imports only the standard
-library ([architecture.md](architecture.md)).
+library ([architecture.md](architecture-decisions.md)).
 
 ```python
 from prent import (
@@ -420,7 +423,7 @@ else:
 ## Driver contract
 
 `Driver` is a structural `typing.Protocol`; a driver need not inherit from it. The full contract
-and the rules for driver authors are in [driver-development.md](driver-development.md).
+and the rules for driver authors are in [driver-development.md](../developer/driver-development.md).
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -463,7 +466,7 @@ Registration in `default_registry()` affects the whole process; tests should use
 
 Imported from `prent.transports`; the mock from `prent.transports.mock`. `prent.transports`
 imports only the standard library and `prent.core`. The full contract and its rules are in
-[transport-development.md](transport-development.md). The concrete transports are TCP
+[transport-development.md](../developer/transport-development.md). The concrete transports are TCP
 ([issue #13](https://github.com/eiaro/prent/issues/13)), the Linux device file
 ([issue #15](https://github.com/eiaro/prent/issues/15)) and USB
 ([issue #17](https://github.com/eiaro/prent/issues/17)). The USB transport needs the optional
@@ -486,11 +489,11 @@ constructed.
 | `ConnectionAddress` | type alias | The union of the three |
 | `ConnectionScheme` | enum | `TCP`, `USB`, `FILE` |
 | `DEFAULT_TCP_PORT` | constant | 9100, a compatibility default (D4-9100) |
-| `TcpTransport(address, timeouts=None)` | class | Raw TCP `ReadableTransport` for a `TcpAddress`; see [TCP transport](transport-development.md#tcp-transport) |
+| `TcpTransport(address, timeouts=None)` | class | Raw TCP `ReadableTransport` for a `TcpAddress`; see [TCP transport](../developer/transport-development.md#tcp-transport) |
 | `tcp_transport_factory(address, timeouts)` | function | `TransportFactory` for `tcp://` addresses; other schemes raise `ConfigurationError` |
-| `DeviceFileTransport(address, timeouts=None)` | class | Write-only Linux `Transport` for a `DeviceFileAddress`; `ConfigurationError` on other operating systems; see [device-file transport](transport-development.md#device-file-transport) |
+| `DeviceFileTransport(address, timeouts=None)` | class | Write-only Linux `Transport` for a `DeviceFileAddress`; `ConfigurationError` on other operating systems; see [device-file transport](../developer/transport-development.md#device-file-transport) |
 | `device_file_transport_factory(address, timeouts)` | function | `TransportFactory` for `file://` addresses; other schemes, and other operating systems, raise `ConfigurationError` |
-| `UsbTransport(address, timeouts=None)` | class | USB `PollableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](transport-development.md#usb-transport) |
+| `UsbTransport(address, timeouts=None)` | class | USB `PollableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](../developer/transport-development.md#usb-transport) |
 | `usb_transport_factory(address, timeouts)` | function | `TransportFactory` for `usb://` addresses; other schemes, and a missing PyUSB, raise `ConfigurationError` |
 | `default_transport_factory(address, timeouts)` | function | `TransportFactory` that selects the TCP, USB or device-file factory from the address's scheme, without I/O (#41); the Brother driver's default |
 | `MAX_TRANSFER_SIZE` | constant | `prent.transports.usb`: 16384, the most bytes one USB `write()` or `read()` transfers |
@@ -510,7 +513,7 @@ constructed.
 keeps the original string as `identifier` and compares by it. `tcp://HOST:` (empty port) means
 port 9100, as in Tusj. The exact rules, and the three lenient Tusj forms that Prent rejects
 (approved exceptions to TC-CN-04), are in
-[transport-development.md](transport-development.md#connection-identifiers).
+[transport-development.md](../developer/transport-development.md#connection-identifiers).
 
 ```python
 from prent.transports import parse_connection
@@ -624,7 +627,7 @@ operation through `default_transport_factory` (or an injected factory):
 | Connection | Transport | Reading (transport) | Status read by the driver (issue #43) | Outcome when every byte is sent |
 |---|---|---|---|---|
 | `tcp://host[:port]` | `TcpTransport` | `SUPPORTED` | No: no documented channel (BR-HW08). Effective support `UNKNOWN` | `SENT` |
-| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | Yes, when the opened interface is bidirectional. `query` and `job_errors` `SUPPORTED`, `completion` `SUPPORTED` for QL-700 (issue #49), otherwise `UNKNOWN` | `PRINTED` on complete evidence for QL-700, otherwise `SENT`; `FAILED` on a reported printer error; `UNKNOWN` if the status channel fails |
+| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | Yes, when the opened interface is bidirectional. `query` and `job_errors` `SUPPORTED`, `completion` `UNKNOWN` | `SENT`; `FAILED` on a reported printer error; `UNKNOWN` if the status channel fails |
 | `file:///dev/usb/lpN` | `DeviceFileTransport` (Linux) | `UNSUPPORTED` | No (D4-DEV). Effective support `UNSUPPORTED` | `SENT` |
 
 | Failure | Result |
@@ -644,14 +647,14 @@ open, issue #46): when no reply arrives within the `read` timeout, the last such
 decoded and returned; a reply, when one arrives, always takes precedence. Such an answer
 therefore takes about one `read` timeout (5 s by default), even though the QL-700's error report
 arrives within milliseconds; lowering `TransportTimeouts.read` shortens it (see
-[hardware-verification.md](hardware-verification.md#ql-700-status-observations-issue-46)). A print is one
+[hardware-verification.md](brother-ql/hardware-investigations.md#ql-700-status-observations-issue-46)). A print is one
 connection in three steps:
 
 | Step | What happens | Result |
 |---|---|---|
 | Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout; without a reply, an "error occurred" packet received is the answer | An answer with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
 | The job | The payload, unchanged and once. Over a transport that can poll (`PollableTransport`, the USB transport), it is written in consecutive parts of at most 16 KiB, and the status packets that arrived meanwhile are read between the parts, each read waiting at most 10 ms (issue #47, decision 59); they count towards the job's evidence, in order | A printer error read between parts stops the transmission: the rest is not sent, and the result is `FAILED` with `INTERRUPTED` and a `PrinterError` (pages may have printed). What the printer kept of the job, and how it recovers, is not established: check `status()` before printing again. A lost connection or malformed packets between parts stop only the reading: the job is sent completely and is `UNKNOWN` with `COMPLETED`. Otherwise as before |
-| After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware (D4-PRT; the QL-700 since issue #49), otherwise `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
+| After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT, BR-HW06), so `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
 
 Error conditions (`PrinterCondition.code`), per the model's reference: `no_media`,
 `end_of_media`, `cutter_jam`, `printer_in_use`, `printer_turned_off`, `fan_error`,
@@ -690,12 +693,12 @@ TCP and device-file prints do not wait.
 
 Status: **implemented, unit-tested; not verified on hardware** (issues #19 and
 #29, decisions D19-SCOPE to D19-GEO in
-[findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05), architecture
+[findings.md §0](brother-ql/findings.md#0-maintainer-decisions-2026-12-05), architecture
 decisions 45 to 47). `prent.drivers.brother_ql_raster` holds the factual model and media data
 that the `brother_ql_raster` driver ([below](#brother-ql-raster-driver)) resolves with. The
 catalogue itself encodes nothing, opens no transport and prints nothing. Every lookup works
 on constant data, without hardware. Values come from Brother's raster references as summarised
-in [protocols/brother/](protocols/brother/README.md); each one cites its reference and page in
+in [protocols/brother/](../reference/brother-ql/README.md); each one cites its reference and page in
 the source.
 
 ```python
@@ -748,7 +751,7 @@ only: continuous `12`, `29`, `38`, `50`, `54`, `62`, `102`, `103`; die-cut `17x5
 `102x152`, `103x164`; round `d12`, `d24`, `d58`. Their dot geometry is per head family; the
 tables, the 233 supported combinations and the geometry taken from the drivers' output
 (D29-OEM) are in
-[models-and-media.md §6 and §9](protocols/brother/models-and-media.md#9-catalogue-issue-29).
+[models-and-media.md §6 and §9](brother-ql/model-and-media-investigation.md#9-catalogue-issue-29).
 The seven media of issue #19 on the 720-pin head:
 
 | Media | Printable width, dots | Pins left / print / right | Tape width / width offset | Die-cut |
@@ -883,8 +886,8 @@ continuous media for all 12 catalogued models, and on die-cut and round media fo
 ([below](#die-cut-and-round-labels-issue-35)), uncompressed or, where the model documents it,
 PackBits-compressed. Several labels and copies encode as one multi-page job
 ([below](#multi-page-jobs-and-copies-issue-37)). It performs no I/O and opens no transport. Values come from
-[raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
-listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
+[raster-protocol.md](../reference/brother-ql/raster-protocol.md); the provisional choices it needs are
+listed in [findings.md §0](brother-ql/findings.md#0-maintainer-decisions-2026-12-05)
 (issue #23 provisional choices).
 
 ```python
@@ -945,7 +948,7 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
 | `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode`, `select_compression` |
 
-The job, per model ([raster-protocol.md §1, §9](protocols/brother/raster-protocol.md#9-reference-per-page-sequence-q-15)):
+The job, per model ([raster-protocol.md §1, §9](../reference/brother-ql/raster-protocol.md#9-reference-per-page-sequence-q-15)):
 
 | Part | QL-700 | QL-820NWB |
 |---|---|---|
@@ -1010,8 +1013,8 @@ deterministic: identical inputs give identical bytes. The driver (#41) builds th
 ### Die-cut and round labels (issue #35)
 
 A die-cut or round label is one page of fixed length (architecture decision 54;
-[raster-protocol.md §2, §9](protocols/brother/raster-protocol.md#2-print-information-command-esc-i-z);
-[models-and-media.md §6.3, §6.4](protocols/brother/models-and-media.md#64-feed-margin-on-continuous-tape)):
+[raster-protocol.md §2, §9](../reference/brother-ql/raster-protocol.md#2-print-information-command-esc-i-z);
+[models-and-media.md §6.3, §6.4](brother-ql/model-and-media-investigation.md#64-feed-margin-on-continuous-tape)):
 
 | Part | Continuous | Die-cut and round |
 |---|---|---|
@@ -1038,7 +1041,7 @@ labels are encoded as the square printable area the catalogue gives.
 `encode_prepared_images(prepared, settings, *, copies=1)` and
 `encode_raster_labels(combination, labels, settings, *, copies=1)` encode several labels, each
 `copies` times, as one job (architecture decision 55; P37-PAGE;
-[raster-protocol.md §1, §8](protocols/brother/raster-protocol.md#8-multi-page-jobs-and-copies)):
+[raster-protocol.md §1, §8](../reference/brother-ql/raster-protocol.md#8-multi-page-jobs-and-copies)):
 
 ```python
 from prent.drivers.brother_ql_raster import encode_prepared_images
@@ -1147,7 +1150,7 @@ length_mm, raster_lines, first_page, flags)`, `various_mode(*, auto_cut)`,
 
 Independently designed, asymmetric test patterns for BR-HW01, encoded with the production
 encoder under a named hypothesis. Generating a payload sends nothing; the maintainer's
-procedure is in [hardware-verification.md](hardware-verification.md#br-hw01-raster-orientation-diagnostics).
+procedure is in [hardware-verification.md](brother-ql/hardware-investigations.md#br-hw01-raster-orientation-diagnostics).
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -1225,19 +1228,17 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **Brother status: USB only; `printed` for QL-700 only.** Status is read over USB only;
+- **Brother status: USB only, unverified, no `printed`.** Status is read over USB only;
   over TCP (no documented channel, BR-HW08) and the device file (D4-DEV) jobs are `sent` and
-  `status()` is rejected. Status decoding is verified in simulation, and with captured QL-700
-  packets (BR-HW03). Completion evidence is qualified on hardware for QL-700 over USB only
-  (issue #49: one passing automated run, fault injection not repeated); every other model's
-  complete evidence stays `sent`. "printing completed" can precede physical completion and a
-  later cutter jam (R-18). Errors after the
+  `status()` is rejected. Status decoding is verified in simulation only (BR-HW03). No model's
+  completion evidence is verified on hardware (BR-HW06), so no job is `printed`; "printing
+  completed" can precede physical completion and a later cutter jam (R-18). Errors after the
   job's evidence is settled, and after `completion_timeout`, are not seen. A reply to a status
   request read by another host, or left from an earlier connection, could be taken for the
   current reply; packets are assumed in order. Status packets produced while a job is being
-  sent are read between its parts (issue #47); on a QL-700 this received every completion of a
-  four-page job (issue #49), but why packets were lost before #47 is not established. Missing
-  completions leave the job `sent`, never `printed`. Bytes 3 and 4 are not compared with the
+  sent are read between its parts (issue #47); whether a printer drops packets left unread in
+  the meantime, and so whether this receives every completion, is not established on
+  hardware. Missing completions leave the job `sent`, never `printed`. Bytes 3 and 4 are not compared with the
   configured model (BR-Q16), nor the reported media with the configured media.
 - **Six documented Brother models are not implemented.** `QL-500`, `QL-560`, `QL-600`,
   `QL-710W`, `QL-720NW` and `QL-1115NWB` raise `UnsupportedModelError`; `QL-1100NWB` is

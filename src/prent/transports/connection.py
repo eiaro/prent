@@ -1,6 +1,6 @@
 """Connection identifiers: parsing and validation, without any I/O.
 
-Prent accepts the connection identifiers Tusj stores today (``docs/tusj-compatibility.md``
+Prent accepts the connection identifiers Tusj stores today (``docs/archive/tusj-compatibility.md``
 §3.4, TC-CN-01 to TC-CN-04, TC-CN-14):
 
 =================================  ===========================================================

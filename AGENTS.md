@@ -202,7 +202,7 @@ prent/
 
 This structure is a target architecture, not a requirement to create empty modules prematurely.
 Driver packages are named after the driver identifier, one package per command language
-(`docs/architecture.md`, decisions 31 and 45). Reusable, printer-independent image operations
+(`docs/archive/architecture-decisions.md`, decisions 31 and 45). Reusable, printer-independent image operations
 live in `prent.imaging`, outside `prent.core` (decision 48).
 
 ---
@@ -365,7 +365,7 @@ Transport capabilities must distinguish between:
 - Transport error reporting.
 - Resource cleanup.
 
-The USB transport selects its interface and endpoints from standard USB Printer Class descriptors, not from driver-supplied, device-specific rules (`docs/architecture.md`, decision 44).
+The USB transport selects its interface and endpoints from standard USB Printer Class descriptors, not from driver-supplied, device-specific rules (`docs/archive/architecture-decisions.md`, decision 44).
 
 Do not force printer-specific USB behavior into a generic transport.
 
@@ -636,7 +636,7 @@ Potential categories:
 - `PrinterError`
 - `InvalidPrintResultError` (also a `ValueError`; invalid or inconsistent `PrintResult` construction)
 
-The implemented hierarchy is documented in `docs/api.md`.
+The implemented hierarchy is documented in `docs/user/api.md`.
 
 Preserve original exceptions using exception chaining where appropriate.
 
