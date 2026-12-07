@@ -325,8 +325,9 @@ analysed further.
 Architecture decision 58 implements §1 and §2 in `prent.drivers.brother_ql_raster.status` and
 the driver, over USB only (§3.2; §4 and §5 unchanged: `sent`). The provisional protocol choices
 it needed are P43-REQ, P43-BUSY, P43-ERR, P43-DONE, P43-NOSYNC and P43-MEDIA in
-[findings.md](findings.md). `printed` stays unreachable until BR-HW06 (D4-PRT): the evidence of
-§2 consequence 3 is collected and reported as `sent`. Verified in simulation only.
+[findings.md](findings.md). `printed` is reported only for a model whose rule is verified
+(D4-PRT): the QL-700 over USB since issue #49 (architecture decision 60). For every other model
+the evidence of §2 consequence 3 is collected and reported as `sent`.
 
 Since issue #47 (architecture decision 59, P47-POLL, P47-STOP), status over USB is also read
 between the parts of a job while it is being sent, because the QL-700 prints while it

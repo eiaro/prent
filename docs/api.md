@@ -624,7 +624,7 @@ operation through `default_transport_factory` (or an injected factory):
 | Connection | Transport | Reading (transport) | Status read by the driver (issue #43) | Outcome when every byte is sent |
 |---|---|---|---|---|
 | `tcp://host[:port]` | `TcpTransport` | `SUPPORTED` | No: no documented channel (BR-HW08). Effective support `UNKNOWN` | `SENT` |
-| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | Yes, when the opened interface is bidirectional. `query` and `job_errors` `SUPPORTED`, `completion` `UNKNOWN` | `SENT`; `FAILED` on a reported printer error; `UNKNOWN` if the status channel fails |
+| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | Yes, when the opened interface is bidirectional. `query` and `job_errors` `SUPPORTED`, `completion` `SUPPORTED` for QL-700 (issue #49), otherwise `UNKNOWN` | `PRINTED` on complete evidence for QL-700, otherwise `SENT`; `FAILED` on a reported printer error; `UNKNOWN` if the status channel fails |
 | `file:///dev/usb/lpN` | `DeviceFileTransport` (Linux) | `UNSUPPORTED` | No (D4-DEV). Effective support `UNSUPPORTED` | `SENT` |
 
 | Failure | Result |
@@ -651,7 +651,7 @@ connection in three steps:
 |---|---|---|
 | Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout; without a reply, an "error occurred" packet received is the answer | An answer with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
 | The job | The payload, unchanged and once. Over a transport that can poll (`PollableTransport`, the USB transport), it is written in consecutive parts of at most 16 KiB, and the status packets that arrived meanwhile are read between the parts, each read waiting at most 10 ms (issue #47, decision 59); they count towards the job's evidence, in order | A printer error read between parts stops the transmission: the rest is not sent, and the result is `FAILED` with `INTERRUPTED` and a `PrinterError` (pages may have printed). What the printer kept of the job, and how it recovers, is not established: check `status()` before printing again. A lost connection or malformed packets between parts stop only the reading: the job is sent completely and is `UNKNOWN` with `COMPLETED`. Otherwise as before |
-| After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT, BR-HW06), so `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
+| After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware (D4-PRT; the QL-700 since issue #49), otherwise `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
 
 Error conditions (`PrinterCondition.code`), per the model's reference: `no_media`,
 `end_of_media`, `cutter_jam`, `printer_in_use`, `printer_turned_off`, `fan_error`,
@@ -1225,17 +1225,19 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **Brother status: USB only, unverified, no `printed`.** Status is read over USB only;
+- **Brother status: USB only; `printed` for QL-700 only.** Status is read over USB only;
   over TCP (no documented channel, BR-HW08) and the device file (D4-DEV) jobs are `sent` and
-  `status()` is rejected. Status decoding is verified in simulation only (BR-HW03). No model's
-  completion evidence is verified on hardware (BR-HW06), so no job is `printed`; "printing
-  completed" can precede physical completion and a later cutter jam (R-18). Errors after the
+  `status()` is rejected. Status decoding is verified in simulation, and with captured QL-700
+  packets (BR-HW03). Completion evidence is qualified on hardware for QL-700 over USB only
+  (issue #49: one passing automated run, fault injection not repeated); every other model's
+  complete evidence stays `sent`. "printing completed" can precede physical completion and a
+  later cutter jam (R-18). Errors after the
   job's evidence is settled, and after `completion_timeout`, are not seen. A reply to a status
   request read by another host, or left from an earlier connection, could be taken for the
   current reply; packets are assumed in order. Status packets produced while a job is being
-  sent are read between its parts (issue #47); whether a printer drops packets left unread in
-  the meantime, and so whether this receives every completion, is not established on
-  hardware. Missing completions leave the job `sent`, never `printed`. Bytes 3 and 4 are not compared with the
+  sent are read between its parts (issue #47); on a QL-700 this received every completion of a
+  four-page job (issue #49), but why packets were lost before #47 is not established. Missing
+  completions leave the job `sent`, never `printed`. Bytes 3 and 4 are not compared with the
   configured model (BR-Q16), nor the reported media with the configured media.
 - **Six documented Brother models are not implemented.** `QL-500`, `QL-560`, `QL-600`,
   `QL-710W`, `QL-720NW` and `QL-1115NWB` raise `UnsupportedModelError`; `QL-1100NWB` is

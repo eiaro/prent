@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Brother QL-700 over USB now reports `printed` (issue #49, architecture decision 60). A job
+  whose status evidence is complete and consistent (one "printing completed" per page, then
+  the return to receiving) without a printer error is `PRINTED`, and
+  `Printer.status_capabilities().completion` is `SUPPORTED` for QL-700 over USB. Qualified by
+  a passing hardware smoke test on 2026-12-07 (four labels, interval cutting, all four
+  completion reports, no error) and the earlier QL-700 runs. Incomplete or surplus evidence
+  stays `sent`, printer errors `failed`, a broken status channel `unknown`; every other model,
+  and every other transport, is unchanged. The `JobEvidence` documentation no longer states
+  that the printer clears the rest of a job after an error, which is not established. The
+  hardware suite now expects `printed` for a model whose completion is verified.
+
 ### Fixed
 
 - Brother QL status during USB job transmission (issue #47, architecture decision 59). A

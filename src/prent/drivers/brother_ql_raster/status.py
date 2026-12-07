@@ -21,9 +21,9 @@ on hardware (BR-HW03, BR-HW06).
   "printing completed", then the return to the receiving state after the last one), or
   neither.
 - :func:`job_result` turns that evidence into a :class:`~prent.core.jobs.PrintResult`.
-  Completion yields ``PRINTED`` only for a model in :data:`COMPLETION_VERIFIED_MODELS`, which is
-  empty until BR-HW06 establishes the evidence rule on hardware (D4-PRT): until then a job whose
-  completion evidence arrived is ``SENT``.
+  Completion yields ``PRINTED`` only for a model in :data:`COMPLETION_VERIFIED_MODELS`, whose
+  evidence rule is qualified on hardware over USB (D4-PRT; the QL-700 since issue #49). For every
+  other model a job whose completion evidence arrived is ``SENT``.
 
 The package's driver decides which connections carry status and when to read them.
 """
@@ -72,11 +72,15 @@ PACKET_SIZE = 32
 
 _HEADER = b"\x80\x20\x42"  # print head mark, size 20h, fixed "B" (§1)
 
-COMPLETION_VERIFIED_MODELS: frozenset[str] = frozenset()
+COMPLETION_VERIFIED_MODELS: frozenset[str] = frozenset({"QL-700"})
 """Models whose completion evidence over USB is verified on hardware (BR-HW06, D4-PRT).
 
-Empty: no model is verified, so no job is reported ``PRINTED``. A model is added only with a
-recorded BR-HW06 result for it."""
+For these, complete evidence without an error (:attr:`JobEvidence.complete`) is ``PRINTED``.
+Status, and so completion evidence, is read only over USB, so this qualifies nothing over TCP or
+a device file. A model is added only with a recorded hardware result for it:
+
+- ``QL-700``: issue #49, from the issue #25 and #47 runs and the passing smoke test of
+  2026-12-07 (docs/hardware-verification.md, "Completion qualified for QL-700 over USB")."""
 
 
 class StatusType(enum.IntEnum):
@@ -515,8 +519,10 @@ class JobEvidence:
     request sent before the job: packets queued before that reply belong to earlier activity
     and must not be attributed to the job. It then reports:
 
-    - :attr:`errors`: the first packet with an error condition ends the job as failed (the
-      printer clears the rest of the job, §2 consequence 5);
+    - :attr:`errors`: the first packet with an error condition ends the job as failed. What
+      the printer then keeps of the job is not established: the references show it discarding
+      received data only for the errors in their examples (§2), and this is not observed on
+      hardware, so no buffer clearing is assumed (architecture decision 59);
     - :attr:`complete`: the printer reported "printing completed" once for each of the job's
       *pages* pages and then returned to the receiving state. Not proof of physical completion
       (§2 consequences 1-3);

@@ -8,11 +8,12 @@ them. These tests script, on a :class:`~prent.transports.mock.MockTransport`, *w
 arrive relative to the job's writes: a scripted read timeout (``SILENCE``) ends the reading
 between two parts, so each group of packets below is read before a given part is written.
 
-This is simulated verification of the driver's handling only. Whether the QL-700 drops packets
-left unread while it receives a job, and whether reading between parts receives them all, is
-not established on hardware (docs/hardware-verification.md, issue #47).
+This is simulated verification of the driver's handling. On hardware, a four-page QL-700
+interval-cut job read this way received all four completions (the smoke test of 2026-12-07,
+issue #49), and QL-700 completion over USB is now qualified (``PRINTED``). Why packets were lost
+before #47 is not established (docs/hardware-verification.md).
 
-Requirements: TC-ST-02, TC-ST-04, TC-CN-08, TC-CN-09; D4-PRT.
+Requirements: TC-ST-02, TC-ST-04, TC-CN-08, TC-CN-09; D4-PRT; issue #49.
 """
 
 from __future__ import annotations
@@ -70,10 +71,11 @@ def ql700_packet(*, status_type: int, phase: int = RECEIVING, error_2: int = 0) 
     return bytes(data)
 
 
-# Captured on hardware (issue #46): the reply to ESC i S with 62 mm continuous loaded, and the
-# error report of a job sent for other media.
+# Captured on hardware (issue #46): the reply to ESC i S with 62 mm continuous loaded, the
+# error report of a job sent for other media, and the error report with the cover open.
 IDLE = QL700_CAPTURES["idle"]
 WRONG_MEDIA = QL700_CAPTURES["media_mismatch"]
+CAPTURED_COVER_OPEN = QL700_CAPTURES["cover_open"]
 
 STARTED = ql700_packet(status_type=PHASE_CHANGE, phase=PRINTING)
 COMPLETED_PAGE = ql700_packet(status_type=PRINTING_COMPLETED, phase=PRINTING)
@@ -106,6 +108,7 @@ class Job:
         options: PrintOptions = INTERVAL_JOB,
         *,
         completion_timeout: float = SHORT,
+        connection: str = QL700_USB,
     ) -> None:
         self.factory = OneTransport()
         registry = DriverRegistry()
@@ -113,7 +116,7 @@ class Job:
             BrotherQLRasterDriver(self.factory, completion_timeout=completion_timeout)
         )
         self.printer = Printer(
-            driver=DRIVER, model="QL-700", media="62", connection=QL700_USB, registry=registry
+            driver=DRIVER, model="QL-700", media="62", connection=connection, registry=registry
         )
         area = self.printer.printable_area
         image = Image.new("1", (area.width_dots, 150), 1)
@@ -153,9 +156,16 @@ def small_parts(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def verified(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Simulates a future BR-HW06 result for QL-700 (D4-PRT); not a hardware claim."""
-    monkeypatch.setattr(status_module, "COMPLETION_VERIFIED_MODELS", frozenset({"QL-700"}))
+def verified() -> None:
+    """QL-700 completion is verified over USB in production (issue #49); nothing is patched."""
+    assert "QL-700" in status_module.COMPLETION_VERIFIED_MODELS
+
+
+@pytest.fixture
+def unverified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treats the QL-700 as a model whose completion is not verified (D4-PRT), with its
+    packets: the rule for every other model."""
+    monkeypatch.setattr(status_module, "COMPLETION_VERIFIED_MODELS", frozenset())
 
 
 def job_parts(transport: MockTransport) -> list[bytes]:
@@ -196,9 +206,9 @@ def test_completions_read_during_transmission_complete_a_multipage_job(verified:
     assert transport.unused_reads == 1  # COVER_OPEN, after the evidence was settled
 
 
-def test_the_same_evidence_is_sent_while_completion_is_not_verified() -> None:
-    """D4-PRT: no model is verified, so complete evidence is SENT, and the wait still ends."""
-    assert frozenset() == status_module.COMPLETION_VERIFIED_MODELS
+def test_the_same_evidence_is_sent_while_completion_is_not_verified(unverified: None) -> None:
+    """D4-PRT: for a model whose completion is not verified, complete evidence is SENT, and
+    the wait still ends."""
     job = Job(completion_timeout=3600)
     transport = MockTransport(
         reads=job.script(
@@ -281,8 +291,9 @@ def test_more_completions_than_pages_during_transmission_are_inconsistent(
 
 
 def test_an_error_during_transmission_stops_the_job() -> None:
-    """The printer clears the job on an error (status-and-transports.md §2 consequence 5): the
-    rest is not sent, never resent, and the job is FAILED with INTERRUPTED submission."""
+    """A reported error ends the transmission: the rest is not sent, never resent, and the job
+    is FAILED with INTERRUPTED submission. No buffer clearing by the printer is assumed
+    (decision 59)."""
     job = Job()
     transport = MockTransport(reads=job.script([[STARTED, COVER_OPEN]]))
     result = job.print(transport)
@@ -523,7 +534,7 @@ def test_a_job_of_one_part_reads_nothing_during_transmission(
     job = Job(PrintOptions())
     assert len(job.payload) <= 16384
     transport = MockTransport(reads=[IDLE, STARTED, COMPLETED_PAGE, RECEIVING_AGAIN])
-    assert job.print(transport) == PrintResult(PrintOutcome.SENT, COMPLETED)
+    assert job.print(transport) == PrintResult(PrintOutcome.PRINTED, COMPLETED)
     assert "poll" not in transport.calls
     assert job_parts(transport) == [job.payload]
 
@@ -663,3 +674,131 @@ def test_h1_model_with_fewer_kept_than_produced_per_part_stays_sent(verified: No
     assert job.print(printer) == PrintResult(PrintOutcome.SENT, COMPLETED)
     assert printer.dropped > 0
     assert printer.written == REQUEST + job.payload
+
+
+# -- QL-700 completion qualified over USB (issue #49) -----------------------------------------
+#
+# Production rule, nothing patched. The job has the shape of the hardware smoke test that
+# passed on 2026-12-07: four labels, cut every two. The error packets are the QL-700's own,
+# captured on hardware (issue #46).
+
+SMOKE_JOB = PrintOptions(copies=4, cut=CutMode.INTERVAL, cut_interval=2)
+
+
+def smoke_job(**kwargs: object) -> Job:
+    job = Job(SMOKE_JOB, **kwargs)  # type: ignore[arg-type]
+    assert job.gaps >= 3
+    return job
+
+
+def test_ql700_complete_evidence_without_errors_is_printed() -> None:
+    """As observed on hardware: pages complete while later parts are sent, every intermediate
+    return to receiving is passed over, and the last page's completion and return to receiving
+    after the job settle the evidence at once."""
+    assert completion_support_of("QL-700") is Support.SUPPORTED
+    job = smoke_job(completion_timeout=3600)
+    transport = MockTransport(
+        reads=job.script(
+            [[STARTED], PAGE_BOUNDARY, PAGE_BOUNDARY, PAGE_BOUNDARY],
+            [COMPLETED_PAGE, RECEIVING_AGAIN, CAPTURED_COVER_OPEN],
+        )
+    )
+    assert job.print(transport) == PrintResult(PrintOutcome.PRINTED, COMPLETED)
+    assert transport.written == REQUEST + job.payload  # sent once, unchanged
+    assert transport.unused_reads == 1  # nothing read once the evidence was settled
+
+
+@pytest.mark.parametrize("completions", [0, 1, 3])
+def test_ql700_incomplete_evidence_stays_sent(completions: int) -> None:
+    """Fewer completions than pages, each followed by a return to receiving, is SENT once the
+    deadline expires, never PRINTED."""
+    job = smoke_job()
+    after = [STARTED, *([COMPLETED_PAGE, RECEIVING_AGAIN] * completions), RECEIVING_AGAIN]
+    transport = MockTransport(reads=job.script([], after))
+    assert job.print(transport) == PrintResult(PrintOutcome.SENT, COMPLETED)
+
+
+def test_ql700_surplus_completions_stay_sent() -> None:
+    job = smoke_job()
+    transport = MockTransport(reads=job.script([], [COMPLETED_PAGE] * 5 + [RECEIVING_AGAIN]))
+    assert job.print(transport) == PrintResult(PrintOutcome.SENT, COMPLETED)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"), [(WRONG_MEDIA, "replace_media"), (CAPTURED_COVER_OPEN, "cover_open")]
+)
+def test_ql700_a_later_page_error_is_failed_never_printed(error: bytes, code: str) -> None:
+    """Three pages completed, then an error on the last: FAILED with the error, whatever the
+    verification."""
+    job = smoke_job(completion_timeout=3600)
+    transport = MockTransport(
+        reads=job.script(
+            [[STARTED], PAGE_BOUNDARY, PAGE_BOUNDARY, PAGE_BOUNDARY], [error, RECEIVING_AGAIN]
+        )
+    )
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.FAILED
+    assert result.submission is COMPLETED
+    assert isinstance(result.error, PrinterError)
+    assert [condition.code for condition in result.error.conditions] == [code]
+    assert "3 of 4 pages reported completed" in str(result.error)
+    assert result.may_have_printed
+
+
+def test_ql700_an_error_after_the_last_completion_is_failed() -> None:
+    """Every page reported completed, but an error arrives before the return to receiving
+    that would complete the evidence: FAILED, not PRINTED."""
+    job = smoke_job(completion_timeout=3600)
+    transport = MockTransport(
+        reads=job.script(
+            [[STARTED], PAGE_BOUNDARY, PAGE_BOUNDARY, PAGE_BOUNDARY],
+            [COMPLETED_PAGE, WRONG_MEDIA, RECEIVING_AGAIN],
+        )
+    )
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.FAILED
+    assert "4 of 4 pages reported completed" in str(result.error)
+
+
+def test_ql700_an_interrupted_job_is_failed() -> None:
+    """The captured cover-open report during transmission stops the job: FAILED, INTERRUPTED."""
+    job = smoke_job()
+    transport = MockTransport(reads=job.script([[STARTED], PAGE_BOUNDARY, [CAPTURED_COVER_OPEN]]))
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.FAILED
+    assert result.submission is INTERRUPTED
+    assert isinstance(result.error, PrinterError)
+    assert [condition.code for condition in result.error.conditions] == ["cover_open"]
+    assert b"".join(job_parts(transport)) == job.payload[: 3 * PART]
+
+
+def test_ql700_a_broken_status_channel_after_the_job_is_unknown() -> None:
+    """Three pages completed, then a truncated packet: a broken status channel is UNKNOWN,
+    not PRINTED and not SENT."""
+    job = smoke_job()
+    transport = MockTransport(
+        reads=job.script(
+            [[STARTED], PAGE_BOUNDARY, PAGE_BOUNDARY, PAGE_BOUNDARY], [COMPLETED_PAGE[:10]]
+        )
+    )
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.UNKNOWN
+    assert result.submission is COMPLETED
+    assert isinstance(result.error, ProtocolError)
+    assert "incomplete" in str(result.error)
+
+
+def test_ql700_over_tcp_is_sent_without_reading_status() -> None:
+    """Qualification is for USB only: over TCP no status is exchanged and the job is SENT."""
+    job = smoke_job(connection="tcp://192.0.2.10:9100")
+    transport = MockTransport(reads=[IDLE, STARTED, *PAGE_BOUNDARY * 3, COMPLETED_PAGE])
+    assert job.print(transport) == PrintResult(PrintOutcome.SENT, COMPLETED)
+    assert transport.written == job.payload
+    assert "read" not in transport.calls
+    assert "poll" not in transport.calls
+
+
+def completion_support_of(model: str) -> Support:
+    from prent.drivers.brother_ql_raster import get_model
+
+    return status_module.completion_support(get_model(model))

@@ -289,6 +289,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 58 | Brother QL status and outcome verification (below): status read over USB only; `ESC i S` before each USB job, with everything queued before its reply discarded; printer errors before the job raised `NOT_STARTED`, after it `FAILED`; completion evidence per page counted from the payload, `PRINTED` only for models verified by BR-HW06 (none); bounded waits; a broken status channel `UNKNOWN`. Core: additive `PrinterStatus` fields, `StatusCapabilities`, `Printer.status_capabilities()` through an optional driver member; driver contract version 1 unchanged | Introduced in issue #43; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 | 59 | Status during job transmission (below): an optional `PollableTransport` protocol (`poll(max_bytes, timeout)`, `b""` when nothing arrived) implemented by the USB and mock transports, with `Transmission.poll` and `can_poll`; over USB the Brother driver writes a monitored job in consecutive parts of at most 16 KiB and reads status between them, in order; a printer error read between parts stops the transmission (`FAILED`, `INTERRUPTED`); a broken status channel stops only the reading (`UNKNOWN`, `COMPLETED`). Single-threaded; no retry; payload, TCP and device-file behaviour and driver contract version 1 unchanged | Introduced in issue #47; subject to maintainer review of its pull request and to physical retesting |
+| 60 | QL-700 completion qualified over USB (issue #49): `COMPLETION_VERIFIED_MODELS = {"QL-700"}`, so complete, consistent evidence without an error is `PRINTED` and effective `completion` is `SUPPORTED` for QL-700 over USB. Evidence rule, waits, error handling and every other model and transport unchanged; incomplete or surplus evidence `SENT`, errors `FAILED`, a broken channel `UNKNOWN`. Physical basis: issue #25/#47 runs and the smoke test PASS of 2026-12-07 (hardware-verification.md); fault injection not repeated | Maintainer decision in issue #49; subject to review of its pull request |
 
 ### Print execution contract (decision 20)
 
@@ -1059,9 +1060,9 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   checked before each read, so at most one `read` timeout longer). A lost connection or a
   malformed or truncated packet is `UNKNOWN` with `COMPLETED`.
 - **`PRINTED` (D4-PRT).** Completion evidence gives `PRINTED` only for a model listed in
-  `COMPLETION_VERIFIED_MODELS`, which is empty until BR-HW06 records the evidence rule on
-  hardware; until then it gives `SENT`, and effective `completion` is `UNKNOWN`. Enabling a
-  model is a data change backed by a recorded result.
+  `COMPLETION_VERIFIED_MODELS`; for any other model it gives `SENT`, and effective
+  `completion` is `UNKNOWN`. Enabling a model is a data change backed by a recorded result.
+  The set was empty until decision 60 added the QL-700 (issue #49).
 - **Close failures.** A close failure after the printer's evidence established `FAILED` keeps
   that result, with a note; after `SENT` it stays `UNKNOWN` with `COMPLETED` (as in #41).
 - **Delivery certainty.** The status request is not job data. `Transmission` tracks the job's
@@ -1134,7 +1135,8 @@ simulation only.
 - **Evidence rules unchanged.** Intermediate phase changes to receiving do not complete a job;
   completion still needs one "printing completed" per page, then the return to receiving.
   Receiving alone is never completion. Incomplete evidence is `SENT`, never `PRINTED`, and
-  `COMPLETION_VERIFIED_MODELS` stays empty (D4-PRT).
+  `COMPLETION_VERIFIED_MODELS` stayed empty in #47 (D4-PRT; the QL-700 was added in #49,
+  decision 60, after a four-page interval-cut job received complete evidence on hardware).
 - **Cost.** At most 10 ms per part while the printer is silent, plus the reads of the packets
   that arrive. Whether such gaps affect print quality in sequential printing is to be checked
   on hardware.

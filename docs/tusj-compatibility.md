@@ -846,3 +846,17 @@ or an error arrives, and otherwise after about 35 s with the defaults (`completi
 `NOT_STARTED` (TC-ST-04), the status request does not count as job data. Since issue #47 status
 is also read while a USB job is being sent; a printer error reported then stops the job, which
 is `FAILED` with `INTERRUPTED` submission: pages may have printed, and nothing is resent.
+
+## 15. Issue #49 update: QL-700 completion over USB
+
+Updated on 2026-12-07 for issue [#49](https://github.com/eiaro/prent/issues/49) (architecture
+decision 60), after a passing hardware smoke test on a QL-700 over USB
+([hardware-verification.md](hardware-verification.md#completion-qualified-for-ql-700-over-usb-issue-49)).
+
+| ID | Status | Evidence, or the gap |
+|---|---|---|
+| TC-ST-02 | Implemented | `PRINTED` for QL-700 over USB when every page's completion and the return to receiving arrive without an error. Over USB, Tusj regains the `printed` it reports today for QL-700. Every other model, and QL-700 over TCP or the device file, stays `SENT` |
+| TC-ST-08 | Implemented | As in §14, except QL-700 over USB: `completion` `SUPPORTED` |
+
+Totals unchanged. For Tusj: `printed` is the printer's completion report, not an inspection of
+the label; incomplete evidence is `sent`, a printer error `failed` (pages may have printed).

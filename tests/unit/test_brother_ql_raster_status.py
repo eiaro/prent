@@ -733,9 +733,9 @@ def test_a_result_from_evidence_needs_a_sent_or_stopped_job(
         job_result(evidence, submission=submission)
 
 
-def test_completion_is_sent_while_no_model_is_verified() -> None:
-    """D4-PRT, BR-HW06: completion evidence is not yet proof of printing for any model."""
-    assert frozenset() == COMPLETION_VERIFIED_MODELS
+def test_completion_is_sent_for_an_unverified_model() -> None:
+    """D4-PRT, BR-HW06: completion evidence is proof of printing only for a verified model."""
+    assert frozenset({"QL-700"}) == COMPLETION_VERIFIED_MODELS
     evidence = evidence_after(R101, 1, *page_sequence())
     assert evidence.complete
     assert job_result(evidence) == PrintResult(PrintOutcome.SENT, COMPLETED)
@@ -759,8 +759,11 @@ def test_no_evidence_is_sent() -> None:
 
 
 @pytest.mark.parametrize("model", [model.identifier for model in list_models()])
-def test_completion_is_unknown_for_every_catalogued_model(model: str) -> None:
-    assert completion_support(get_model(model)) is Support.UNKNOWN
+def test_completion_is_supported_only_for_the_ql700(model: str) -> None:
+    """Issue #49: only the QL-700 is qualified; every other model, including the other V6
+    models and the QL-800 series, stays UNKNOWN."""
+    expected = Support.SUPPORTED if model == "QL-700" else Support.UNKNOWN
+    assert completion_support(get_model(model)) is expected
 
 
 def test_status_type_values_are_the_documented_ones() -> None:

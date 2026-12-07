@@ -81,17 +81,18 @@ USB a job is handled in three steps on one connection:
 3. *After the job*: packets are read until they settle the job's evidence
    (:class:`~prent.drivers.brother_ql_raster.status.JobEvidence`) or ``completion_timeout``
    expires. A printer error is ``FAILED`` (pages may have printed); completion evidence is
-   ``PRINTED`` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT,
-   BR-HW06), so it is ``SENT``; silence until the deadline is ``SENT``; a broken status
-   channel (connection lost, malformed or truncated packets) is ``UNKNOWN``.
+   ``PRINTED`` only for a model whose evidence rule is verified on hardware (D4-PRT; the
+   QL-700, issue #49), and ``SENT`` for every other model; silence or incomplete evidence until
+   the deadline is ``SENT``; a broken status channel (connection lost, malformed or truncated
+   packets) is ``UNKNOWN``.
 
 **Status during transmission (issue #47).** A QL-700 prints while it receives (USB
 sequential printing, status-and-transports.md §3.4), so the first pages of a multi-page job
 report completion while later pages are still being sent. Before #47 nothing was read until the
 whole payload was written, and a physical three-page QL-700 job received only one of three
-"printing completed" packets. Reading between parts is meant to consume such packets as they
-are produced; whether the printer drops packets left unread, and whether reading between parts
-is enough to receive them all, is **not established on hardware**.
+"printing completed" packets. Reading between parts consumes such packets as they are produced.
+On a QL-700 a four-page interval-cut job read this way received all four (issue #49); why
+packets were lost before #47 is not established.
 
 **Latency.** The wait after the job ends as soon as the evidence is settled: at the phase change
 that completes the last page, or at the first error, whether or not the model's completion is
@@ -371,7 +372,7 @@ class BrotherQLRasterDriver:
         Returns:
             ``SENT`` with ``COMPLETED`` when every byte was transmitted and no printer error
             was reported; ``PRINTED`` only on completion evidence for a model whose evidence
-            rule is verified (none yet, D4-PRT); ``FAILED`` with ``COMPLETED`` and a
+            rule is verified (the QL-700, D4-PRT); ``FAILED`` with ``COMPLETED`` and a
             :class:`~prent.core.exceptions.PrinterError` when the printer reported an error
             after receiving the job, or with ``INTERRUPTED`` when it reported one while the job
             was being sent (the rest is then not sent); ``UNKNOWN`` with ``INTERRUPTED`` or
@@ -494,9 +495,9 @@ class BrotherQLRasterDriver:
 
         Decided from the connection's scheme, the model and this driver; opens no connection.
         ``usb://``: status query and job errors ``SUPPORTED``, completion
-        :func:`~prent.drivers.brother_ql_raster.status.completion_support` (``UNKNOWN`` for
-        every model until BR-HW06). ``tcp://``: all ``UNKNOWN`` (no documented status channel,
-        BR-HW08). ``file://``: all ``UNSUPPORTED`` (write-only, D4-DEV).
+        :func:`~prent.drivers.brother_ql_raster.status.completion_support` (``SUPPORTED`` for
+        the QL-700, ``UNKNOWN`` for every other model). ``tcp://``: all ``UNKNOWN`` (no
+        documented status channel, BR-HW08). ``file://``: all ``UNSUPPORTED`` (write-only, D4-DEV).
 
         Raises:
             ConfigurationError: for an invalid connection identifier or target.
@@ -706,13 +707,18 @@ _BUSY = PrinterCondition("printer_busy", "The printer is printing.")
 _DESCRIPTIONS = {
     UsbAddress: "Status is read over USB when the printer's USB interface can be read: printer "
     "errors before a job are raised and nothing is sent, and errors reported after it make the "
-    "job 'failed'. Not yet verified on hardware.",
+    "job 'failed'.",
     TcpAddress: "No status channel is documented for raw network printing: a transmitted job "
     "is 'sent', and the printer's status cannot be read.",
 }
 _NO_COMPLETION = (
     " Completion is not yet confirmed for this model, so a job without a reported error is "
     "'sent', not 'printed'."
+)
+_COMPLETION = (
+    " Completion is confirmed on hardware for this model: a job is 'printed' when the printer "
+    "reports every page completed without an error, and 'sent' when that evidence is "
+    "incomplete."
 )
 _DEVICE_FILE = (
     "The Linux device file is used write-only: a transmitted job is 'sent', and the printer's "
@@ -739,8 +745,7 @@ def _status_capabilities(model: BrotherModel, address: ConnectionAddress) -> Sta
     completion = channel
     if channel is Support.SUPPORTED:
         completion = completion_support(model)
-        if completion is not Support.SUPPORTED:
-            description += _NO_COMPLETION
+        description += _COMPLETION if completion is Support.SUPPORTED else _NO_COMPLETION
     return StatusCapabilities(
         query=channel, job_errors=channel, completion=completion, description=description
     )

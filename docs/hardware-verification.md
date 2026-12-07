@@ -6,8 +6,10 @@ verification (automated tests with mock transports and fixtures) from physical v
 
 ## Status
 
-**No model, media or feature is verified on hardware yet.** The `brother_ql_raster` driver
-(issue #41) prints through `Printer` in simulation only; no job from it has been printed. The Brother QL model and media catalogue (issue #19) is unit-tested against the
+**Only one feature is verified on hardware: completion reporting (`printed`) for QL-700 over
+USB** (issue #49, [record](#completion-qualified-for-ql-700-over-usb-issue-49)). No other model,
+media or feature is verified. The `brother_ql_raster` driver (issue #41) has printed on a QL-700
+over USB (issues #25, #46, #47, #49); its other paths are tested in simulation only. The Brother QL model and media catalogue (issue #19) is unit-tested against the
 documented values only. The uncompressed raster encoder (issue #23) is byte-tested under named
 orientation hypotheses only. BR-HW01 diagnostics have started on a QL-820NWB with 62 mm
 continuous tape (issue #25, records below). From them, and from the shared DK mechanical geometry
@@ -16,7 +18,7 @@ was superseded by D27-ORI (issue #27): `H-RLM` is the implementation rule, with 
 drivers' raster output [B] as the reference. The physical orientation of the head is irrelevant
 to that decision. The 62 mm prints below are consistent with it, and further prints are
 ordinary integration tests, not an approval gate. No record below changes. Since issue #31 the
-encoder applies `H-RLM` by default, and since issue #41 the driver uses it for every job. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed) remain open as
+encoder applies `H-RLM` by default, and since issue #41 the driver uses it for every job. QL-700 USB jobs are recorded below (protocol evidence; label geometry on QL-700 is not verified by them). BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed) remain open as
 integration tests; the QL-700 die-cut margin (BR-C07) is resolved for implementation from driver
 output [B] (D35-FEED).
 
@@ -53,6 +55,7 @@ One row per physical test session.
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-05 | QL-820NWB (serial not recorded) | Not recorded | TCP, raw port 9100, from Windows 11; `Transmission` state `completed`, 37 643 of 37 643 bytes, no transport error | 62 mm continuous (roll product code not recorded) | `BR-HW01-ORI-1` under `H-LFM`, printer recovery on, `CUT_EACH_LABEL`, margin 35, `M 00`; SHA-256 `16f4e155…0c91a245`; encoder at `a39f554` plus the uncommitted P25-CMP change | Diagnostic only; no expected orientation | Pattern printed complete and legible. **O1 confirmed** (the F's top at the leading edge). **O3: F mirrored** under `H-LFM`. O2: single block on the right, two blocks on the left (read by the agent from the maintainer's photograph; the maintainer confirms the second label has them on the same sides). O4–O7 recorded with the second label | Maintainer | First physical Prent print. One label, one model, one media width. Photograph kept outside the repository. Margin side not tested (equal margins on 62 mm) |
 | 2026-12-05 | QL-820NWB (same printer) | Not recorded | Same; `Transmission` state `completed`, 37 643 of 37 643 bytes, no transport error | Same roll | `BR-HW01-ORI-1` under `H-LLM`, otherwise identical; SHA-256 `3c2bb2aa…b9705dd2`. Differs from the `H-LFM` payload only in rows 12–131 (the F) | The F reads normally at the leading-left corner (maintainer's expectation from the first label) | **O1 confirmed. O3: F reads normally** at the leading-left corner. **O2:** blocks on the same sides as on the first label. **O5:** frame complete, gaps to the tape edges as expected (not measured). **O6:** blank at the cut ends slightly larger than at the sides (not measured; about 3 mm and 1.5 mm are expected). **O7:** one cut after the print; a cut before it not reported. **O4 (stripes):** in the reading position the hatch stripes slant `/`, stepping towards the two-block side, which indicates MSB first. **O4 (combs):** checked on a close-up against the ruler bars: under one ruler byte the upper (`80h`) comb line is at the byte's right edge (single-block side) and the lower (`01h`) line at its left edge. Stripes and combs agree: **O4 = MSB first**. (A first, unqualified report, "left on top and right on bottom", described the 1-dot offset between neighbouring bytes' lines and is superseded by the ruler check) | Maintainer | Margin side untested (equal margins on 62 mm). Measurements not taken with a scale. Hypothesis components established by the maintainer from these two labels: **`H-?LM`** for QL-820NWB (see below); no production orientation is chosen by this record | Measurements not taken with a scale. No production orientation is established by this record |
+| 2026-12-07 | QL-700 (serial not recorded in this run) | Not recorded | USB, from a Raspberry Pi (Linux ARM64), Python 3.13.5; status polled between the job's 16 KiB parts (decision 59) | 62 mm continuous (roll product code not recorded) | BR-HW-SMOKE: one job of 4 distinct labels, `CutMode.INTERVAL`, `cut_interval=2`; payload 111 926 bytes; hardware bundle built from commit `ea1e35005d48` | All 4 "printing completed" packets, then the return to receiving, no error, no error after the job | **SMOKE PASS.** Whole payload transmitted; all 4 expected completion reports received; no printer error; post-job status check passed; total test duration 6.75 s. The incomplete evidence of issue #47 was not reproduced | Maintainer | Protocol evidence only: no visual check of the labels or cuts. One run, one model, one media. No fault injected; see [issue #49](#completion-qualified-for-ql-700-over-usb-issue-49) |
 
 ## BR-HW01 raster orientation diagnostics
 
@@ -315,7 +318,9 @@ operating system, the raw 32-byte packets and their order (the driver keeps them
 - **BR-HW06**: the packets of single- and multi-page jobs, with copies, and with a forced error
   on the last page (open the cover, run out of media); whether an error can follow the last
   "printing completed". Only a recorded result adds a model to `COMPLETION_VERIFIED_MODELS`,
-  which makes its completed jobs `printed` (D4-PRT).
+  which makes its completed jobs `printed` (D4-PRT). **QL-700 added in issue #49**
+  ([record](#completion-qualified-for-ql-700-over-usb-issue-49)); the forced-error part was
+  not repeated for it.
 - Cooling pauses on a long job: whether `completion_timeout` (30 s) is enough, and that the USB
   transport's zero-length reads are handled.
 - **BR-HW08** (optional): whether `ESC i S` returns anything over TCP port 9100.
@@ -478,13 +483,71 @@ to each job write (the hardware suite records them):
    try a smaller part size (for example 4 KiB) to tell H1 with a small device queue from H2.
    That would justify a concurrent reader or a different part size, as a new decision.
 
-Until these are recorded, the cause of the incomplete evidence is not established, and no
-model is added to `COMPLETION_VERIFIED_MODELS`.
+The cause of the incomplete evidence is still not established. Retest item 2's question is
+answered for a four-page interval-cut job by the smoke test of 2026-12-07 (complete evidence,
+see [issue #49](#completion-qualified-for-ql-700-over-usb-issue-49)); items 3 to 7 are not
+required for that qualification and stay open as diagnostics.
+
+### Completion qualified for QL-700 over USB (issue #49)
+
+Maintainer decision in issue #49, from the physical evidence below. **QL-700 is added to
+`COMPLETION_VERIFIED_MODELS`**: over USB, a QL-700 job whose status evidence is complete and
+consistent, without an error, is `printed`. Nothing else changes.
+
+**Evidence.**
+
+- Issues #25 and #47 (Prent `47f9eb85eada`, before reading between parts): "printing completed"
+  packets matched physically produced labels for single-page jobs, copies, several distinct
+  labels, end-of-job cutting, no cutting, 62 mm continuous and 29x90 die-cut media, with the
+  intermediate returns to receiving between pages handled correctly. The one incomplete result
+  was the three-page interval-cut job (one completion of three, labels correct).
+- The smoke test of 2026-12-07 ([record](#verification-records); bundle commit
+  `ea1e35005d48`, which reads status between parts since issue #47): one job of four distinct
+  labels on 62 mm continuous media, cut every two labels, 111 926 bytes, from a Raspberry Pi
+  (ARM64, Python 3.13.5). All four completion reports and the return to receiving were
+  received, no printer error, the status check after the job passed, 6.75 s in total. SMOKE
+  PASS. The incomplete completion evidence of issue #47 was **not reproduced** with reading
+  between parts.
+
+**The rule (unchanged from issue #43, decisions 58 and 59).** `printed` needs, after the reply
+to the status request sent before the job: one "printing completed" per page counted in the
+payload, then the phase change to receiving, and no error packet before that. Anything less is
+conservative:
+
+| Evidence | QL-700 over USB |
+|---|---|
+| Every page completed, then receiving, no error | `printed` |
+| Fewer completions than pages, or no return to receiving after the last (silence until `completion_timeout`) | `sent` |
+| More completions than pages | `sent` |
+| An error before the evidence is settled, including after some or all pages completed | `failed` (`COMPLETED`, or `INTERRUPTED` if read between parts); pages may have printed |
+| Status channel broken or packets malformed | `unknown` |
+
+Over TCP and the device file no status is read, so QL-700 jobs there stay `sent`; every other
+model stays `sent` on complete evidence (`completion` `UNKNOWN`).
+
+**Not repeated, and how it is covered.** Physical fault injection (cover opened during a job,
+media run out) was **not** repeated for this qualification, and no further manual hardware test
+is required by it. The error-handling corrections of issues #46 and #47 are covered by
+regression tests that use the QL-700's own packets captured on hardware
+(`tests/fixtures/brother_ql/status/`: the cover-open report and the media-mismatch report), in
+`tests/integration/test_brother_ql_status_during_transmission.py` (section "QL-700 completion
+qualified over USB") and `tests/integration/test_brother_ql_status.py`. Those tests are
+simulation: the packets of a printing job (phase changes, completions) are built from the
+documented layout, because they were not committed as fixtures.
+
+**Limitations.** One passing automated run on one printer, one media; firmware and serial not
+recorded for it. A completion report is the printer's statement, not an inspection of the label:
+the smoke test checks no label geometry or cut. Errors after the evidence is settled (for
+example a cutter jam after the last "printing completed", status-and-transports.md §2
+consequence 2) are not seen by the job; none was observed. What the printer keeps of a job
+after an error is still not established, and the driver does not assume that it clears its
+buffer (decision 59). Why packets were lost before issue #47 is not established.
 
 ## Hardware test suite (issues #25, #48)
 
-**Nothing in this suite has been run on a printer since issue #48 corrected it**; the harness is
-exercised in CI only against scripted mock transports and a scripted operator
+**Since issue #48 corrected it, only the smoke test has been run on a printer** (QL-700 over
+USB, 2026-12-07, PASS; [record](#verification-records)); the harness is
+exercised in CI against scripted mock transports and a scripted operator
 (`tests/unit/test_hardware_harness.py`). Files: `tests/hardware/test_brother_ql_hardware.py`
 (tests), `tests/support/brother_ql_hardware.py` (the harness: recording, analysis, verdicts,
 motif), `tests/hardware/conftest.py` (pytest wiring) and `tests/hardware/br_hw_report.py`
@@ -569,7 +632,8 @@ status channel (BR-HW08): status tests are not run, and prints are checked by ey
 
 ### Smoke test (normal acceptance procedure)
 
-**Not yet run on a printer**; exercised in CI against scripted mock transports only.
+Run on a QL-700 over USB on 2026-12-07: **PASS** ([record](#verification-records), issue #49).
+Also exercised in CI against scripted mock transports.
 
 ```sh
 sh run.sh smoke                                          # in the bundle
@@ -586,7 +650,9 @@ Enter, counts down, or asks for a measurement, a media change or a fault. In the
 2. submits **one** job of 4 different labels with interval cutting (`cut_interval=2`, 2 pieces),
    large enough to be sent in several parts, so status is polled between them (decision 59);
 3. evaluates automatically, with the shared `evidence_checks`: the whole payload transmitted,
-   outcome `sent` without a printer error, the status request answered, 4 pages counted and 4
+   outcome without a printer error (`printed` for a model whose completion is verified, the
+   QL-700 since issue #49; `sent` otherwise; the 2026-12-07 PASS was recorded when `sent` was
+   expected), the status request answered, 4 pages counted and 4
    "printing completed" packets attributed to the job, the evidence complete (phase back to
    receiving) and settled within 30 s, no surplus completions, status polled between parts;
 4. queries the printer again: no error after the job.
