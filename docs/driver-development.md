@@ -341,6 +341,13 @@ timeout bounds one read only. Never attribute status that arrived before your jo
 Brother driver sends a status request before the job and discards everything queued before
 the reply (architecture decision 58).
 
+Reading status while a job is being sent: send the payload in parts with
+`Transmission.send(size)` and, between them, call `Transmission.poll(max_bytes, timeout)`
+with a short `timeout`; it returns `b""` when nothing arrived. Check `Transmission.can_poll`
+first: only transports that implement `PollableTransport` can be polled, and a driver must
+still work without it (decision 59). Never resend a part, and keep reading and writing on one
+thread.
+
 ## Registering a driver
 
 ### As an installed plugin

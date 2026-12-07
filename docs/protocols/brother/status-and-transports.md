@@ -327,3 +327,10 @@ the driver, over USB only (§3.2; §4 and §5 unchanged: `sent`). The provisiona
 it needed are P43-REQ, P43-BUSY, P43-ERR, P43-DONE, P43-NOSYNC and P43-MEDIA in
 [findings.md](findings.md). `printed` stays unreachable until BR-HW06 (D4-PRT): the evidence of
 §2 consequence 3 is collected and reported as `sent`. Verified in simulation only.
+
+Since issue #47 (architecture decision 59, P47-POLL, P47-STOP), status over USB is also read
+between the parts of a job while it is being sent, because the QL-700 prints while it
+receives (§3.4) and reports the first pages of a job before the last is sent. A physical
+three-page QL-700 job had received only one of three completions when status was read only
+after the job. Whether the printer drops unread packets is not documented [U] and not yet
+established on hardware.

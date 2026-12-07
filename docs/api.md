@@ -358,7 +358,7 @@ reflected in the job's geometry and payload (decision 21). TC-MD-02 is still ope
 | Known failure before anything was sent (invalid job, connection refused, ...) | Raises the `PrentError`; `submission` is `NOT_STARTED` |
 | All data sent, no completion evidence | Returns `SENT` / `COMPLETED` (TC-ST-01) |
 | All data sent and the printer confirmed completion | Returns `PRINTED` / `COMPLETED` (TC-ST-02) |
-| Printer reported an error during or after transmission | Returns `FAILED` with the `PrinterError` and its `conditions` (TC-ST-03); partial output is possible |
+| Printer reported an error during or after transmission | Returns `FAILED` with the `PrinterError` and its `conditions` (TC-ST-03); partial output is possible. `submission` is `COMPLETED` after transmission, `INTERRUPTED` when the error stopped it (the Brother driver over USB, issue #47) |
 | Transmission interrupted, or the outcome could not be read | Returns `UNKNOWN` with the error (TC-ST-04) |
 | Driver programming error | Raised. `InvalidPrintResultError` from the driver, a non-`PrintResult` return value, and `PRINTED` for a model without `status_reporting` become `DriverContractError` with `submission` at least `INTERRUPTED`. Other exceptions (`TypeError`, ...) propagate unchanged and do **not** establish that nothing printed |
 
@@ -474,12 +474,13 @@ constructed.
 |---|---|---|
 | `Transport` | protocol | `capabilities`, `open()`, `write(data) -> int`, `close()`, context manager. Single use. `capabilities` is constant, except that `reading` may change once from `UNKNOWN` when `open()` succeeds (decision 43) |
 | `ReadableTransport` | protocol | `Transport` plus `read(max_bytes) -> bytes` |
+| `PollableTransport` | protocol | Optional: `ReadableTransport` plus `poll(max_bytes, timeout) -> bytes`, which waits at most `timeout` seconds and returns `b""` when nothing arrived (decision 59). Implemented by `UsbTransport` and `MockTransport` |
 | `TransportCapabilities(*, reading, timeouts)` | frozen | Three-state `Support`, each `UNKNOWN` by default. `reading` is transport-level byte reception, not printer status support |
 | `TransportTimeouts(*, connect=5.0, write=10.0, read=5.0)` | frozen | Per-operation limits in seconds; finite and positive |
 | `DEFAULT_CONNECT_TIMEOUT`, `DEFAULT_WRITE_TIMEOUT`, `DEFAULT_READ_TIMEOUT` | constants | 5.0, 10.0, 5.0 |
 | `TransportFactory` | protocol | `(address, timeouts) -> Transport`, without I/O; injected into drivers |
 | `require_readable(transport)` | function | The transport as `ReadableTransport`, or `UnsupportedCapabilityError` |
-| `Transmission(transport, payload)` | class | Sends one job's payload once and keeps its `SubmissionState`: `send`, `read`, `classify`, `state` |
+| `Transmission(transport, payload)` | class | Sends one job's payload once and keeps its `SubmissionState`: `send`, `read`, `poll` and `can_poll` (decision 59), `classify`, `state` |
 | `parse_connection(identifier)` | function | A typed address, without I/O, or `ConfigurationError` |
 | `TcpAddress`, `UsbAddress`, `DeviceFileAddress` | frozen | Parsed addresses; built from the identifier alone, which they keep verbatim |
 | `ConnectionAddress` | type alias | The union of the three |
@@ -489,7 +490,7 @@ constructed.
 | `tcp_transport_factory(address, timeouts)` | function | `TransportFactory` for `tcp://` addresses; other schemes raise `ConfigurationError` |
 | `DeviceFileTransport(address, timeouts=None)` | class | Write-only Linux `Transport` for a `DeviceFileAddress`; `ConfigurationError` on other operating systems; see [device-file transport](transport-development.md#device-file-transport) |
 | `device_file_transport_factory(address, timeouts)` | function | `TransportFactory` for `file://` addresses; other schemes, and other operating systems, raise `ConfigurationError` |
-| `UsbTransport(address, timeouts=None)` | class | USB `ReadableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](transport-development.md#usb-transport) |
+| `UsbTransport(address, timeouts=None)` | class | USB `PollableTransport` for a `UsbAddress` over PyUSB; `ConfigurationError` without PyUSB; `reading` is `UNKNOWN` until `open()` succeeds; see [USB transport](transport-development.md#usb-transport) |
 | `usb_transport_factory(address, timeouts)` | function | `TransportFactory` for `usb://` addresses; other schemes, and a missing PyUSB, raise `ConfigurationError` |
 | `default_transport_factory(address, timeouts)` | function | `TransportFactory` that selects the TCP, USB or device-file factory from the address's scheme, without I/O (#41); the Brother driver's default |
 | `MAX_TRANSFER_SIZE` | constant | `prent.transports.usb`: 16384, the most bytes one USB `write()` or `read()` transfers |
@@ -649,7 +650,7 @@ connection in three steps:
 | Step | What happens | Result |
 |---|---|---|
 | Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout; without a reply, an "error occurred" packet received is the answer | An answer with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
-| The job | The payload, unchanged and once | As before |
+| The job | The payload, unchanged and once. Over a transport that can poll (`PollableTransport`, the USB transport), it is written in consecutive parts of at most 16 KiB, and the status packets that arrived meanwhile are read between the parts, each read waiting at most 10 ms (issue #47, decision 59); they count towards the job's evidence, in order | A printer error read between parts stops the transmission: the rest is not sent, and the result is `FAILED` with `INTERRUPTED` and a `PrinterError` (pages may have printed). A lost connection or malformed packets between parts stop only the reading: the job is sent completely and is `UNKNOWN` with `COMPLETED`. Otherwise as before |
 | After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT, BR-HW06), so `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
 
 Error conditions (`PrinterCondition.code`), per the model's reference: `no_media`,
@@ -676,6 +677,7 @@ only `PRINTED` versus `SENT`. Without such evidence (a silent printer, or a page
 missing), a USB print returns about `completion_timeout` after transmission plus at most one
 `read` timeout: about **35 s** with the defaults (30 s + 5 s). A printer that does not reply to
 the status request adds at most one `read` timeout (5 s) before the job and no wait after it.
+Reading between parts adds at most 10 ms per 16 KiB part while the printer is silent.
 TCP and device-file prints do not wait.
 
 | Name | Kind | Purpose |
@@ -1230,7 +1232,10 @@ PrentError                        .submission is always NOT_STARTED for the clas
   completed" can precede physical completion and a later cutter jam (R-18). Errors after the
   job's evidence is settled, and after `completion_timeout`, are not seen. A reply to a status
   request read by another host, or left from an earlier connection, could be taken for the
-  current reply; packets are assumed in order. Bytes 3 and 4 are not compared with the
+  current reply; packets are assumed in order. Status packets produced while a job is being
+  sent are read between its parts (issue #47); whether a printer drops packets left unread in
+  the meantime, and so whether this receives every completion, is not established on
+  hardware. Missing completions leave the job `sent`, never `printed`. Bytes 3 and 4 are not compared with the
   configured model (BR-Q16), nor the reported media with the configured media.
 - **Six documented Brother models are not implemented.** `QL-500`, `QL-560`, `QL-600`,
   `QL-710W`, `QL-720NW` and `QL-1115NWB` raise `UnsupportedModelError`; `QL-1100NWB` is

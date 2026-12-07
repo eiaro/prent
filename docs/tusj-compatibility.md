@@ -843,4 +843,6 @@ result means the printer reported an error after receiving the job, and pages ma
 printer's status after transmission: it returns as soon as the last page's completion sequence
 or an error arrives, and otherwise after about 35 s with the defaults (`completion_timeout`
 30 s plus one 5 s read timeout). A job write confirmed to have transferred nothing still raises
-`NOT_STARTED` (TC-ST-04), the status request does not count as job data.
+`NOT_STARTED` (TC-ST-04), the status request does not count as job data. Since issue #47 status
+is also read while a USB job is being sent; a printer error reported then stops the job, which
+is `FAILED` with `INTERRUPTED` submission: pages may have printed, and nothing is resent.

@@ -15,7 +15,8 @@ Contract member               Implementation
                               :func:`~prent.drivers.brother_ql_raster.encode_prepared_images`
 ``submit(job, connection)``   the payload, written once through a
                               :class:`~prent.transports.Transmission`; over USB framed by a
-                              status request before it and the status evidence after it
+                              status request before it and the status evidence during and
+                              after it
 ``test_connection(...)``      opens and closes a transport; sends nothing
 ``query_status(...)``         ``ESC i S`` and its 32-byte reply, over USB only
 ``status_capabilities(...)``  effective status support per model and connection (TC-ST-08)
@@ -68,13 +69,28 @@ USB a job is handled in three steps on one connection:
    error, or one showing the printer printing, raises
    :class:`~prent.core.exceptions.PrinterError` with ``NOT_STARTED``: nothing of the job is
    sent. Without any answer, the job is sent without status, and is ``SENT``.
-2. *The job*: the payload, unchanged, written once.
+2. *The job*: the payload, unchanged, written once. When the transport can poll
+   (:class:`~prent.transports.PollableTransport`, decision 59; the USB transport can), it is
+   written in consecutive parts of at most 16 KiB, and the status packets that arrived
+   meanwhile are read between the parts, each read waiting at most 10 ms (issue #47). They are
+   part of the job's evidence, in the order received. A printer error among them ends the
+   transmission: the rest of the job is not sent, and the job is ``FAILED`` with
+   ``INTERRUPTED``. A broken status channel ends only the reading: the job is sent completely
+   and is ``UNKNOWN``.
 3. *After the job*: packets are read until they settle the job's evidence
    (:class:`~prent.drivers.brother_ql_raster.status.JobEvidence`) or ``completion_timeout``
    expires. A printer error is ``FAILED`` (pages may have printed); completion evidence is
    ``PRINTED`` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT,
    BR-HW06), so it is ``SENT``; silence until the deadline is ``SENT``; a broken status
    channel (connection lost, malformed or truncated packets) is ``UNKNOWN``.
+
+**Status during transmission (issue #47).** A QL-700 prints while it receives (USB
+sequential printing, status-and-transports.md §3.4), so the first pages of a multi-page job
+report completion while later pages are still being sent. Before #47 nothing was read until the
+whole payload was written, and a physical three-page QL-700 job received only one of three
+"printing completed" packets. Reading between parts is meant to consume such packets as they
+are produced; whether the printer drops packets left unread, and whether reading between parts
+is enough to receive them all, is **not established on hardware**.
 
 **Latency.** The wait after the job ends as soon as the evidence is settled: at the phase change
 that completes the last page, or at the first error, whether or not the model's completion is
@@ -86,7 +102,9 @@ costs at most one ``read`` timeout (5 s) before the job, and then no wait after 
 that answers with an error report (a QL-700 with its cover open) also costs about one ``read``
 timeout, even though the report itself arrives at once (about 2.7 ms on the QL-700): the
 driver keeps reading in case a reply follows and supersedes a stale report. No shorter window
-is used because no evidence establishes how soon such a reply would arrive (issue #46). The status
+is used because no evidence establishes how soon such a reply would arrive (issue #46). Reading
+between parts adds at most 10 ms per 16 KiB part while the printer is silent, plus the reads of
+the packets that arrive. The status
 request is not job data: a job write confirmed to have transferred nothing still raises
 ``NOT_STARTED`` (``call_transferred_nothing``, decision 35).
 
@@ -108,6 +126,7 @@ from prent.core.exceptions import (
     ConfigurationError,
     ImageValidationError,
     InvalidPrintOptionsError,
+    PrentError,
     PreparedJobError,
     PrinterError,
     ProtocolError,
@@ -166,6 +185,20 @@ DEFAULT_COMPLETION_TIMEOUT = 30.0
 status that settles its outcome. Chosen to cover a long label and a cooling pause; not a
 printer specification and not verified on hardware (like the transport defaults, decision
 37)."""
+
+_PART_BYTES = 16384
+"""The most payload bytes sent between two status reads over a transport that can poll
+(decision 59, issue #47). Equal to the USB transport's largest transfer, so a part is at most
+one bulk transfer when the printer accepts it whole. A choice of this driver, not a printer
+specification; not verified on hardware."""
+
+_POLL_TIMEOUT = 0.01
+"""How long one status read between parts waits for a packet, in seconds. Short, so that a
+silent printer delays the job by little; provisional, not verified on hardware."""
+
+_POLL_READS = 8
+"""The most status reads between two parts, so that a stream of packets cannot hold the job
+back. Packets left over are read at the next part, or after the job."""
 
 PRINTER_RECOVERY = True
 """The ``printer recovery`` flag (``80h``) of ``ESC i z`` in every job: on, as the official
@@ -339,7 +372,9 @@ class BrotherQLRasterDriver:
             was reported; ``PRINTED`` only on completion evidence for a model whose evidence
             rule is verified (none yet, D4-PRT); ``FAILED`` with ``COMPLETED`` and a
             :class:`~prent.core.exceptions.PrinterError` when the printer reported an error
-            after receiving the job; ``UNKNOWN`` with ``INTERRUPTED`` or ``COMPLETED`` when a
+            after receiving the job, or with ``INTERRUPTED`` when it reported one while the job
+            was being sent (the rest is then not sent); ``UNKNOWN`` with ``INTERRUPTED`` or
+            ``COMPLETED`` when a
             transport failure happened once transmission may have begun, or the status channel
             failed after it.
 
@@ -369,10 +404,11 @@ class BrotherQLRasterDriver:
                 started = None
                 if pages is not None and transport.capabilities.reading is Support.SUPPORTED:
                     started = self._before_job(transport, model, pages)
-                transmission.send()
-                result = PrintResult(PrintOutcome.SENT, SubmissionState.COMPLETED)
-                if started is not None:
-                    result = self._after_job(transmission, *started)
+                if started is None:
+                    transmission.send()
+                    result = PrintResult(PrintOutcome.SENT, SubmissionState.COMPLETED)
+                else:
+                    result = self._monitored_job(transmission, *started)
         except TransportError as exc:
             if result is not None and result.outcome is not PrintOutcome.SENT:
                 # Closing failed after the outcome was established from the printer's status.
@@ -537,20 +573,86 @@ class BrotherQLRasterDriver:
             )
         return JobEvidence(model, pages), exchange
 
-    def _after_job(
+    def _monitored_job(
         self, transmission: Transmission, evidence: JobEvidence, exchange: _Exchange
+    ) -> PrintResult:
+        """Send the job and collect its status evidence, during and after transmission.
+
+        When the transport can poll (decision 59), the payload is sent in parts of at most
+        :data:`_PART_BYTES`, and the status packets that arrived meanwhile are read between
+        them (:meth:`_read_during_job`), so the printer's messages are consumed in order while
+        it prints the first pages of a job it is still receiving (issue #47). Otherwise the
+        payload is sent whole, as before. The payload is sent once either way: parts are
+        consecutive and never repeated.
+
+        A printer error reported before the last part ends the transmission: the printer has
+        cleared the job (status-and-transports.md §2 consequence 5), so the rest is not sent,
+        and the job is ``FAILED`` with ``INTERRUPTED``. A failure of the status channel during
+        transmission ends the reading, not the transmission: the job is sent completely and is
+        ``UNKNOWN`` with ``COMPLETED``, as for the same failure after it.
+        """
+        for packet in exchange.following:
+            evidence.observe(packet)
+        reader = exchange.reader
+        if not transmission.can_poll:
+            transmission.send()
+            return self._after_job(transmission, evidence, reader)
+        failure: PrentError | None = None  # the status channel failed during transmission
+        while True:
+            try:
+                transmission.send(min(_PART_BYTES, transmission.remaining_bytes))
+            except TransportError as exc:
+                if failure is not None:
+                    exc.add_note(f"reading the printer's status had failed before: {failure}")
+                raise
+            if not transmission.remaining_bytes:
+                break
+            if failure is None and not evidence.finished:
+                failure = self._read_during_job(transmission, reader, evidence)
+            if evidence.errors:
+                # Part of the job was sent and the rest is not: INTERRUPTED.
+                return job_result(evidence, submission=transmission.state)
+        if failure is not None:
+            return PrintResult(
+                PrintOutcome.UNKNOWN, SubmissionState.COMPLETED, _status_lost(failure)
+            )
+        return self._after_job(transmission, evidence, reader)
+
+    def _read_during_job(
+        self, transmission: Transmission, reader: PacketReader, evidence: JobEvidence
+    ) -> PrentError | None:
+        """Read the status packets that arrived while the job was being sent, in order, until
+        a poll finds nothing, the evidence is settled, or :data:`_POLL_READS` reads were made.
+
+        Each poll waits at most :data:`_POLL_TIMEOUT`, so a silent printer delays the job by
+        that much per part. Returns the error if the status channel failed (the reader is then
+        not used again), otherwise ``None``.
+        """
+        for _ in range(_POLL_READS):
+            try:
+                data = transmission.poll(PACKET_SIZE, _POLL_TIMEOUT)
+                if not data:
+                    return None
+                packets = reader.feed(data)
+            except (TransportError, ProtocolError) as exc:
+                return exc
+            for packet in packets:
+                evidence.observe(packet)
+            if evidence.finished:
+                return None
+        return None
+
+    def _after_job(
+        self, transmission: Transmission, evidence: JobEvidence, reader: PacketReader
     ) -> PrintResult:
         """Read status after a completely transmitted job until its evidence is settled or
         ``completion_timeout`` expires; never writes.
 
         The loop ends at once when the evidence is settled (completion, error or
         inconsistency), whatever :func:`completion_support` says: verification only decides the
-        result, not the wait.
+        result, not the wait. *evidence* may already hold packets read during transmission.
         """
         completed = SubmissionState.COMPLETED
-        reader = exchange.reader
-        for packet in exchange.following:
-            evidence.observe(packet)
         deadline = time.monotonic() + self._completion_timeout
         while not evidence.finished and time.monotonic() < deadline:
             try:
@@ -634,6 +736,32 @@ def _status_capabilities(model: BrotherModel, address: ConnectionAddress) -> Sta
     return StatusCapabilities(
         query=channel, job_errors=channel, completion=completion, description=description
     )
+
+
+def _status_lost(failure: PrentError) -> PrentError:
+    """The error of a completely transmitted job whose status channel failed while it was
+    being sent: *failure* (a transport or protocol error) re-labelled ``COMPLETED``."""
+    kind: type[TransportError] | type[ProtocolError] = ProtocolError
+    if isinstance(failure, TransportError):
+        transport_kind: type[TransportError]
+        for transport_kind in (
+            TransportTimeoutError,
+            TransportConnectionError,
+            TransportContractError,
+        ):
+            if isinstance(failure, transport_kind):
+                break
+        else:
+            transport_kind = TransportError
+        kind = transport_kind
+    error = kind(
+        f"reading the printer's status failed while the job was being sent: {failure}; every "
+        "byte of the job was sent, but its outcome is unknown",
+        submission=SubmissionState.COMPLETED,
+    )
+    error.__cause__ = failure
+    error.__suppress_context__ = True
+    return error
 
 
 def _not_started(error: TransportError) -> TransportError:
