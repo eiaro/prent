@@ -1,6 +1,6 @@
 """Connection identifier parsing (TC-CN-01 to TC-CN-04, TC-CN-14).
 
-The accepted and rejected forms follow docs/tusj-compatibility.md §3.4, which records Tusj's
+The accepted and rejected forms follow docs/archive/tusj-compatibility.md §3.4, which records Tusj's
 own validation at release/v0.4.0. Parsing is pure: these tests also check that it performs no
 name resolution, network, USB or file access.
 """

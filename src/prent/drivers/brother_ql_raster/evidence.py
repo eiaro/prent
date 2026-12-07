@@ -15,7 +15,7 @@ class Unresolved:
     handle its absence explicitly. Never substitute a guessed value (D4-CONF).
 
     ``finding`` names the open conflict or question in
-    ``docs/protocols/brother/findings.md``; ``verification`` names the hardware verification
+    ``docs/archive/brother-ql/findings.md``; ``verification`` names the hardware verification
     that is expected to resolve it.
     """
 

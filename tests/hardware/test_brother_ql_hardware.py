@@ -1,8 +1,7 @@
 """Brother QL hardware acceptance tests (issues #25 and #48): QL-700 over USB, QL-820NWB over TCP.
 
 Opt-in: every test is marked ``hardware`` (deselected by default) and needs ``-s``. Tests are
-grouped in **batches** by the roll they need. See docs/hardware-verification.md, "Hardware test
-suite", for the procedure.
+grouped in **batches** by the roll they need. See docs/developer/testing.md for the procedure.
 
 The **smoke test** (marker ``smoke``, ``sh run.sh smoke`` in the bundle) is the normal hardware
 acceptance procedure. It is fully automated: its batch is approved by the invocation, it asks

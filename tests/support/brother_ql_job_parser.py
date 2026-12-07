@@ -1,6 +1,6 @@
 """An independent Brother QL raster job parser for the multi-page tests (issue #37).
 
-Written from the command lengths and job structure in docs/protocols/brother/raster-protocol.md
+Written from the command lengths and job structure in docs/reference/brother-ql/raster-protocol.md
 §1, §1.2, §2, §4.1, §8 and §9, not from Prent's encoder: an invalidate run of ``00`` and
 ``ESC @`` once per job; then, per page, control codes, raster lines (``g 00 n`` + *n* bytes, or
 ``Z``), and ``0C`` after every page but the last, ``1A`` after the last. Compressed ``g`` lines

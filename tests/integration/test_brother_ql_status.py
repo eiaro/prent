@@ -2,7 +2,7 @@
 
 Every exchange runs over a scripted :class:`~prent.transports.mock.MockTransport`: the tests
 script the bytes a printer would send back, built from the documented packet layout
-(docs/protocols/brother/status-and-transports.md §1). This is simulated protocol verification;
+(docs/reference/brother-ql/status-and-transports.md §1). This is simulated protocol verification;
 nothing here is verified on hardware (BR-HW03, BR-HW06). A factory with one scripted transport
 fails the test on any second connection, so every test also checks that nothing is retried or
 reconnected (TC-CN-09).

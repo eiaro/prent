@@ -1,7 +1,7 @@
 """PackBits (TIFF) compression of Brother QL raster lines, compression mode 2 (issue #33).
 
 The encoding follows Brother's description, the same in the four raster references, as
-summarised in ``docs/protocols/brother/raster-protocol.md`` §4.1 (V6 p.22-23; QL600 p.36-37;
+summarised in ``docs/reference/brother-ql/raster-protocol.md`` §4.1 (V6 p.22-23; QL600 p.36-37;
 QL800 p.37-38; QL1100 p.38-39):
 
 - the data is a sequence of runs, each led by a signed count byte;

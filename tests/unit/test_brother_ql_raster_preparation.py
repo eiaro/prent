@@ -2,7 +2,8 @@
 TC-IM-08, TC-IM-12).
 
 Input images are synthetic. Expected sizes are the documented dot values typed from
-docs/protocols/brother/models-and-media.md and docs/api.md, not read from the implementation:
+docs/archive/brother-ql/model-and-media-investigation.md and docs/user/api.md, not read from the
+implementation:
 printable widths 106, 306, 413, 554, 590, 696 and 696 dots, the 62x29 printable length of 271
 dots, and continuous lengths of 150 to 11811 dots on both models. Nothing here touches
 hardware. Padding is centred as Tusj does today (TC-IM-05): top = missing // 2, the odd row at

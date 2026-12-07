@@ -6,7 +6,7 @@ values, is decided by :mod:`prent.drivers.brother_ql_raster.job`. Every function
 deterministic, performs no I/O and returns immutable ``bytes``.
 
 Byte values come from Brother's raster references as summarised in
-``docs/protocols/brother/raster-protocol.md`` §1.2, §2, §3 and §6 (``BRO-QL-V6`` §5 p.19-24;
+``docs/reference/brother-ql/raster-protocol.md`` §1.2, §2, §3 and §6 (``BRO-QL-V6`` §5 p.19-24;
 ``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of single-colour jobs are provided:
 ``M`` selects no compression or TIFF (PackBits, issue #33), ``Z`` sends a blank line in TIFF
 mode, and ``0C`` ends a page that is not the last (issue #37). There is no two-colour (``w``),

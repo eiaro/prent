@@ -33,7 +33,7 @@ composes the parts below and adds no protocol logic of its own:
 Status is read over USB only. Printer errors are reported (before a job: raised, nothing sent;
 after it: ``failed``), but no model's completion evidence is verified on hardware yet, so a job
 is ``sent``, never ``printed`` (D4-PRT, BR-HW06). Values come from Brother's raster references
-as summarised in ``docs/protocols/brother/``, checked against the official drivers' raster
+as summarised in ``docs/reference/brother-ql/``, checked against the official drivers' raster
 output [B] where the black-box dataset covers them; only the 62 mm QL-820NWB orientation labels
 have been printed on hardware (D25-ORI). Importing this package does not import Pillow or PyUSB.
 """

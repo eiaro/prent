@@ -22,3 +22,6 @@ Fixture record (provenance decision 3, [docs/provenance.md](../../../../docs/pro
 
 The hex strings are the packets exactly as captured, byte 0 first. Do not edit them; a new
 capture is a new file with its own record.
+
+See the [hardware verification summary](../../../../docs/reference/hardware-verification.md)
+for the physical scope of the captures.

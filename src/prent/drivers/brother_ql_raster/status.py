@@ -1,8 +1,9 @@
 """Brother QL status packets and print-job evidence (issue #43).
 
-Implemented from docs/protocols/brother/status-and-transports.md §1-§2, which summarises the
+Implemented from docs/reference/brother-ql/status-and-transports.md §1-§2, which summarises the
 manufacturer's references (V6 §4 p.13-17; QL800 p.26-31; QL1100 p.26-31). Apart from the QL-700
-observations recorded in docs/hardware-verification.md (issue #46), nothing here is verified
+observations recorded in docs/reference/hardware-verification.md (issue #46), nothing here is
+verified
 on hardware (BR-HW03, BR-HW06).
 
 - :func:`decode_status_packet` checks only the print-head mark, the size and the fixed ``B``

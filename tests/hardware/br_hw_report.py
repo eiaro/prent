@@ -15,7 +15,8 @@ itself is wrong, or a run ended without a verdict) and **inconclusive** runs (a 
 or the intended fault did not hold, or an observation was left open). Details per run follow,
 with the status packets received during and after transmission in separate tables. The
 report only restates what was recorded; results become verification records only when
-transcribed into ``docs/hardware-verification.md`` and reviewed. This is not a pytest module.
+transcribed into ``docs/reference/hardware-verification.md`` and reviewed. This is not a pytest
+module.
 """
 
 from __future__ import annotations
@@ -229,8 +230,8 @@ def build(runs: dict[str, Run], all_events: list[dict[str, Any]]) -> str:
         "# Brother QL hardware verification report",
         "",
         "Generated from `br-hw-log.jsonl`. Restates recorded runs only; results become "
-        "verification records only when transcribed into `docs/hardware-verification.md` and "
-        "reviewed.",
+        "verification records only when transcribed into `docs/reference/hardware-verification.md` "
+        "and reviewed.",
         "",
         *summary(runs, all_events),
         "## Runs",

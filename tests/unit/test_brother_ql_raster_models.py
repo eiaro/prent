@@ -2,7 +2,8 @@
 geometry, with the manufacturer-reference arithmetic (TC-MD-01, TC-MD-02, TC-MD-03, TC-MD-04,
 TC-MD-05; D4-FEED, D35-FEED, BR-C03).
 
-Expected values are the documented dot counts in docs/protocols/brother/models-and-media.md
+Expected values are the documented dot counts in
+docs/archive/brother-ql/model-and-media-investigation.md
 §2 and §6, typed here independently of the package data.
 """
 

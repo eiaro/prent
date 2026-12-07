@@ -4,11 +4,12 @@ The dataset ``tests/fixtures/brother_ql/blackbox/observations.json`` was exporte
 private black-box laboratory from 12 official Brother Linux driver sets. It holds [B]
 observations of what those drivers emit: never hardware verification [H], never a manufacturer
 specification [M]. Its provenance, interpretation and review are in
-``docs/protocols/brother/blackbox-reference.md``; this module is the executable form of that
+``docs/archive/brother-ql/blackbox-reference.md``; this module is the executable form of that
 review:
 
 - :func:`load` parses the file strictly (schema version 1) into typed observations;
-- the documented tables below restate ``docs/protocols/brother/models-and-media.md`` §4, §6.2
+- the documented tables below restate
+``docs/archive/brother-ql/model-and-media-investigation.md`` §4, §6.2
   and §6.3 (documented values [M], under provenance decision 5), so that every observation can
   be compared with the documentation, not with itself;
 - :func:`review` gives each of the 624 observations exactly one disposition with its reasons.

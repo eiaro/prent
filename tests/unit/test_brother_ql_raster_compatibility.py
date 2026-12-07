@@ -1,7 +1,8 @@
 """Brother QL raster: model/media compatibility under D7-Q05 (TC-MD-06, TC-ID-07, TC-ID-08;
 BR-Q05).
 
-Expected dispositions are typed here from docs/protocols/brother/models-and-media.md §3 and §4,
+Expected dispositions are typed here from
+docs/archive/brother-ql/model-and-media-investigation.md §3 and §4,
 independently of the package data.
 """
 
