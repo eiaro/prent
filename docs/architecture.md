@@ -1036,6 +1036,13 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   printer that does not answer still prints. Failures of the request are re-labelled
   `NOT_STARTED` for the job: `ESC i S` cannot print. The payload and its command sequence are
   unchanged.
+- **Error report as the answer (amended in issue #46).** A QL-700 with its cover open answers
+  `ESC i S` with an "error occurred" packet (`02h`) and no reply. Such packets are kept while
+  reading continues; when no reply arrives before the reading ends, the last of them is the
+  answer. A reply always takes precedence, so a stale error report followed by a reply cannot
+  block a job. An error report always yields at least one condition, so a job never follows
+  one. Nothing is re-requested or retried. Accepted risk: a stale error report followed by
+  silence blocks the job (`NOT_STARTED`), which never duplicates or loses a label.
 - **After the job.** Packets are assembled from reads of any size; a stream that does not start
   with `80 20 42` is rejected, never resynchronised (P43-NOSYNC). The page count is taken from
   the transmitted payload by walking its documented command lengths, so completion is

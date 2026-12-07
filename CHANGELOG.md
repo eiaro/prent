@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Brother QL status handling after physical QL-700 USB testing (issue #46). An "error occurred"
+  packet answering `ESC i S` without a reply (the cover open) is now the status answer instead
+  of being discarded until a timeout: `Printer.status()` returns the error and a print raises
+  `PrinterError` with nothing sent. A reply still takes precedence over earlier packets. On
+  QL-700 a reply with media type, width and length all 0 is now `no_media`, and error
+  information 2 bit 0 is `replace_media` instead of `unknown_error_2_bit_0`; other models are
+  unchanged. Reported media of type `00h` with a non-zero size is now unknown media
+  (`form=None`) rather than no media. Verified in simulation only; the corrected handling has
+  not yet been retested on the printer.
+
 ### Added
 
 - Brother QL status reporting and print-outcome verification (issue #43, architecture

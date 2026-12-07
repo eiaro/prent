@@ -97,6 +97,9 @@ Error information 2 (byte 9):
 **BR-C15 [U]:** V6 marks error-2 bit 0 "not used", but V6's own `ESC i z` description (p.20)
 says that bit is set when the loaded media does not match. The newer references define it
 consistently as "replace media". The behaviour of V6 models must be verified (BR-HW03).
+*Issue #46:* a QL-700 over USB set this bit for a 29 mm job with 62 mm media loaded
+(BR-HW03-WRONGMEDIA, [hardware-verification.md](../../hardware-verification.md)); Prent decodes
+it as `replace_media` for QL-700 only. The other V6 models are not observed.
 
 For TC-ST-03, each set bit becomes one stable machine-readable condition with a human-readable
 description in Prent's own words [D]. Bits marked "not used" should still be reported as an

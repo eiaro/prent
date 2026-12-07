@@ -7,6 +7,10 @@ nothing here is verified on hardware (BR-HW03, BR-HW06). A factory with one scri
 fails the test on any second connection, so every test also checks that nothing is retried or
 reconnected (TC-CN-09).
 
+The issue #46 section scripts the field values a QL-700 reported over USB
+(docs/hardware-verification.md, "QL-700 status observations"); the corrected handling of them is
+verified in simulation only.
+
 Requirements: TC-ST-01 to TC-ST-04, TC-ST-06, TC-ST-08 to TC-ST-10, TC-CN-09.
 """
 
@@ -62,14 +66,17 @@ def packet(
     phase: int = RECEIVING,
     media_type: int = 0x4A,
     media_width: int = 62,
+    media_length: int = 0,
     notification: int = 0,
+    identification: bytes = b"\x34\x41",
 ) -> bytes:
-    """A 32-byte status packet laid out as in status-and-transports.md §1 (QL-800 family media
-    codes by default)."""
+    """A 32-byte status packet laid out as in status-and-transports.md §1 (QL-820NWB
+    identification and QL-800 family media codes by default)."""
     data = bytearray(32)
-    data[0:5] = b"\x80\x20\x42\x34\x41"
+    data[0:3] = b"\x80\x20\x42"
+    data[3:5] = identification
     data[8], data[9], data[10], data[11] = error_1, error_2, media_width, media_type
-    data[18], data[19], data[22] = status_type, phase, notification
+    data[17], data[18], data[19], data[22] = media_length, status_type, phase, notification
     return bytes(data)
 
 
@@ -183,7 +190,9 @@ def test_status_query_sends_esc_i_s_and_decodes_the_reply() -> None:
 
 
 def test_status_query_returns_printer_errors() -> None:
-    transport = MockTransport(reads=[packet(error_1=0x01, error_2=0x10, media_type=0)])
+    transport = MockTransport(
+        reads=[packet(error_1=0x01, error_2=0x10, media_type=0, media_width=0)]
+    )
     printer, _ = printer_with(transport)
     status = printer.status()
     assert [error.code for error in status.errors] == ["no_media", "cover_open"]
@@ -532,3 +541,175 @@ def test_completion_timeout_is_validated(value: object) -> None:
 
     with pytest.raises(ConfigurationError):
         BrotherQLRasterDriver(completion_timeout=value)  # type: ignore[arg-type]
+
+
+# -- QL-700 status observations (issue #46) --------------------------------------------------
+
+QL700_USB = "usb://0x04f9:0x2042"
+
+
+def ql700_packet(**fields: int) -> bytes:
+    """A QL-700 packet (identification ``4`` ``5``, V6 media codes: 62 mm continuous)."""
+    values: dict[str, int] = {"media_type": 0x0A, "media_width": 62} | fields
+    return packet(identification=b"\x34\x35", **values)
+
+
+QL700_IDLE = ql700_packet()
+# BR-HW03-COVER: with the cover open, ESC i S was answered with "error occurred" and error 2
+# bit 4, and no reply followed.
+QL700_COVER_OPEN = ql700_packet(status_type=ERROR_OCCURRED, error_2=0x10)
+# BR-HW03-NOMEDIA: without a roll, a reply with media type, width and length 0 and no error bit.
+QL700_NO_MEDIA = ql700_packet(media_type=0x00, media_width=0, media_length=0)
+# BR-HW03-WRONGMEDIA: a 29 mm job with 62 mm media loaded; error 2 bit 0.
+QL700_WRONG_MEDIA = ql700_packet(status_type=ERROR_OCCURRED, error_2=0x01)
+
+
+def ql700(*transports: MockTransport, media: str = "62", **kwargs: object) -> Printer:
+    printer, _ = printer_with(
+        *transports,
+        model="QL-700",
+        media=media,
+        connection=QL700_USB,
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return printer
+
+
+def test_ql700_cover_open_status_query_returns_the_error_report() -> None:
+    """BUG-01: the error report answering ESC i S is no longer discarded (no timeout)."""
+    transport = MockTransport(reads=[QL700_COVER_OPEN])
+    status = ql700(transport).status()
+    assert [error.code for error in status.errors] == ["cover_open"]
+    assert status.raw == QL700_COVER_OPEN
+    assert transport.written == REQUEST
+    # One more read for a reply, which times out; no second request.
+    assert transport.calls == ["open", "write", "read", "read", "close"]
+
+
+def test_ql700_cover_open_blocks_the_job_and_nothing_is_sent() -> None:
+    transport = MockTransport(reads=[QL700_COVER_OPEN])
+    printer, factory = printer_with(transport, model="QL-700", connection=QL700_USB)
+    with pytest.raises(PrinterError) as info:
+        printer.print_image(label(printer))
+    assert info.value.submission is NOT_STARTED
+    assert [condition.code for condition in info.value.conditions] == ["cover_open"]
+    assert transport.written == REQUEST
+    assert len(factory.requests) == 1
+
+
+def test_a_reply_takes_precedence_over_an_earlier_error_report() -> None:
+    """A stale error report followed by a reply without errors does not block the job."""
+    transport = MockTransport(reads=[QL700_COVER_OPEN, QL700_IDLE])
+    status = ql700(transport).status()
+    assert status.errors == ()
+    assert status.raw == QL700_IDLE
+    job_transport = MockTransport(reads=[QL700_COVER_OPEN + QL700_IDLE])
+    printer = ql700(job_transport, completion_timeout=SHORT)
+    result = printer.print_image(label(printer))
+    assert result == PrintResult(PrintOutcome.SENT, COMPLETED)
+
+
+def test_a_reply_with_errors_takes_precedence_over_an_error_report() -> None:
+    reply = ql700_packet(error_1=0x01, media_type=0x00, media_width=0)
+    transport = MockTransport(reads=[QL700_COVER_OPEN, reply])
+    assert [error.code for error in ql700(transport).status().errors] == ["no_media"]
+
+
+def test_the_last_error_report_is_the_answer() -> None:
+    first = ql700_packet(status_type=ERROR_OCCURRED, error_2=0x40)
+    transport = MockTransport(reads=[first, PAGE_COMPLETED, QL700_COVER_OPEN, PRINTING_STARTED])
+    status = ql700(transport).status()
+    assert status.raw == QL700_COVER_OPEN
+
+
+@pytest.mark.parametrize(
+    "reads",
+    [[PAGE_COMPLETED], [PRINTING_STARTED, BACK_TO_RECEIVING], [packet(status_type=NOTIFICATION)]],
+)
+def test_packets_other_than_replies_and_error_reports_are_still_no_answer(
+    reads: list[bytes],
+) -> None:
+    transport = MockTransport(reads=reads)
+    with pytest.raises(TransportTimeoutError) as info:
+        ql700(transport, read_timeout=SHORT).status()
+    assert info.value.submission is NOT_STARTED
+
+
+def test_an_error_report_followed_by_an_incomplete_packet_is_malformed() -> None:
+    transport = MockTransport(reads=[QL700_COVER_OPEN + QL700_IDLE[:10]])
+    with pytest.raises(ProtocolError) as info:
+        ql700(transport).status()
+    assert info.value.submission is NOT_STARTED
+
+
+def test_an_error_report_without_bits_still_blocks_the_job() -> None:
+    transport = MockTransport(reads=[ql700_packet(status_type=ERROR_OCCURRED)])
+    printer = ql700(transport)
+    with pytest.raises(PrinterError) as info:
+        printer.print_image(label(printer))
+    assert [condition.code for condition in info.value.conditions] == ["unspecified_error"]
+    assert transport.written == REQUEST
+
+
+def test_ql700_no_media_status_query() -> None:
+    """BUG-02: the absent-media signature is no_media, not an idle printer without errors."""
+    transport = MockTransport(reads=[QL700_NO_MEDIA])
+    status = ql700(transport).status()
+    assert [error.code for error in status.errors] == ["no_media"]
+    assert status.media is None
+    assert status.state is PrinterState.IDLE
+    assert status.raw == QL700_NO_MEDIA
+
+
+def test_ql700_no_media_blocks_the_job_and_nothing_is_sent() -> None:
+    transport = MockTransport(reads=[QL700_NO_MEDIA])
+    printer = ql700(transport)
+    with pytest.raises(PrinterError) as info:
+        printer.print_image(label(printer))
+    assert info.value.submission is NOT_STARTED
+    assert [condition.code for condition in info.value.conditions] == ["no_media"]
+    assert transport.written == REQUEST
+
+
+def test_ql700_unknown_media_is_reported_and_does_not_block() -> None:
+    """Media of a type V6 does not define is unknown, not absent: no condition is invented."""
+    unknown = ql700_packet(media_type=0x4A, media_width=62)
+    status = ql700(MockTransport(reads=[unknown])).status()
+    assert status.errors == ()
+    assert status.media is not None
+    assert (status.media.form, status.media.width_mm) == (None, 62)
+    transport = MockTransport(reads=[unknown])
+    printer = ql700(transport, completion_timeout=SHORT)
+    assert printer.print_image(label(printer)).outcome is PrintOutcome.SENT
+
+
+def test_ql700_normal_status_query() -> None:
+    status = ql700(MockTransport(reads=[QL700_IDLE])).status()
+    assert status.errors == ()
+    assert status.state is PrinterState.IDLE
+    assert status.media is not None
+    assert (status.media.form, status.media.width_mm, status.media.length_mm) == (
+        MediaForm.CONTINUOUS,
+        62,
+        0,
+    )
+
+
+def test_ql700_media_mismatch_after_the_job_is_failed() -> None:
+    """BUG-03: error 2 bit 0 on a QL-700 is classified as a media mismatch."""
+    transport = MockTransport(reads=[QL700_IDLE, QL700_WRONG_MEDIA])
+    printer = ql700(transport, media="29")
+    result = printer.print_image(label(printer))
+    assert result.outcome is PrintOutcome.FAILED
+    assert result.submission is COMPLETED
+    assert isinstance(result.error, PrinterError)
+    assert [condition.code for condition in result.error.conditions] == ["replace_media"]
+
+
+def test_media_mismatch_bit_is_not_extrapolated_to_other_v6_models() -> None:
+    transport = MockTransport(reads=[QL700_IDLE, QL700_WRONG_MEDIA])
+    printer, _ = printer_with(transport, model="QL-570", connection="usb://0x04f9:0x2028")
+    result = printer.print_image(label(printer))
+    assert result.outcome is PrintOutcome.FAILED
+    assert isinstance(result.error, PrinterError)
+    assert [condition.code for condition in result.error.conditions] == ["unknown_error_2_bit_0"]

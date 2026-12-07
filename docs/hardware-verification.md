@@ -319,6 +319,38 @@ operating system, the raw 32-byte packets and their order (the driver keeps them
   transport's zero-length reads are handled.
 - **BR-HW08** (optional): whether `ESC i S` returns anything over TCP port 9100.
 
+### QL-700 status observations (issue #46)
+
+Physical QL-700 USB runs of the hardware suite (issue #25) at commit `47f9eb85eada` (branch
+`test/brother-ql-hardware`), reported by the maintainer in issue #46 on 2026-12-07. The run
+date, firmware, printer serial, host operating system and roll product codes are not recorded
+in #46, and the full 32-byte packets are not in the repository: only the fields below were
+reported. These are observations of the printer; the handling below was changed afterwards
+and **has not yet been run on the printer**.
+
+| Test | Condition | Observed packet fields | Prent at `47f9eb85eada` | Handling since #46 (simulation only) |
+|---|---|---|---|---|
+| BR-HW03-COVER | Cover open, `ESC i S` sent | Status type `02h` (error occurred), error information 2 = `10h` (bit 4, cover open); no reply (`00h`) followed | Discarded the packet while waiting for a reply, then timed out | The error report is the answer when no reply arrives: `status()` returns `cover_open`; a print raises `PrinterError` (`NOT_STARTED`), nothing of the job sent |
+| BR-HW03-NOMEDIA | No roll installed, `ESC i S` sent | Status type `00h` (reply), media type, width and length all 0, error information 1 and 2 both 0 | Idle, no errors, `media=None` | `no_media` (QL-700 only, `ABSENT_MEDIA_VERIFIED_MODELS`); a print raises `PrinterError` (`NOT_STARTED`) |
+| BR-HW03-WRONGMEDIA | 29 mm job sent with 62 mm media loaded | Error information 2 = `01h` (bit 0) after the job | `FAILED`, condition `unknown_error_2_bit_0` | `FAILED`, condition `replace_media` (QL-700 only, `HARDWARE_ERROR_2`); resolves BR-C15 for QL-700 |
+
+Not established by these observations, and kept as they were: error 2 bit 0 and the
+absent-media signature on every other model (including the other V6 models); whether the
+QL-700 answers *every* `ESC i S` with an error report while the cover is open, or only once;
+whether an error report can be left over from earlier activity and then followed by silence
+(it would then be taken as the answer and block the job).
+
+Targeted retests of the corrected handling, recording the raw packets and their order:
+
+- BR-HW03-COVER: `status()` returns `cover_open` after about one `read` timeout; a print with
+  the cover open sends nothing; closing the cover and querying again gives a reply without
+  errors.
+- BR-HW03-NOMEDIA: `status()` returns `no_media` with `media=None`; a print without a roll sends
+  nothing.
+- BR-HW03-WRONGMEDIA: the result is `FAILED` with `replace_media`.
+- BR-HW03-IDLE and one BR-HW06 print with 62 mm media loaded: unchanged behaviour (no
+  condition, the job is printed and `SENT`).
+
 ## Planned for v0.1.0
 
 From [eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14), if hardware is available:
