@@ -21,6 +21,8 @@ What is tested:
    ``raster_orientation``, reproduces the OEM drivers' raster output on every implemented
    layout of all 12 models; ``H-LLM`` only on the symmetric ones, where the two are
    byte-identical.
+   Since issue #35 the production encoder covers die-cut and round observations too, except on
+   the four V6 models whose die-cut margin is unresolved (BR-C07).
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
    raster line, as the drivers' "no-cut" and "feed-10mm" profiles do, on every model that has
    the observation (QL-550 since issue #31).
@@ -53,6 +55,7 @@ import pytest
 from brother_ql_blackbox import (
     COMPRESSION_DOCUMENTED,
     CONTINUOUS,
+    DIE_CUT_ENCODER_REJECTS,
     DOCUMENTED_MEDIA,
     DOCUMENTED_PINS,
     ENCODER_REJECTS,
@@ -520,13 +523,36 @@ def test_prent_reproduces_observed_geometry(observation: BaselineObservation) ->
 
 
 ENCODER_CASES = [
-    o for o in GEOMETRY_CASES if o.media in CONTINUOUS and o.model not in ENCODER_REJECTS
+    o
+    for o in GEOMETRY_CASES
+    if o.model not in ENCODER_REJECTS
+    and (o.media in CONTINUOUS or o.model not in DIE_CUT_ENCODER_REJECTS)
 ]
+
+
+def test_encoder_cases_are_the_reviewed_ones() -> None:
+    # 234 continuous observations on all 12 models (#31) and, since issue #35, 111 die-cut and
+    # round observations on the 8 models whose die-cut margin is documented.
+    continuous = [o for o in ENCODER_CASES if o.media in CONTINUOUS]
+    fixed = [o for o in ENCODER_CASES if o.media not in CONTINUOUS]
+    assert (len(continuous), len(fixed)) == (234, 111)
+    assert {o.model for o in fixed} == IMPLEMENTED_MODELS - DIE_CUT_ENCODER_REJECTS
+
+
+def test_die_cut_encoder_rejects_exactly_the_unresolved_margins() -> None:
+    unresolved = {
+        model.identifier
+        for model in list_models()
+        if not isinstance(model.die_cut_margin_dots, int)
+    }
+    assert unresolved == DIE_CUT_ENCODER_REJECTS
 
 
 @pytest.mark.parametrize("observation", ENCODER_CASES, ids=ident)
 def test_production_encoder_reproduces_observed_geometry(observation: BaselineObservation) -> None:
-    # End to end through the job encoder (continuous media only), on all 12 models (#31).
+    # End to end through the job encoder, on all 12 models (#31) for continuous media and, since
+    # #35, for die-cut and round media wherever the die-cut margin is documented. The die-cut
+    # job's line count is the printable length, which the observation's height confirms.
     prepared = prepared_probe(observation)
     model = prepared.combination.model
     for name in consistent_hypotheses(observation):

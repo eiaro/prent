@@ -276,15 +276,6 @@ def test_ql_700_die_cut_is_rejected_while_br_c07_is_unresolved() -> None:
     assert caught.value.support is Support.UNKNOWN
 
 
-def test_ql_820nwb_die_cut_is_outside_this_release() -> None:
-    combination = resolve("QL-820NWB", "62x29")
-    with pytest.raises(UnsupportedCapabilityError, match="continuous media only"):
-        encode_raster_job(combination, [bytes(696)] * 271, SETTINGS)
-    prepared = prepare_image(Image.new("1", (696, 271), 1), combination)
-    with pytest.raises(UnsupportedCapabilityError):
-        encode_prepared_image(prepared, SETTINGS)
-
-
 @pytest.mark.parametrize("length", [149, 11812, 0])
 def test_rows_must_already_have_the_prepared_length(length: int) -> None:
     """The encoder does not pad (TC-IM-05 belongs to preparation)."""

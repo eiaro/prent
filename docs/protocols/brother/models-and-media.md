@@ -552,7 +552,11 @@ geometry, has been printed.
 
 ### 9.6 Limitations
 
-- Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).
+- ~~Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).~~
+  Resolved in issue #35 (architecture decision 54) on the eight models with a documented
+  die-cut margin. QL-550, QL-570, QL-580N and QL-700 still reject die-cut and round jobs
+  (BR-C07, BR-HW10). The `ESC i z` lengths 153 (`102x152`, V6-1296) and 87 (`60x86`,
+  R100-1296) are provisional (P35-LEN).
 - ~~QL-550 jobs are rejected by the encoder; QL-650TD auto cut cannot be requested.~~
   Resolved in issue #31 (architecture decision 52): neither model receives a cutter command its
   reference does not define; auto cut after every label is encoded on both, and only settings

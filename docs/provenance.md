@@ -281,6 +281,13 @@ values are derived by hand from the documented threshold rule (the first white g
 threshold) and from the exact result of compositing black over white (255 − alpha). The
 preparation contains no raster encoding, byte order or other protocol code.
 
+Issue #35 extends `job.py` and `geometry.py` for die-cut and round labels from the same
+summaries (raster-protocol.md §2 and §9, models-and-media.md §6.3 and §6.4,
+status-and-transports.md §1.3), with the derived choices P35-DIE and P35-LEN recorded in
+findings.md. No PDF was re-read, no GPL printer library or its output was consulted, and the
+die-cut control bytes in the tests were typed by hand from those summaries. The black-box
+dataset holds no control codes and was used only for raster geometry, as before.
+
 Since issue #33 it also contains `compression.py`, a PackBits encoder written for Prent from
 the run rules summarised in raster-protocol.md §4.1 (Brother's references, decision 5). PackBits
 is a long-published, generic run-length scheme; no implementation of it, GPL or otherwise, was

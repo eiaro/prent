@@ -347,6 +347,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     subsequent encoder work.
   - Documentation: models-and-media.md §9 (catalogue, evidence per property, unresolved
     geometry), blackbox-reference.md §12 and §13.
+- Brother QL die-cut and round label encoding (issue #35, architecture decision 54).
+  - Single-page jobs on die-cut and round media: `ESC i z` type `0Bh` with width, length and
+    their validity flags, exactly the printable length in raster lines, `ESC i d 00 00`;
+    cutter and compression as for continuous media. 111 combinations on QL-650TD, QL-1050,
+    QL-1060N, QL-800, QL-810W, QL-820NWB, QL-1100 and QL-1110NWB.
+  - QL-550, QL-570, QL-580N and QL-700 die-cut and round jobs stay rejected (BR-C07); their
+    continuous jobs are unchanged.
+  - `RasterJobSettings.margin_dots`: `None` now means the documented value for the media (0 on
+    die-cut and round media); any other die-cut margin raises `InvalidPrintOptionsError`.
+  - `MediaGeometry.print_information_length_mm`: `ESC i z` length 153 for `102x152` on
+    QL-1050/1060N and 87 for `60x86` on QL-1100/1110NWB, from the families' status tables
+    (provisional, P35-LEN).
+  - Black-box review: the end-to-end encoder regression test covers the 111 die-cut and round
+    observations of those models (345 cases). No disposition changes.
+  - Continuous-media output is byte-for-byte unchanged.
 - Brother QL PackBits raster compression (issue #33, architecture decision 53).
   - `prent.drivers.brother_ql_raster.compression`: a pure, deterministic PackBits encoder
     (repeat runs of 3–128 bytes, literal runs of 1–128, never `80h`) and per-line compression
