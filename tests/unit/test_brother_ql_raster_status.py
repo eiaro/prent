@@ -1,7 +1,7 @@
 """Brother QL status packets, conditions and print-job evidence (issue #43).
 
 Fixture packets are built here from the documented layout in
-docs/protocols/brother/status-and-transports.md §1 (offsets, codes and bit tables), not from
+docs/reference/brother-ql/status-and-transports.md §1 (offsets, codes and bit tables), not from
 Prent's decoder, except for the issue #46 regression tests: those decode the four packets
 captured from a QL-700 over USB on 2026-12-07 (tests/fixtures/brother_ql/status/, with their
 provenance record). Decoding captured packets in a test is simulation: it is not verification of

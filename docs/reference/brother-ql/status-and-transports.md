@@ -1,10 +1,9 @@
 # Brother QL status, print-completion evidence and transports
 
-Approved 2026-12-05 (decisions in [findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). The tags ([M] [D] [H] [T] [U]) and the citation form are defined in
-[README.md](README.md#evidence-classes). Nothing here is verified on hardware.
-
-Serves: TC-ST-01 to TC-ST-10, TC-CN-02, TC-CN-05, TC-CN-06, TC-CN-11 to TC-CN-13, MG-04 to
-MG-06; Q-08, Q-09, Q-10, Q-11.
+This reference describes Brother status packets and the available transport
+channels. See [current driver behavior](#7-implementation-in-prent),
+[hardware observations](../hardware-verification.md), and the
+[archived evidence conventions](../../archive/brother-ql/protocol-research-index.md#evidence-classes).
 
 ## 1. Status packet
 
@@ -98,7 +97,7 @@ Error information 2 (byte 9):
 says that bit is set when the loaded media does not match. The newer references define it
 consistently as "replace media". The behaviour of V6 models must be verified (BR-HW03).
 *Issue #46:* a QL-700 over USB set this bit for a 29 mm job with 62 mm media loaded
-(BR-HW03-WRONGMEDIA, [hardware-verification.md](../../hardware-verification.md)); Prent decodes
+(BR-HW03-WRONGMEDIA, [hardware-verification.md](../../archive/brother-ql/hardware-investigations.md)); Prent decodes
 it as `replace_media` for QL-700 only. The other V6 models are not observed.
 
 For TC-ST-03, each set bit becomes one stable machine-readable condition with a human-readable
@@ -122,9 +121,8 @@ unknown condition, not dropped silently (BR-Q15).
 
 Sources: V6 §4.2.2–4.2.3 p.16–17; QL600 p.29–30; QL800 p.29–30; QL1100 p.29–31.
 
-These fields let Prent check, before sending, that the loaded media matches the configured
-media identifier (TC-MD-06, TC-ID-08). Values must be compared per family, using the exceptions
-above [D].
+Prent exposes the reported dimensions through `ReportedMedia`. The driver does
+not compare the reported media with the configured media before submission.
 
 ### 1.4 Status type (byte 18)
 
@@ -153,7 +151,7 @@ cooling pauses (TC-CN-08).
 QL800 and QL1100 define `ESC i !` to switch automatic status notification on (default) or off
 [M]. V6 and QL600 have no such command. The references also say not to send `ESC i S` while
 printing [M]. So with notification switched off, there is no documented way to learn the
-outcome during printing [D]. Prent should leave notification on (BR-Q17).
+outcome during printing [D]. Prent leaves the device notification setting alone.
 
 ## 2. Print-completion evidence (Q-10, TC-ST-02, MG-05)
 
@@ -184,16 +182,12 @@ Consequences [D]:
    completed", then the phase change to waiting to receive, with no error status received.
    **Decision D4-PRT:** `printed` is reported only when sufficient printer evidence establishes
    completion. When confirmation is incomplete, the uncertainty is preserved (`sent` or
-   `unknown`). The sequence above is the starting hypothesis for "sufficient" over USB. BR-HW06
-   confirms or corrects it, including whether a cutter jam can still follow that sequence. Until
-   then, USB jobs report `sent` or `unknown`, not `printed`.
+   `unknown`). See [current completion behavior](#7-implementation-in-prent).
 4. The flow charts' resend procedure is a host action **after** an error is known. It is not
    automatic retry, and MG-06 and TC-CN-09 still forbid Prent from doing it automatically. Prent
    reports which page failed, if it can tell (TC-ST-04, R-16).
-5. An error status means the printer has cleared its buffer [M]. The rest of the job is
-   discarded, so the outcome is `failed` for the job, with possibly some pages printed. Partial
-   physical output is possible, so Tusj must not treat `failed` as "nothing printed" [D]
-   (BR-Q12).
+5. A printer error can result in `failed` after some labels have printed.
+   Prent does not assume the printer cleared its buffer after an interrupted write.
 
 ## 3. USB (Q-11, TC-CN-02, TC-CN-05, TC-CN-07, TC-CN-13)
 
@@ -320,17 +314,16 @@ Serial flows, the baud-rate command and serial-only compression (QL-650TD) are d
 QL600, QL800 and QL1100. They are out of scope for Prent v0.1.0 (AGENTS.md §8) and were not
 analysed further.
 
-## 7. Implementation in Prent (issue #43)
+## 7. Implementation in Prent
 
-Architecture decision 58 implements §1 and §2 in `prent.drivers.brother_ql_raster.status` and
-the driver, over USB only (§3.2; §4 and §5 unchanged: `sent`). The provisional protocol choices
-it needed are P43-REQ, P43-BUSY, P43-ERR, P43-DONE, P43-NOSYNC and P43-MEDIA in
-[findings.md](findings.md). `printed` stays unreachable until BR-HW06 (D4-PRT): the evidence of
-§2 consequence 3 is collected and reported as `sent`. Verified in simulation only.
+On bidirectional USB, the driver checks for pre-job status, can poll between
+parts of a job write, and reads job status evidence after submission. A printer
+error during transmission interrupts the job. A broken status channel can leave
+the outcome unknown. TCP and Linux device-file submissions do not read Brother
+status. See [status and completion](../../user/supported-printers-and-media.md#status-and-completion)
+for released model and transport behavior.
 
-Since issue #47 (architecture decision 59, P47-POLL, P47-STOP), status over USB is also read
-between the parts of a job while it is being sent, because the QL-700 prints while it
-receives (§3.4) and reports the first pages of a job before the last is sent. A physical
-three-page QL-700 job had received only one of three completions when status was read only
-after the job. Whether the printer drops unread packets is not documented [U] and not yet
-established on hardware.
+The driver tracks each completion report, the return to receiving, and any
+error packets. The release baseline does not qualify any model for `printed`.
+See the [hardware record](../hardware-verification.md) for observed cases and
+the [open questions](open-questions.md) for deferred investigations.

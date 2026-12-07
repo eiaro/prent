@@ -1,6 +1,6 @@
 """Brother QL speed and quality priority (issue #39).
 
-Expected bytes are typed from docs/protocols/brother/raster-protocol.md §2: n1 of ``ESC i z``
+Expected bytes are typed from docs/reference/brother-ql/raster-protocol.md §2: n1 of ``ESC i z``
 carries the print-quality priority flag ``40h`` (bit 6) next to the media type (``02h``), width
 (``04h``), length (``08h``) and printer recovery (``80h``) flags. Speed priority leaves bit 6
 clear. Quality priority must change that bit and nothing else: no other command, raster line,

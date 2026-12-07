@@ -1,21 +1,8 @@
 # Transport development
 
-Status: **transport contract, connection parsing, job transmission tracking and a mock
-transport implemented, tested in simulation** (issue
-[#11](https://github.com/eiaro/prent/issues/11)). The **TCP transport** is implemented and tested
-with socket doubles and loopback servers (issue [#13](https://github.com/eiaro/prent/issues/13),
-[below](#tcp-transport)). The **Linux device-file transport** is implemented and tested with
-operating-system doubles and a local named pipe (issue
-[#15](https://github.com/eiaro/prent/issues/15), [below](#device-file-transport)). The **USB
-transport** is implemented and tested with a fake PyUSB (issue
-[#17](https://github.com/eiaro/prent/issues/17), [below](#usb-transport)). The
-contract is pre-1.0 and may change; changes are recorded in [CHANGELOG.md](../CHANGELOG.md).
-The maintainer approved the contract (decisions 33 to 40) on 2026-12-05, and the one-way
-refinement of `reading` (decision 43) on 2026-12-05.
-
-This guide is for authors of transports and for driver authors who use them. The public names
-are in [api.md](api.md#transports). The reasons behind the rules are in
-[architecture.md](architecture.md) (decisions 33 to 40).
+Prent ships TCP, Linux device-file, USB, and mock transports. This guide
+describes the transport contract and implementation details. See the
+[user guide](../user/user-guide.md#configure-a-printer) for connection setup.
 
 ## What a transport is
 
@@ -61,7 +48,7 @@ string, so a bracketed IPv6 form can be added later without changing `TcpAddress
 
 These rules accept every connection string Tusj v0.4.0 accepts (TC-CN-04), including
 `tcp://HOST:`, with three exceptions that Tusj accepts only through lenient checks
-([MG-07](tusj-compatibility.md#14-maintainer-decisions-2026-12-04)). The maintainer approved
+([MG-07](../archive/tusj-compatibility.md#14-maintainer-decisions-2026-12-04)). The maintainer approved
 them on 2026-12-05 as intentional validation improvements (decision 38, D11-STRICT):
 
 | Tusj accepts | Prent | Reason |
@@ -364,10 +351,9 @@ is not thread-safe.
 
 ## TCP transport
 
-Status: **implemented, tested with socket doubles and local loopback servers** (issue
-[#13](https://github.com/eiaro/prent/issues/13)). Not verified with any printer: loopback tests
-establish the transport's behaviour on the operating system's TCP stack, not compatibility with a
-printer, and transmitted bytes are never evidence of printing (D4-PRT). Decision 41 records the
+TCP is tested with socket doubles and local loopback servers. See the
+[hardware record](../reference/hardware-verification.md) for the physical diagnostic case.
+Decision 41 records the
 choices below; it awaits maintainer approval.
 
 ```python
@@ -543,7 +529,7 @@ as a note. Misuse (writing before `open()`, an empty or non-byte buffer) raises 
 **Limitations.**
 
 - Linux only; not verified with `usblp` or any printer (BR-HW,
-  [hardware-verification.md](hardware-verification.md#device-file-transport)).
+  [hardware-verification.md](../archive/brother-ql/hardware-investigations.md#device-file-transport)).
 - System calls are not bounded (`timeouts=UNSUPPORTED`, above). The `connect` limit is checked
   only after `os.open()` returns.
 - **Closing is not a delivery guarantee.** A non-blocking `write()` can return while the kernel
@@ -604,7 +590,7 @@ the transport contains no manufacturer rule. From the device's **active** config
 (`get_active_configuration()`; never set or changed):
 
 1. Candidate settings are USB Printer Class interfaces, class 07h and subclass 01h, with
-   protocol 01h (unidirectional) or 02h (bidirectional) ([`USBIF-PRINT-11`](protocol-references.md#usb)).
+   protocol 01h (unidirectional) or 02h (bidirectional) ([`USBIF-PRINT-11`](../reference/protocol-references.md#usb)).
    They carry raw bytes. Vendor-specific interfaces, protocol 03h (IEEE 1284.4, a packet
    protocol) and every other protocol value are never selected; Prent offers no mechanism to
    select them.
@@ -713,8 +699,8 @@ reports `COMPLETED`; `Transmission` gives the job's state.
 
 **Limitations.**
 
-- Not verified with libusb, any operating system's USB stack or any printer
-  ([hardware-verification.md](hardware-verification.md#usb-transport)).
+- Physical USB evidence is limited to the recorded setups in
+  [hardware verification](../reference/hardware-verification.md).
 - Enumeration, descriptor access, claiming and cleanup are not bounded
   (`timeouts=UNSUPPORTED`).
 - A device without an active configuration is rejected; Prent never sets a configuration.

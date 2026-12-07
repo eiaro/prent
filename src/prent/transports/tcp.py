@@ -2,7 +2,8 @@
 
 :class:`TcpTransport` moves bytes over one TCP connection to a ``tcp://HOST[:PORT]`` address.
 It knows no manufacturer, model or command language: it never interprets, frames or buffers the
-bytes it carries. See ``docs/transport-development.md`` for the contract and the rules below.
+bytes it carries. See ``docs/developer/transport-development.md`` for the contract and the rules
+below.
 
 Lifecycle
     Construction performs no I/O. :meth:`TcpTransport.open` resolves the host, connects once

@@ -2,7 +2,7 @@
 
 Nothing here runs during an ordinary ``pytest`` invocation: every test in this directory is
 marked ``hardware``, which the project configuration deselects. See
-``docs/hardware-verification.md`` ("Hardware test suite") for prerequisites and commands.
+``docs/developer/testing.md`` for prerequisites and commands.
 
 The harness itself is ``brother_ql_hardware`` (``tests/support/`` in the repository, next to
 this file in the portable bundle). This file only connects it to pytest:

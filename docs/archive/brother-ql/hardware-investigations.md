@@ -1,5 +1,8 @@
 # Hardware verification
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../../README.md) for current behavior.
+
 This document records what has been verified on physical printers. It distinguishes simulated
 verification (automated tests with mock transports and fixtures) from physical verification
 (a real printer produced a real label).
@@ -30,7 +33,7 @@ output [B] (D35-FEED).
 - Do not commit raster dumps or captured label contents unless they are synthetic test
   patterns. Local output belongs in `tests/hardware/output/`, which is git-ignored.
 - Captures promoted to committed test fixtures must meet the fixture rules in
-  [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures).
+  [provenance.md](../../provenance.md#3-captured-protocol-traffic-as-test-fixtures).
 - Hardware tests are enabled with `-m hardware -s` and environment variables naming the
   printer ([Hardware test suite](#hardware-test-suite-issues-25-48)). The mock transport (issue #11)
   is simulation only: tests that use it are *tested in simulation*, never physical verification.
@@ -231,7 +234,7 @@ the right-hand end of the head; logical column 0 belongs at the last-byte end; b
 first. On 62 mm both documented margins are 12 pins, so `H-LLM` and `H-RLM` give identical bytes
 there and the margin letter cannot be read from these labels.
 
-Mechanically derived margin side [D], **superseded by D27-ORI** and kept as a record (D25-MECH, [models-and-media.md §6.2.1](protocols/brother/models-and-media.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)):
+Mechanically derived margin side [D], **superseded by D27-ORI** and kept as a record (D25-MECH, [models-and-media.md §6.2.1](model-and-media-investigation.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)):
 DK rolls are left-registered seen from the front, and labels exit printed side down. Turned
 over to the reading position, the reference edge stays on the left, which is the last-byte end
 (O2). Narrow media lie against the reference edge, so the small documented margin (Brother's
@@ -251,7 +254,7 @@ difference. These reports agree with the OEM driver output and with D27-ORI.
 Black-box evidence [B], issue #27, not a hardware result: all 12 official Brother
 Linux driver sets observed in Prent's laboratory, QL-820NWB's included, put Brother's "right"
 margin at raster bit 0 on every asymmetric layout, for example positions 6 to 311 on `29`
-([protocols/brother/blackbox-reference.md §7](protocols/brother/blackbox-reference.md#7-orientation-issue-25-reassessed-decision-d27-ori)).
+([protocols/brother/blackbox-reference.md §7](blackbox-reference.md#7-orientation-issue-25-reassessed-decision-d27-ori)).
 Only `H-RLM` reproduces them. The same observations agree with the print-verified components:
 column 0 at the last-byte end and MSB first. They contradict only the derived margin letter
 (BR-C21). The maintainer resolved it on that evidence (D27-ORI, BR-Q19): `H-RLM` is the
@@ -325,7 +328,7 @@ operating system, the raw 32-byte packets and their order (the driver keeps them
 Physical QL-700 USB runs of the hardware suite (issue #25), reported by the maintainer in
 issue #46. The captured packets are committed as regression fixtures in
 `tests/fixtures/brother_ql/status/` (record in its README and in
-[provenance.md](provenance.md#records)).
+[provenance.md](../../provenance.md#records)).
 
 | Field | Value |
 |---|---|
@@ -692,7 +695,7 @@ installs the wheel and Pillow, PyUSB and pytest from PyPI; it needs Python 3.11+
 services, permissions or drivers. CI checks that the bundle's layout collects the smoke test and
 the retest sequence without the repository. Results stay in the bundle's `results/` folder, which is copied back as
 is and reported on with `uv run python tests/hardware/br_hw_report.py --results <folder>`. The
-commands are in [`tests/hardware/bundle/README.md`](../tests/hardware/bundle/README.md), which
+commands are in [`tests/hardware/bundle/README.md`](../../../tests/hardware/bundle/README.md), which
 is the bundle's README.
 
 ## Planned for v0.1.0

@@ -5,7 +5,7 @@ model, media or command language. Printer commands, status packets, page boundar
 completion evidence belong to the driver (AGENTS.md §8).
 
 The contract is structural (:class:`typing.Protocol`). A transport does not inherit from a
-Prent class. See ``docs/transport-development.md`` for the full rules; the essentials are:
+Prent class. See ``docs/developer/transport-development.md`` for the full rules; the essentials are:
 
 Lifecycle
     A transport object serves **one connection**. It is created without I/O, opened once with

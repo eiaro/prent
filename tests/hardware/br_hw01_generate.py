@@ -6,7 +6,8 @@ Run from the repository root after editing the constants below::
 
 Writes the payload to the git-ignored ``tests/hardware/output/`` and appends a ``generated``
 event (identifier, size, SHA-256, Prent version, commit) to ``br-hw01-log.jsonl`` there. See
-docs/hardware-verification.md, BR-HW01 procedure. This is not a pytest module and not a CLI.
+docs/archive/brother-ql/hardware-investigations.md, BR-HW01 procedure. This is not a pytest
+module and not a CLI.
 """
 
 from __future__ import annotations

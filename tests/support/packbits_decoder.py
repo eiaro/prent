@@ -1,6 +1,6 @@
 """An independent PackBits decoder and compressed-job parser for the Brother QL tests (#33).
 
-Written from the run rules in docs/protocols/brother/raster-protocol.md §4.1, not from Prent's
+Written from the run rules in docs/reference/brother-ql/raster-protocol.md §4.1, not from Prent's
 encoder: a count byte 0 to 127 is followed by that many plus one literal bytes; a count byte
 129 to 255 (-127 to -1) by one byte repeated 257 minus the count times; 128 (-128) is not
 defined and is rejected (BR-Q08). Test support only: nothing here is imported by

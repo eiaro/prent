@@ -22,7 +22,7 @@ documented, but the media is not implemented    ``UNKNOWN``: rejected
 geometry is established: documented and reproduced by the official driver's raster output [B],
 or, where the two conflict, taken from that output (D29-OEM, issue #29). The ``brother_ql_raster``
 driver accepts exactly these combinations. Nothing here is hardware-verified except as recorded
-in ``docs/hardware-verification.md``.
+in ``docs/reference/hardware-verification.md``.
 """
 
 from __future__ import annotations

@@ -4,21 +4,9 @@ Every protocol behaviour implemented in Prent must trace to an entry here. Recor
 document, its revision, where it was obtained and which models it covers. Do not record a
 document as reviewed until someone has actually read it for the relevant behaviour.
 
-## Status
-
-Brother QL raster documentation was reviewed for issue #4 on 2026-12-05. The findings are in
-[protocols/brother/](protocols/brother/README.md). They were approved by the maintainer on
-2026-12-05. Functional values from these references may be used in code and fixtures under
-[provenance decision 5](provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces).
-Brother has not licensed or endorsed Prent. Implemented from these references so far (issue #19):
-the model and media values for QL-700 (`BRO-QL-V6`) and QL-820NWB (`BRO-QL800-R101`) with seven
-media, in `src/prent/drivers/brother_ql_raster/`, each citing its reference and page. Issue #23
-adds uncompressed single-page raster encoding for continuous media on those two models
-(`commands.py`, `raster.py`, `job.py`), from the command values summarised in
-[raster-protocol.md](protocols/brother/raster-protocol.md); raster orientation is not
-established (BR-HW01). Status decoding and execution are not implemented yet. Issue #27 adds the
-black-box reference dataset below as test evidence; no runtime value comes from it yet. On its
-evidence the maintainer decided the raster orientation rule `H-RLM` (D27-ORI).
+Prent uses the sources below for Brother QL raster encoding, status decoding,
+and USB transport behavior. See the [driver reference](brother-ql/README.md)
+and [source provenance](../provenance.md) for implementation scope and terms.
 
 ## Entry format
 
@@ -36,9 +24,9 @@ evidence the maintainer decided the raster orientation rule `H-RLM` (D27-ORI).
 ## Brother QL
 
 Detailed findings, per model family and media, are in
-[protocols/brother/](protocols/brother/README.md). Only the reference register is kept here.
+[protocols/brother/](brother-ql/README.md). Only the reference register is kept here.
 All documents were retrieved on 2026-12-05 from `download.brother.com` and are **not** committed
-(usage conditions: [protocols/brother/README.md](protocols/brother/README.md#usage-conditions-of-the-documents-summary-not-legal-advice)).
+(usage conditions: [protocols/brother/README.md](../archive/brother-ql/protocol-research-index.md#usage-conditions-of-the-documents-summary-not-legal-advice)).
 
 ### Primary references (raster)
 
@@ -49,7 +37,7 @@ All documents were retrieved on 2026-12-05 from `download.brother.com` and are *
 | `BRO-QL800-R101` | Software Developer's Manual – Raster Command Reference | Version 1.01 (© 2016) | <https://download.brother.com/welcome/docp100278/cv_ql800_eng_raster_101.pdf>, 2026-12-05 | QL-800/810W/820NWB | `66c4949f4a3080d9fa5b0a65518d19457c5d58d04c9bcd83d77b48bbc27fefbf` | Condition of Use (p.3) | Full read, as above, plus two-colour commands |
 | `BRO-QL1100-R100` | Software Developer's Manual – Raster Command Reference | Version 1.00 (© 2017; support-site date 2018-02-16) | <https://download.brother.com/welcome/docp100366/cv_ql1100_eng_raster_100.pdf>, 2026-12-05 | QL-1100/1110NWB/1115NWB | `efb9711a2d9be5d82ced9ba11e424c3243bf61830d108ff2a5798df2fd41cce7` | Condition of Use (p.3) | Full read, as above |
 
-Applicability of the 19 Tusj model identifiers: [models-and-media.md §2](protocols/brother/models-and-media.md#2-model-to-reference-applicability-matrix-19-identifiers).
+Applicability of the 19 Tusj model identifiers: [models-and-media.md §2](../archive/brother-ql/model-and-media-investigation.md#2-model-to-reference-applicability-matrix-19-identifiers).
 `QL-1100NWB` is covered by **no** reference (BR-Q01).
 
 ### Future-protocol references (registered, not analysed)
@@ -109,7 +97,7 @@ defines them (`usb.util.ENDPOINT_TYPE_BULK`, `usb.util.ENDPOINT_IN`).
 Observations of what official Brother drivers emit, made in Prent's private laboratory (issue
 #27). They are evidence class [B]: neither a manufacturer specification nor hardware
 verification. Review, provenance and regeneration:
-[protocols/brother/blackbox-reference.md](protocols/brother/blackbox-reference.md).
+[protocols/brother/blackbox-reference.md](../archive/brother-ql/blackbox-reference.md).
 
 | ID | Fixture | Content | Produced by | Schema | SHA-256 | Reviewed for |
 |---|---|---|---|---|---|---|
@@ -121,7 +109,7 @@ digests. Driver package versions are recorded in the laboratory, not here (V-6).
 ## Captured traffic
 
 Captured protocol traffic may confirm or supplement documented behaviour, under the fixture
-rules in [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures). A capture
+rules in [provenance.md](../provenance.md#3-captured-protocol-traffic-as-test-fixtures). A capture
 does not replace a documentation reference: where behaviour is observed only in captures,
 record it here as *observed, undocumented* together with the model and firmware.
 

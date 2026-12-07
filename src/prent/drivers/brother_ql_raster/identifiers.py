@@ -1,12 +1,13 @@
 """The Brother QL compatibility identifier inventory and its documentation status.
 
 The 19 model and 28 media identifier *names* are the compatibility targets inventoried for
-Tusj (``docs/tusj-compatibility.md`` §3.5, decision D-IDS). They are kept exactly, in their
+Tusj (``docs/archive/tusj-compatibility.md`` §3.5, decision D-IDS). They are kept exactly, in their
 inventory order. A name in this inventory is a *known* identifier, whether or not Prent
 implements it: a known identifier is never reported as unknown (TC-ID-05, TC-ID-07).
 
 Which manufacturer reference lists each identifier is taken from
-``docs/protocols/brother/models-and-media.md`` §2 (models) and §3 (media). Being listed by a
+``docs/archive/brother-ql/model-and-media-investigation.md`` §2 (models) and §3 (media). Being
+listed by a
 reference is not support: whether a model can use a media is decided per model
 (:mod:`prent.drivers.brother_ql_raster.catalog`).
 """
@@ -27,7 +28,7 @@ __all__ = [
     "IdentifierStatus",
 ]
 
-# Reference IDs from docs/protocol-references.md (Brother QL, primary references).
+# Reference IDs from docs/reference/protocol-references.md (Brother QL, primary references).
 BRO_QL_V6 = "BRO-QL-V6"
 BRO_QL600_R102 = "BRO-QL600-R102"
 BRO_QL800_R101 = "BRO-QL800-R101"

@@ -1,7 +1,10 @@
 # Brother QL models and media: applicability and geometry
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../../README.md) for current behavior.
+
 Approved 2026-12-05 (decisions in [findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). The evidence tags ([M] [D] [H] [T] [U]) and the citation form are
-defined in [README.md](README.md#evidence-classes). No value here has been verified on
+defined in [README.md](protocol-research-index.md#evidence-classes). No value here has been verified on
 hardware.
 
 Serves: TC-ID-04, TC-ID-07, TC-MD-01 to TC-MD-07, TC-IM-03, TC-IM-05, TC-IM-13; Q-02, Q-03,
@@ -23,7 +26,7 @@ hardware (D25-ORI).
 
 The four primary references group the 19 model identifiers into five *head families*. A family
 shares one print head width and one geometry table. Common protocol facts are described once in
-[raster-protocol.md](raster-protocol.md), and per-model differences are listed in §2.
+[raster-protocol.md](../../reference/brother-ql/raster-protocol.md), and per-model differences are listed in §2.
 
 | Family | Reference | Head pins | Raster line bytes (uncompressed) | Models |
 |---|---|---|---|---|
@@ -91,9 +94,9 @@ maximum length.
 ### 2.1 Distinguishing models at run time
 
 Status byte 3 (series) and byte 4 (model) identify each documented model, with one exception
-(see [status-and-transports.md §1.1](status-and-transports.md#11-identification-bytes)).
+(see [status-and-transports.md §1.1](../../reference/brother-ql/status-and-transports.md#11-identification-bytes)).
 `QL-500` and `QL-550` report the same codes [M] (V6 §4.1 p.13), so the status packet cannot
-tell them apart [D]. USB product IDs do differ ([status-and-transports.md §3.1](status-and-transports.md#31-identifiers)).
+tell them apart [D]. USB product IDs do differ ([status-and-transports.md §3.1](../../reference/brother-ql/status-and-transports.md#31-identifiers)).
 
 ### 2.2 `QL-1100NWB`
 
@@ -284,7 +287,7 @@ margin at raster bit 0 on every asymmetric layout
 ([blackbox-reference.md §7](blackbox-reference.md#7-orientation-issue-25-reassessed-decision-d27-ori)).
 The earlier derivation from the DK mechanics (§6.2.1, D25-MECH), which put the left margin at
 the first byte, is superseded. For models outside the dataset it is not established. See
-BR-C03 and [raster-protocol.md §3](raster-protocol.md#3-raster-rows-and-bit-order).
+BR-C03 and [raster-protocol.md §3](../../reference/brother-ql/raster-protocol.md#3-raster-rows-and-bit-order).
 
 Continuous tape, pins as left / printable / right [M]:
 
@@ -386,7 +389,7 @@ except `102x51` in QL1100 (526 + 2 × 36 = 598 ≠ 596) and `103x164` (1822 + 2 
 one less than 1941).
 
 The status packet reports die-cut media as integer millimetres (width, length). These values are
-in [status-and-transports.md §1.3](status-and-transports.md#13-media-fields).
+in [status-and-transports.md §1.3](../../reference/brother-ql/status-and-transports.md#13-media-fields).
 
 ### 6.4 Feed (margin) on continuous tape
 
@@ -473,7 +476,7 @@ No value is carried over from another family, reference or model.
 
 Each profile records its reference's capabilities (two-colour, compression, cutter commands) and
 job framing (invalidate count, `ESC i a`, `ESC i !`, `ESC i A`, `ESC i K`, `M`) from
-[raster-protocol.md](raster-protocol.md) §1.1, §1.2, §4.3 and §6, and the die-cut margin value
+[raster-protocol.md](../../reference/brother-ql/raster-protocol.md) §1.1, §1.2, §4.3 and §6, and the die-cut margin value
 (§6.4: 0 on every model; on QL-550, QL-570, QL-580N and QL-700 from driver output [B],
 D35-FEED, issue #35). Every model
 carries `raster_orientation` = `H-RLM` (D27-ORI).

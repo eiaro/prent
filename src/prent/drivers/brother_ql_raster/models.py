@@ -6,11 +6,12 @@ protocol needs (head family, raster line length, feed margins, per-model media d
 raster orientation) stay in this package and never enter :mod:`prent.core`.
 
 The implemented models are the 12 whose official driver output is in the black-box reference
-dataset (issue #29; docs/protocols/brother/blackbox-reference.md). Each profile is taken from
+dataset (issue #29; docs/archive/brother-ql/blackbox-reference.md). Each profile is taken from
 its own reference only: a value is never carried over from a model with a similar name or from
 another family. Only the standard 300 x 300 dpi mode is in scope. Every value names its source:
-a reference ID from ``docs/protocol-references.md`` with the section and PDF page index, as
-summarised in ``docs/protocols/brother/``. Nothing here has been verified on hardware except
+a reference ID from ``docs/reference/protocol-references.md`` with the section and PDF page
+index, as
+summarised in ``docs/reference/brother-ql/``. Nothing here has been verified on hardware except
 where a comment says so.
 """
 
@@ -71,7 +72,7 @@ class HeadFamily:
     - ``media_geometry`` holds only the media Prent implements for the family.
     - ``observed_geometry`` maps the media whose raster geometry follows the official driver
       output [B] instead of conflicting documentation (D29-OEM) to the finding that records the
-      documented value (``docs/protocols/brother/findings.md``). It is not evidence of a
+      documented value (``docs/archive/brother-ql/findings.md``). It is not evidence of a
       physical hardware limit.
     """
 

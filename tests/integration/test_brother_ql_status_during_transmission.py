@@ -10,7 +10,7 @@ between two parts, so each group of packets below is read before a given part is
 
 This is simulated verification of the driver's handling only. Whether the QL-700 drops packets
 left unread while it receives a job, and whether reading between parts receives them all, is
-not established on hardware (docs/hardware-verification.md, issue #47).
+not established on hardware (docs/archive/brother-ql/hardware-investigations.md, issue #47).
 
 Requirements: TC-ST-02, TC-ST-04, TC-CN-08, TC-CN-09; D4-PRT.
 """

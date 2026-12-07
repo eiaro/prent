@@ -4,7 +4,7 @@ The dataset holds [B] observations of what 12 official Brother Linux driver sets
 neither a manufacturer specification [M] nor hardware verification [H]. The review, the
 coordinates A1-A2 (confirmed by the laboratory, BR-Q18), the name mapping A3 and every
 disposition are explained in
-docs/protocols/brother/blackbox-reference.md; tests/support/brother_ql_blackbox.py holds the
+docs/archive/brother-ql/blackbox-reference.md; tests/support/brother_ql_blackbox.py holds the
 executable review rules.
 
 What is tested:
@@ -213,7 +213,7 @@ def section(observation: Observation) -> str:
 def test_fixture_is_the_reviewed_file() -> None:
     assert fixture_sha256() == FIXTURE_SHA256, (
         "the black-box fixture changed: review it again as described in "
-        "docs/protocols/brother/blackbox-reference.md §2 before updating FIXTURE_SHA256"
+        "docs/archive/brother-ql/blackbox-reference.md §2 before updating FIXTURE_SHA256"
     )
 
 

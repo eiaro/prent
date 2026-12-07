@@ -1,7 +1,7 @@
 """Brother QL single-page raster job framing (issues #23 and #31; TC-PJ-02, TC-PJ-05,
 TC-PJ-07, TC-MD-02; D4-FEED, D4-CMP, D27-ORI, D27-NOFEED, BR-C11).
 
-Expected framing bytes are typed from docs/protocols/brother/raster-protocol.md §1, §2, §6 and §9
+Expected framing bytes are typed from docs/reference/brother-ql/raster-protocol.md §1, §2, §6 and §9
 and the model differences recorded there: QL-700 (V6) sends 200 invalidate bytes and neither
 ESC i a nor ESC i ! nor M; QL-820NWB (QL800) sends 400 invalidate bytes, ESC i a 01, ESC i ! 00
 and, after the margin, M 00 (no compression, P25-CMP).

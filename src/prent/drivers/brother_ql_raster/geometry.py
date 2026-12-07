@@ -10,7 +10,8 @@ lists (media identification [M]). Their raster geometry, the pins and the printa
 the documented one where the official Brother driver output [B] of the family's models
 reproduces it. Where the documentation conflicts with consistent, model-specific driver output,
 the raster geometry follows the driver output (decision D29-OEM); the documented values are kept
-in docs/protocols/brother/models-and-media.md §6 and §9.4, and the family names each such media
+in docs/archive/brother-ql/model-and-media-investigation.md §6 and §9.4, and the family names
+each such media
 with its finding (:attr:`~prent.drivers.brother_ql_raster.models.HeadFamily.observed_geometry`).
 Physical media data (tape and label size, offsets) stays as documented. Driver geometry is not
 evidence of a physical hardware limit.

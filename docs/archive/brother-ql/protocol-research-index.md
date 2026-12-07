@@ -1,5 +1,7 @@
 # Brother QL raster protocol: documentation foundation
 
+> **Archived historical record.** See the [current driver reference](../../reference/brother-ql/README.md).
+
 Status: **approved** by the project maintainer on 2026-12-05, with the decisions recorded in
 [findings.md §0](findings.md#0-maintainer-decisions-2026-12-05) (issue
 [#4](https://github.com/eiaro/prent/issues/4)).
@@ -9,7 +11,7 @@ registry, raster encoder, status decoder and transports. Implemented so far: the
 media registry for QL-700 and QL-820NWB with seven monochrome media (issue
 [#19](https://github.com/eiaro/prent/issues/19), `src/prent/drivers/brother_ql_raster/`),
 extended to the 12 black-box models and 25 media, 233 supported combinations (#29,
-[models-and-media.md §9](models-and-media.md#9-catalogue-issue-29)), image preparation (#21),
+[models-and-media.md §9](model-and-media-investigation.md#9-catalogue-issue-29)), image preparation (#21),
 and uncompressed single-page raster encoding for continuous media under an explicit
 orientation, with BR-HW01 diagnostic payloads (#23). No status
 decoding or printing is implemented. The raster orientation is decided (D27-ORI, #27): `H-RLM`
@@ -27,9 +29,9 @@ has not licensed or endorsed Prent, and no formal legal clearance has been obtai
 
 | Page | Content |
 |---|---|
-| [models-and-media.md](models-and-media.md) | Model-to-reference matrix (19 identifiers), media-to-reference matrix (28 identifiers), resolution, head width, printable geometry, alignment, feed, minimum/maximum lengths, model × media combinations |
-| [raster-protocol.md](raster-protocol.md) | Job structure, initialisation and per-page command sequences, print-information command, raster rows and bit order, compression, two-colour printing, cutting, multi-page jobs |
-| [status-and-transports.md](status-and-transports.md) | 32-byte status packet, error bits, phases and notifications, print-completion evidence, USB identifiers and endpoints, mass-storage / Editor Lite, network and Linux device-file limitations |
+| [models-and-media.md](model-and-media-investigation.md) | Model-to-reference matrix (19 identifiers), media-to-reference matrix (28 identifiers), resolution, head width, printable geometry, alignment, feed, minimum/maximum lengths, model × media combinations |
+| [raster-protocol.md](../../reference/brother-ql/raster-protocol.md) | Job structure, initialisation and per-page command sequences, print-information command, raster rows and bit order, compression, two-colour printing, cutting, multi-page jobs |
+| [status-and-transports.md](../../reference/brother-ql/status-and-transports.md) | 32-byte status packet, error bits, phases and notifications, print-completion evidence, USB identifiers and endpoints, mass-storage / Editor Lite, network and Linux device-file limitations |
 | [findings.md](findings.md) | Maintainer decisions, conflicts inside and between the references, open questions, the list of specifications that need physical verification, comparison with Tusj's regression observations, gap classification and the coverage summary |
 | [blackbox-reference.md](blackbox-reference.md) | Review of the black-box reference dataset (issue #27): provenance and regeneration, validation, the disposition of all 624 observations, geometry and orientation discrepancies, coverage |
 
@@ -101,7 +103,7 @@ still:
 
 Supplementary Brother web pages (consumables list, FAQs, specifications) were also used to
 fill specific gaps. They are registered in
-[protocol-references.md](../../protocol-references.md#supplementary-manufacturer-sources).
+[protocol-references.md](../../reference/protocol-references.md#supplementary-manufacturer-sources).
 
 ## Method
 
@@ -127,7 +129,7 @@ Every finding in this directory carries one of these tags:
 |---|---|
 | **[M]** | Manufacturer-documented: stated in the cited Brother reference |
 | **[D]** | Independently derived by Prent from [M] facts: arithmetic, unit conversion, consistency checks, or an interpretation of notation that is explained where it is used |
-| **[H]** | Hardware observation by Prent: a physical print or a direct physical observation recorded in [hardware-verification.md](../../hardware-verification.md). First records: QL-820NWB, issue #25 |
+| **[H]** | Hardware observation by Prent: a physical print or a direct physical observation recorded in [hardware-verification.md](hardware-investigations.md). First records: QL-820NWB, issue #25 |
 | **[E]** | External implementation reference: what a reviewed, permissively licensed implementation does or documents ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
 | **[X]** | External hardware observation reported by another project or its users, unverified by Prent ([provenance decision 6](../../provenance.md#6-reviewed-external-implementations-as-technical-references)). Never hardware verification; may inform a provisional decision only when corroborated |
 | **[B]** | Black-box observation by Prent: what an official Brother driver emits, observed in Prent's laboratory ([blackbox-reference.md](blackbox-reference.md)). Evidence about driver output, not a manufacturer specification and never hardware verification. Does not establish support, and a missing driver option establishes nothing. A conflict with [M], [D] or [H] is recorded, not resolved by choosing a side. *Approved by the maintainer 2026-12-06 (issue #27, D27-BB)* |
@@ -145,5 +147,5 @@ PDF page − 1 for `BRO-QL-V6`, − 5 for `BRO-QL600-R102`, and − 4 for `BRO-Q
 ## Requirement traceability
 
 Each finding names the Tusj compatibility requirements (`TC-…`) and open questions (`Q-…`) from
-[tusj-compatibility.md](../../tusj-compatibility.md) that it serves. The outcome for each of the
+[tusj-compatibility.md](../tusj-compatibility.md) that it serves. The outcome for each of the
 13 open questions is summarised in [findings.md §5](findings.md#5-tusj-open-questions-q-02q-15).

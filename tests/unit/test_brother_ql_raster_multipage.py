@@ -1,6 +1,6 @@
 """Brother QL multi-page jobs and copies (issue #37; TC-PJ-01, TC-PJ-02; D27-COPY).
 
-Expected framing is typed from docs/protocols/brother/raster-protocol.md §1, §2, §8 and §9:
+Expected framing is typed from docs/reference/brother-ql/raster-protocol.md §1, §2, §8 and §9:
 initialisation once per job; every page carries its own control codes, with n9 of ESC i z 0 on
 the first page and 1 on later pages, and its own line count; ``0C`` ends every page except the
 last, which ends with ``1A``. No reference defines a native copy count: copies are repeated

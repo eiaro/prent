@@ -1,12 +1,10 @@
 # Brother QL raster protocol: commands and job structure
 
-Approved 2026-12-05 (decisions in [findings.md §0](findings.md#0-maintainer-decisions-2026-12-05)). The tags ([M] [D] [H] [T] [U]) and the citation form are defined in
-[README.md](README.md#evidence-classes). This is a summary in Prent's words for later
-implementation work. It is not a copy of Brother's command reference. Nothing here is verified
-on hardware.
-
-Serves: TC-PJ-01 to TC-PJ-07, TC-IM-07, TC-IM-09, TC-IM-13, TC-MD-02; Q-04, Q-06, Q-07, Q-12,
-Q-15.
+This reference describes the command format used by the Brother QL driver.
+Prent emits monochrome 300 ? 300 dpi jobs, with model-specific options. Sections
+on two-colour and high-resolution commands record manufacturer behavior outside
+the implemented scope. See the [hardware records](../hardware-verification.md)
+for physical observations and the [source index](../protocol-references.md) for citations.
 
 ## 1. Job structure (common to all four references)
 
@@ -143,34 +141,15 @@ raster line in n5–n8 [M] (QL800 p.36).
 - Raster lines are sent in feed order. The figure numbers raster lines 1, 2, 3 … along the feed
   direction [M].
 
-### 3.3 Which end of the head is the first byte? — unresolved
+### 3.3 Raster alignment
 
-The pin tables give *left-margin*, *print-area* and *right-margin* pin counts (models-and-media
-§6.2). Whether the first data byte is at the left-margin end or the right-margin end decides
-where the image lands on the tape. No PDF renderer was available, and the text-label positions
-in the figures point in two directions:
-
-- In the §2.3.5 raster-line figure (QL600 p.23, QL800 p.23, QL1100 p.23), "First byte" is next
-  to the right-margin label, while "0 pin" and the left-margin label are next to "Last byte".
-- In the TIFF compression explanation (QL600 p.37, QL800 p.38, QL1100 p.39), "0 pin" is next
-  to "First byte", the *offset pins* are at that end and the *unused pins* are at the
-  "Last byte" end.
-
-**BR-C03 [U]:** the mapping of first byte to head end, and of "left" and "right" margin to raster
-position, is unresolved. **Decision D4-ORI:** it is settled with independently generated
-asymmetric hardware test patterns (BR-HW01) before TC-IM-13 alignment is implemented. Neither
-direction is assumed here.
-
-**Implementation (issue #23).** The encoder does not pick a direction either: it packs lines
-only under an explicitly named hypothesis (`H-LFM` … `H-RLL`: margin at the first byte,
-column-0 end, bit order), and the BR-HW01 diagnostic payloads are designed so that one 62 mm
-label reveals the column-0 end and the bit order and one narrow-tape label the margin side
-([hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics)).
-Nothing has been printed yet.
-
-A related ambiguity (BR-C12 [U]): the compression explanation says that without compression the
-line data is "offset pins plus print-area pins", while the `g` definition fixes `n` at the full
-head width. Both cannot be literally true unless "offset" includes all margin pins.
+The driver uses the catalogued orientation rule (H-RLM, D27-ORI), derived
+from official driver output across the supported models. It fills the
+full-head raster row with the content aligned using the selected media's
+margin geometry. The diagnostic prints on 62 mm continuous media provide
+limited physical evidence. Equal margins on that roll cannot establish the
+margin side on narrower rolls. See the [orientation investigation](../../archive/brother-ql/hardware-investigations.md#br-hw01-raster-orientation-diagnostics)
+and [reference findings](../../archive/brother-ql/findings.md).
 
 ## 4. Compression
 

@@ -1,20 +1,8 @@
 # Driver development
 
-Status: **driver contract version 1, implemented and tested in simulation with fake drivers**
-(issue [#9](https://github.com/eiaro/prent/issues/9)). The transport contract that drivers use
-is from issue [#11](https://github.com/eiaro/prent/issues/11) and leaves contract version 1
-unchanged. Prent ships one driver, `brother_ql_raster` (issue
-[#41](https://github.com/eiaro/prent/issues/41), `prent.drivers.brother_ql_raster.driver`),
-which follows the patterns below and is a working example. The concrete transports are TCP
-(`tcp_transport_factory`, issue [#13](https://github.com/eiaro/prent/issues/13)) and the Linux
-device file (`device_file_transport_factory`, issue
-[#15](https://github.com/eiaro/prent/issues/15)). The contract is
-pre-1.0 and may change; every change increments `DRIVER_CONTRACT_VERSION` and is recorded in
-[CHANGELOG.md](../CHANGELOG.md).
-
-This guide is for authors of printer drivers, inside Prent or in separate packages. The public
-types are described in [api.md](api.md). The reasons behind the rules are in
-[architecture.md](architecture.md) (decisions 20 to 32).
+Prent uses driver contract version 1. The built-in `brother_ql_raster` driver
+is a working example. See the [public API](../user/api.md) for application-facing
+types and [testing](testing.md) for verification procedures.
 
 ## What a driver is
 
@@ -34,10 +22,10 @@ them is registered or implemented. Application-specific names (for example Tusj'
 
 ## Before you write code
 
-Read [provenance.md](provenance.md). Protocol code must come from manufacturer documentation or
+Read [provenance.md](../provenance.md). Protocol code must come from manufacturer documentation or
 other independently obtained factual specifications. Do not copy, translate or use as a
 template code from GPL printer libraries. Record your references in
-[protocol-references.md](protocol-references.md), and describe models only from established
+[protocol-references.md](../reference/protocol-references.md), and describe models only from established
 specifications: an unknown capability is `Support.UNKNOWN`, never `SUPPORTED`.
 
 ## The contract
@@ -422,7 +410,7 @@ deprecation policy for third-party drivers is planned for v1.0.0 (ROADMAP).
   `tests/support/transport_drivers.py` and `tests/integration/test_transport_submission.py`
   show the pattern with a fictional protocol.
 - Hardware tests are opt-in (`-m hardware`), need explicit printer selection and are recorded in
-  [hardware-verification.md](hardware-verification.md).
+  [hardware-verification.md](../archive/brother-ql/hardware-investigations.md).
 
 Prent's own tests use the fake drivers in `tests/support/fake_drivers.py` as a pattern. They
 are fictional and encode no real protocol.

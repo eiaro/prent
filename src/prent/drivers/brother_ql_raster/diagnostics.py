@@ -4,7 +4,7 @@ Two original, asymmetric test patterns are generated here, as logical rows (one 
 printable column, 1 black, 0 white). A :class:`DiagnosticPayload` encodes one of them with the
 production encoder (:func:`~prent.drivers.brother_ql_raster.job.encode_raster_job`) under an
 explicitly named orientation hypothesis. Nothing is sent: a maintainer transmits a payload
-once, by hand, as described in ``docs/hardware-verification.md``.
+once, by hand, as described in ``docs/archive/brother-ql/hardware-investigations.md``.
 
 ``BR-HW01-ORI-1`` (orientation; media with equal left and right pin margins, that is ``62``)
     Equal margins put the print area on the same pins under either margin hypothesis, so this
@@ -32,7 +32,9 @@ once, by hand, as described in ``docs/hardware-verification.md``.
     lands on the tape only under the right margin hypothesis; under the wrong one it lands on
     pins outside the tape and the label comes out blank or clipped.
 
-Pattern design and expected observations: ``docs/hardware-verification.md``. The patterns are
+Pattern design and expected observations:
+``docs/archive/brother-ql/hardware-investigations.md``. The
+patterns are
 Prent's own; no printer library, its output or captured traffic was used.
 """
 

@@ -8,7 +8,7 @@ imports the optional PyUSB package only when a transport is constructed),
 :func:`default_transport_factory`, which selects one of them from the connection scheme, and, in
 :mod:`prent.transports.mock`, a scriptable mock transport for tests.
 
-See ``docs/transport-development.md``.
+See ``docs/developer/transport-development.md``.
 """
 
 from prent.transports.base import (

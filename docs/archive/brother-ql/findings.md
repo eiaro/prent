@@ -1,7 +1,10 @@
 # Brother QL documentation findings: conflicts, open questions, verification, coverage
 
+> **Archived historical record.** This snapshot preserves the development record.
+> See the [documentation index](../../README.md) for current behavior.
+
 Approved by the project maintainer on 2026-12-05, with the decisions in §0. The tags and
-citation form are defined in [README.md](README.md#evidence-classes). IDs are stable: do not
+citation form are defined in [README.md](protocol-research-index.md#evidence-classes). IDs are stable: do not
 renumber; add new entries at the end of each list.
 
 - **BR-C**: conflict or defect inside one reference, or between references.
@@ -14,11 +17,11 @@ renumber; add new entries at the end of each list.
 |---|---|---|
 | D4-PV | Independent implementation of functional interfaces from public manufacturer documentation is approved. This covers functional specifications, command values, status codes, dimensions and parameters, independently structured tables and independently generated fixtures. Manuals, figures, screenshots, extensive explanatory text and proprietary code are not reproduced. The contractual uncertainty is kept on record and accepted as project risk. No Brother licence or legal clearance is claimed. | PV-01 to PV-04 ([provenance decision 5](../../provenance.md#5-manufacturer-protocol-documentation-for-functional-interfaces)) |
 | D4-CMP | Compression has three settings: **disabled**, **preferred** and **required**. Tusj compatibility uses *preferred*. Where compression is unsupported (or its support is conflicting, BR-C13), *preferred* falls back to uncompressed encoding and *required* is rejected before submission. | BR-Q09, TC-PJ-04, R-17 |
-| D4-PRT | `printed` is reported only when sufficient printer evidence establishes completion. When confirmation is incomplete, the uncertainty is preserved (`sent` or `unknown`, never `printed`). The exact evidence rule is set from BR-HW06. The proposal in [status-and-transports §2](status-and-transports.md#2-print-completion-evidence-q-10-tc-st-02-mg-05) is the starting hypothesis. | BR-Q12, TC-ST-02, MG-05 |
+| D4-PRT | `printed` is reported only when sufficient printer evidence establishes completion. When confirmation is incomplete, the uncertainty is preserved (`sent` or `unknown`, never `printed`). The exact evidence rule is set from BR-HW06. The proposal in [status-and-transports §2](../../reference/brother-ql/status-and-transports.md#2-print-completion-evidence-q-10-tc-st-02-mg-05) is the starting hypothesis. | BR-Q12, TC-ST-02, MG-05 |
 | D4-SENT | Write-only transports always report `sent`. | TC-ST-01, TC-ST-08, TC-ST-09 |
 | D4-ORI | Raster orientation and bit order are established with **independently generated asymmetric hardware test patterns**, not by reading the figures. | BR-C03, BR-C12, BR-HW01 |
 | D25-ORI | *Added 2026-12-06 (issue #25); amended the same day.* For **QL-820NWB** only: feed order as documented; under the viewing convention the first raster byte drives the right-hand end; logical column 0 at the last-byte end; MSB first [H] (BR-HW01 labels on 62 mm continuous tape). **`H-LLM` is the QL-820NWB production orientation.** On 62 mm it is print-verified [H]; the asymmetric margin mapping (Brother's "left" margin at the first data byte) is **mechanically derived [D]** from D25-MECH and is not print-verified. An `H-RLM` reading raised during the review was withdrawn and never recorded. Conflicting external reports are kept as [X] (hardware-verification.md, Results so far) and are not authoritative. Narrow-media printing (`BR-HW01-ALN-1`) is a future validation task, not a prerequisite. Nothing is concluded for QL-700 or other models. A partial resolution of BR-HW01. **Superseded by D27-ORI (2026-12-06, issue #27)** as the production orientation: `H-RLM` is the implementation rule and the derived margin letter `L` is withdrawn. The 62 mm print results stand and are consistent with `H-RLM` (identical bytes on symmetric layouts) | BR-HW01 (partly), BR-C03 (for QL-820NWB), BR-C12 (partly) |
-| D25-MECH | *Added 2026-12-06 (issue #25).* Shared mechanical properties of QL printers with DK rolls, observed directly by the maintainer on a QL-820NWB: rolls are registered at a common reference edge, on the **left** seen from the front; labels exit **printed side down**. Recorded once for the family ([models-and-media.md §6.2.1](models-and-media.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)), not re-investigated per model. Raster byte and bit order are still established per model *Amended by D27-ORI (2026-12-06):* the registration and exit observations stay on record; their consequence for the margin letter (`L`, models-and-media §6.2.1) is superseded by the black-box evidence (BR-C21) | BR-C03, BR-HW01 |
+| D25-MECH | *Added 2026-12-06 (issue #25).* Shared mechanical properties of QL printers with DK rolls, observed directly by the maintainer on a QL-820NWB: rolls are registered at a common reference edge, on the **left** seen from the front; labels exit **printed side down**. Recorded once for the family ([models-and-media.md §6.2.1](model-and-media-investigation.md#621-dk-roll-registration-and-label-exit-shared-mechanical-properties)), not re-investigated per model. Raster byte and bit order are still established per model *Amended by D27-ORI (2026-12-06):* the registration and exit observations stay on record; their consequence for the margin letter (`L`, models-and-media §6.2.1) is superseded by the black-box evidence (BR-C21) | BR-C03, BR-HW01 |
 | D4-1100NWB | `QL-1100NWB` stays an unresolved compatibility identifier. No alias is invented. | BR-Q01, TC-ID-07 |
 | D4-9100 | TCP port 9100 is a **configurable compatibility default**, unless manufacturer documentation establishes it. | BR-Q14, TC-CN-01, TC-CN-06 |
 | D4-DEV | Status through the Linux device file is optional and does not block v0.1.0. | Q-09, BR-HW09, TC-ST-09 |
@@ -30,11 +33,11 @@ renumber; add new entries at the end of each list.
 
 | Ref | Decision | Resolves / affects |
 |---|---|---|
-| D7-Q05 | Model/media compatibility: **supported** combinations are accepted, **unsupported** combinations are rejected, and **unknown** combinations are rejected by default. The architecture may later accept an explicit override for unknown combinations, but such an override must never bypass known physical constraints or missing critical protocol parameters. No override is implemented in v0.1.0. Implemented in the core as `require_media_compatible` ([api.md](../../api.md#modelmedia-compatibility-br-q05-decision)). | BR-Q05, TC-MD-06, TC-ID-08 |
+| D7-Q05 | Model/media compatibility: **supported** combinations are accepted, **unsupported** combinations are rejected, and **unknown** combinations are rejected by default. The architecture may later accept an explicit override for unknown combinations, but such an override must never bypass known physical constraints or missing critical protocol parameters. No override is implemented in v0.1.0. Implemented in the core as `require_media_compatible` ([api.md](../sdk-development-reference.md#modelmedia-compatibility-br-q05-decision)). | BR-Q05, TC-MD-06, TC-ID-08 |
 
 **Issue #19 decisions (2026-12-05).** Normative requirements for the initial model and media
 registry, implemented in `prent.drivers.brother_ql_raster`
-([api.md](../../api.md#brother-ql-raster-catalogue)).
+([api.md](../sdk-development-reference.md#brother-ql-raster-catalogue)).
 
 | Ref | Decision | Resolves / affects |
 |---|---|---|
@@ -47,7 +50,7 @@ registry, implemented in `prent.drivers.brother_ql_raster`
 
 **Issue #21 decisions (2026-12-05).** Normative requirements for image preparation, implemented
 in `prent.imaging` and `prent.drivers.brother_ql_raster.preparation`
-([api.md](../../api.md#image-preparation), architecture decisions 48 and 49). The maintainer
+([api.md](../sdk-development-reference.md#image-preparation), architecture decisions 48 and 49). The maintainer
 also approved architecture decisions 45 to 47 and the provenance record of the issue #19
 catalogue.
 
@@ -60,7 +63,7 @@ catalogue.
 
 **Issue #23 provisional choices (2026-12-05, awaiting maintainer review).** The uncompressed
 raster encoder and the BR-HW01 diagnostics
-([api.md](../../api.md#brother-ql-raster-encoding), architecture decision 50) need the values
+([api.md](../sdk-development-reference.md#brother-ql-raster-encoding), architecture decision 50) need the values
 below. They are **not** maintainer decisions and resolve no finding: each is either exposed as
 an explicit setting or derived and labelled here, so that hardware results or a review can
 change it.
@@ -194,11 +197,11 @@ The provenance questions about the documents' usage conditions are tracked as PV
 
 No hardware test was performed for this issue. Tusj's hardware targets are QL-700 (USB) and
 QL-820NWB (network) (TC-ID-02). Use synthetic patterns only. Record results in
-[hardware-verification.md](../../hardware-verification.md).
+[hardware-verification.md](hardware-investigations.md).
 
 | ID | What to verify | Minimum hardware | Resolves |
 |---|---|---|---|
-| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape. **Prepared (#23):** payloads `BR-HW01-ORI-1` (62 mm) and `BR-HW01-ALN-1` (narrow) and the procedure in [hardware-verification.md](../../hardware-verification.md#br-hw01-raster-orientation-diagnostics). **Partly resolved (#25):** QL-820NWB `H-LLM` (D25-ORI): 62 mm continuous print-verified, margin side mechanically derived (D25-MECH). **Open:** QL-700; narrow-media print validation (`ALN-1`) kept as a future task. *Issue #27:* the orientation is decided by D27-ORI (`H-RLM`, OEM raster output as reference). The remaining prints, `ALN-1` on 29 mm and QL-700, are ordinary integration tests | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12, BR-C21 |
+| BR-HW01 | Raster bit and byte order, and which head end the first byte drives: print a test pattern with distinct marks in the first and last bytes and in the MSB and LSB of one byte, on 62 mm and a narrow tape. **Prepared (#23):** payloads `BR-HW01-ORI-1` (62 mm) and `BR-HW01-ALN-1` (narrow) and the procedure in [hardware-verification.md](hardware-investigations.md#br-hw01-raster-orientation-diagnostics). **Partly resolved (#25):** QL-820NWB `H-LLM` (D25-ORI): 62 mm continuous print-verified, margin side mechanically derived (D25-MECH). **Open:** QL-700; narrow-media print validation (`ALN-1`) kept as a future task. *Issue #27:* the orientation is decided by D27-ORI (`H-RLM`, OEM raster output as reference). The remaining prints, `ALN-1` on 29 mm and QL-700, are ordinary integration tests | QL-700, QL-820NWB; a 1296-pin model later | BR-C01, BR-C03, BR-C12, BR-C21 |
 | BR-HW02 | USB descriptors: interface number, endpoint addresses, packet sizes, serial-number string length | QL-700, QL-820NWB | BR-C19, TC-CN-05 |
 | BR-HW03 | Status packets: identification bytes, media type values (`0Ah` vs `4Ah`), media width and length, error bits for no media, cover open and wrong media | QL-700, QL-820NWB | BR-C11, BR-C15, BR-C16, TC-ST-03, TC-ST-06 |
 | BR-HW04 | Black-only printing on two-colour 62 mm media, and what status reports for that media | QL-820NWB with two-colour media | BR-Q04, TC-IM-07 |
@@ -314,7 +317,7 @@ item is reported as unsupported or unknown (D4-CONF).
 | BR-Q02 | `18` and `39x90` | Maintainer decision or new evidence. The correspondence of every documented identifier is approved (D29-Q02) |
 | BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
 | BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. Per-pair dispositions with all 28 media identifiers are implemented for QL-700 and QL-820NWB (#19) and the 10 other black-box models (#29) |
-| BR-C26 | 103 mm on QL-1050/1060N | A Brother document that identifies 103 mm media for the V6-1296 models. BR-C22 to BR-C25 are resolved by D29-OEM ([models-and-media.md §9.4](models-and-media.md#94-raster-geometry-from-the-driver-output)) |
+| BR-C26 | 103 mm on QL-1050/1060N | A Brother document that identifies 103 mm media for the V6-1296 models. BR-C22 to BR-C25 are resolved by D29-OEM ([models-and-media.md §9.4](model-and-media-investigation.md#94-raster-geometry-from-the-driver-output)) |
 | ~~Encoder (#23)~~ | ~~Jobs for QL-550 (no `ESC i K`) and auto cut on QL-650TD (no `ESC i A`)~~. **Resolved in #31** (architecture decision 52): a command the reference does not define is not sent; auto cut after every label needs neither, other intervals and QL-550 cut-at-end-only are rejected | None. What the cutter physically does stays BR-HW05; QL-650TD cut at end on early firmware is not detectable |
 
 ### 7.3 Hardware verification requirements
