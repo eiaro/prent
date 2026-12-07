@@ -31,10 +31,9 @@ output [B] (D35-FEED).
   patterns. Local output belongs in `tests/hardware/output/`, which is git-ignored.
 - Captures promoted to committed test fixtures must meet the fixture rules in
   [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures).
-- How hardware tests are enabled (environment variables, command-line options) will be
-  defined together with the first driver: no transport issue (TCP, device file, USB) added a
-  hardware test. The mock transport (issue #11) is
-  simulation only: tests that use it are *tested in simulation*, never physical verification.
+- Hardware tests are enabled with `-m hardware -s` and environment variables naming the
+  printer ([Hardware test suite](#hardware-test-suite-issues-25-48)). The mock transport (issue #11)
+  is simulation only: tests that use it are *tested in simulation*, never physical verification.
 
 ## Support levels
 
@@ -352,6 +351,15 @@ Also observed: byte 5 is `30h` in every packet. Byte 14 is `15h` whenever media 
 and the decoder does not check them (BR-Q15). These are observations of the printer. The
 handling in the last column was changed afterwards and **has not yet been run on the printer**.
 
+**Recovery after a media mismatch (reported by the maintainer in issue #48).** After the
+BR-HW03-WRONGMEDIA job, the QL-700 went on reporting the printing phase although its error bits
+were clear; power-cycling the printer restored the idle state. The packets of that state were not
+captured, and it is not established whether opening and closing the cover would also have
+cleared it, or whether it follows other errors. While a reply reports the printing phase, the
+driver refuses a job as `printer_busy` (`NOT_STARTED`, nothing sent), so a printer in that state
+blocks printing until it recovers. The retest's recovery step records the packets and which
+action restores the printer ([Recovery](#targeted-retest-issue-48)).
+
 Not established by these observations, and kept as they were:
 
 - error 2 bit 0 and the absent-media signature on every other model, including the other V6
@@ -443,11 +451,14 @@ lost, and the job is still `SENT`, never `PRINTED` (also simulated).
 **Targeted retests**, recording the raw packets, their order and their arrival times relative
 to each job write (the hardware suite records them):
 
-1. **Prerequisite (issue #48, not part of #47's change):** the suite's `RecordingTransport`
-   (branch `test/brother-ql-hardware`, `tests/hardware/conftest.py`) must forward
-   `poll(max_bytes, timeout)` to the USB transport and record it like `read`. Without it the
-   driver sees a transport that cannot poll and reads only after the job, exactly as before
-   #47, and the retest would test nothing new.
+1. **Prerequisite (issue #48, not part of #47's change):** the suite's recording transport
+   must forward `poll(max_bytes, timeout)` to the USB transport and record it like `read`.
+   Without it the driver sees a transport that cannot poll and reads only after the job,
+   exactly as before #47, and the retest would test nothing new. **Done in issue #48**
+   (simulation only): the wrapper implements exactly the protocols of the transport it wraps,
+   and a regression test checks that the driver's calls, including the polls between parts,
+   are the same with and without it. Items 2 to 5 are in the
+   [targeted retest](#targeted-retest-issue-48).
 2. BR-HW05-INTERVAL unchanged (3 pages, `cut_interval=2`): expect three completions, each
    followed by a return to receiving, the last after transmission; the evidence settles at
    once and the call returns well before `completion_timeout`. Record which packets were read
@@ -469,6 +480,181 @@ to each job write (the hardware suite records them):
 
 Until these are recorded, the cause of the incomplete evidence is not established, and no
 model is added to `COMPLETION_VERIFIED_MODELS`.
+
+## Hardware test suite (issues #25, #48)
+
+**Nothing in this suite has been run on a printer since issue #48 corrected it**; the harness is
+exercised in CI only against scripted mock transports and a scripted operator
+(`tests/unit/test_hardware_harness.py`). Files: `tests/hardware/test_brother_ql_hardware.py`
+(tests), `tests/support/brother_ql_hardware.py` (the harness: recording, analysis, verdicts,
+motif), `tests/hardware/conftest.py` (pytest wiring) and `tests/hardware/br_hw_report.py`
+(report).
+
+Hardware testing here verifies **Prent**, not the printer's mechanics: labels are checked by eye
+against the saved preview (pass/fail), protocol evidence is recorded automatically, and the
+operator measures nothing in routine tests.
+
+### What the harness records
+
+Each test prints through the public `Printer` API with the production `brother_ql_raster`
+driver and transports. The only addition is a recording transport factory, passed to the driver
+through a private `DriverRegistry`:
+
+- The recording wrapper implements **exactly** the protocols of the transport it wraps
+  (write-only, `ReadableTransport`, `PollableTransport`). The USB transport stays pollable, so the
+  driver reads status between a job's 16 KiB parts as it does without the wrapper (decision 59).
+  It changes nothing it carries, and keeps its records in memory while a print runs, so it adds
+  no file I/O between the driver's writes and polls.
+- Every `open`, `write` (bytes offered and accepted, job data by size and SHA-256 only), `read`,
+  `poll` (wait, bytes returned, including empty polls) and `close`, with start and end times.
+- Every status packet in hex with its decoding, tagged with its **window**: before the job (the
+  status request and its reply), **during transmission** (job bytes not yet all accepted) or
+  **after transmission**, and with the number of job bytes accepted when it arrived. The report
+  shows the windows in separate tables.
+- For every print attempt, a durable `print-intent` before `Printer.print` and a durable
+  `print-result` after it, **whether `print` returned or raised**. The result says how the call
+  ended (`returned`; `refused`, raised with `NOT_STARTED`; `raised`, any other exception, which
+  is recorded and re-raised) and what is known about the transmission: `not-submitted`
+  (**confirmed**: nothing was sent), `submitted` (every byte was sent) or `uncertain`
+  (`INTERRUPTED`, or an exception that establishes nothing). Only a killed process leaves an
+  intent without a result; the next batch approval shows it as a warning and records the
+  operator's acknowledgement.
+
+Records are appended to `br-hw-log.jsonl` in `$PRENT_HW_RESULTS` or `tests/hardware/output/`
+(git-ignored), label previews in `previews/`.
+
+### Verdicts
+
+Each run ends with one verdict; the report summary lists the runs under each:
+
+| Verdict | When |
+|---|---|
+| pass | every check held and every observation was answered |
+| driver failure | an automated check of Prent's behaviour, or a visual check of the label, failed |
+| harness failure | the harness itself is wrong (for example a motif whose frame is not closed, or recorded bytes that disagree with what Prent reports as sent), or the test raised |
+| inconclusive | a precondition did not hold (printer not reachable, not idle before the test, not recovered), **the intended fault did not occur**, or an observation was answered `?` |
+| not run | the operator did not approve the batch, or the configuration does not allow it |
+
+A harness failure outranks the others; an unmet precondition or fault outranks a driver
+failure, because the driver checks assumed it. After a failed precondition nothing more is
+printed in that run. A driver failure is a finding to investigate and record, not by itself
+proof of a defect.
+
+### Configuration
+
+Name the printer explicitly; only the first three are required, the rest are copied into the
+record.
+
+| Variable | Meaning |
+|---|---|
+| `PRENT_HW_MODEL` | `QL-700` or `QL-820NWB` |
+| `PRENT_HW_CONNECTION` | `usb://0x04f9:0x2042[/SERIAL]`, or `tcp://<printer-ip>:9100` |
+| `PRENT_HW_MEDIA` | the loaded continuous roll's media identifier, for example `62` |
+| `PRENT_HW_DIE_CUT_MEDIA` | the die-cut roll for the `RT-DIECUT` batch, for example `29x90`; unset: that batch is not run |
+| `PRENT_HW_ROLL`, `PRENT_HW_DIE_CUT_ROLL` | product codes from the boxes (record only) |
+| `PRENT_HW_COUNTDOWN` | seconds between pressing Enter and sending a fault-injection job (default 20) |
+| `PRENT_HW_FAULT_PAGES` | labels of about 100 mm in the interruption job (default 8) |
+| `PRENT_HW_DIAGNOSTICS` | `1` to run the dedicated diagnostics batch (measurements) |
+| `PRENT_HW_PRINTER_SERIAL`, `PRENT_HW_FIRMWARE`, `PRENT_HW_TESTER` | record only |
+
+Prerequisites: **QL-700 over USB** with Editor Lite off (lamp dark), so that it enumerates as
+`usb://0x04f9:0x2042` (`0x2049` is Editor Lite mode), and a libusb 1.0 backend with permission
+on the device (Linux: `libusb-1.0-0` and a udev rule or root; the transport detaches `usblp`
+itself; Windows: a WinUSB or libusbK driver bound to the printer, for example with Zadig). None
+of this is verified yet (see [USB transport](#usb-transport)). **QL-820NWB over TCP** has no
+status channel (BR-HW08): status tests are not run, and prints are checked by eye only.
+
+### Targeted retest (issue #48)
+
+The retest is the first part of the test module, marker `retest`, in three batches grouped by
+the roll they need. The operator approves each batch once, after a list of every print it makes;
+within an approved batch nothing asks again before printing. Steps that need the operator at the
+printer say what to do and wait for Enter.
+
+```sh
+sh run.sh retest                                         # in the bundle; writes the report after it
+uv run pytest -m "hardware and retest" -s tests/hardware # in a checkout
+uv run python tests/hardware/br_hw_report.py             # report, in a checkout
+```
+
+| Batch (roll) | Test | What it checks | Prints | Operator |
+|---|---|---|---|---|
+| `RT-STATUS` (continuous) | BR-HW03-IDLE | idle status, reported media | nothing | - |
+| | BR-HW03-COVER | `cover_open`; a second query with the cover still open (recorded: is it answered?); a print with the cover open is refused with no job byte written; recovery after closing | nothing | open, then close the cover |
+| | BR-HW03-NOMEDIA | `no_media`, `media=None`; a print without a roll is refused with no job byte written; recovery | nothing | remove, then reload the roll |
+| `RT-PRINT` (continuous) | BR-HW06-SINGLE | normal printing, complete evidence | 1 label | - |
+| | BR-HW05-INTERVAL | 3 pages, `cut_interval=2` (#47): 3 completions, evidence settled promptly, status polled between parts | 3 labels, 2 pieces | - |
+| | BR-HW06-LONG-EACH | 6 different labels, each cut: page accounting over every return to receiving | 6 labels | - |
+| | BR-HW06-LONG-INTERVAL | the same, cut after every 2nd | 6 labels, 3 pieces | - |
+| | BR-HW03-WRONGMEDIA | a 29 mm job with the continuous roll loaded: `FAILED`, `replace_media`; what came out (recorded); recovery | little or nothing | keep the loaded roll |
+| | BR-HW06-INTERRUPT | a long job interrupted by opening the cover: see below; then recovery and one check label | up to 8 × 100 mm, then 1 label | open the cover after the countdown |
+| `RT-DIECUT` (die-cut) | BR-HW10-DIECUT | die-cut regression: frames on the labels, complete evidence | 2 labels | load the die-cut roll |
+
+Tape: about 1.3 m of the continuous roll (most of it the interruption job) and two die-cut labels.
+
+**Visual checks.** Each print asks two pass/fail questions: whether every label matches the
+saved preview (frame closed on all four sides, solid square top-left, text readable and in
+order) with the first-out edge at the top, and how many pieces came out. The motif now draws
+only its text's black pixels inside the frame: the earlier motif pasted its text with a white
+background over the right-hand frame, so its preview showed an open frame while the criteria
+asked for a closed one (TEST-03). Before printing, the harness checks that every motif's frame
+is closed (a harness check).
+
+**Fault injection (BR-HW06-INTERRUPT).** The printer is away from the keyboard. After the batch
+approval the operator reads the instruction, presses Enter and has `PRENT_HW_COUNTDOWN` seconds
+(default 20) to reach the printer before anything is sent. The job is `PRENT_HW_FAULT_PAGES`
+labels (default 8) of about 100 mm, cut each, so there is time to open the cover while labels
+are printing. The fault is established from the printer's own status: if no `cover_open` was
+reported during the job, the run is **inconclusive** (the fault did not occur), never a driver
+failure. If it was: `FAILED` with `cover_open`; when the error arrived during transmission, the
+submission is uncertain (`INTERRUPTED`) and no job data was written after the error was read;
+after transmission, the job was sent completely. Recorded: the error's window, the pages
+reported completed before it, and what the printer did by itself once the cover was closed.
+
+**Recovery.** After the cover, no-media, mismatch and interruption tests the harness queries
+status and, if the printer is not idle without error, asks the operator to open and close the
+cover, then to power-cycle it, querying after each step. It records which step restored the
+printer. A printer that does not recover makes the run inconclusive.
+
+### Other tests
+
+Not part of the retest; run individually (`sh run.sh test <name>`), each approved in the
+`EXTRA` batch: `br_hw03_power_on` (P43-REQ), `br_hw06_copies`, `br_hw05_end`, `br_hw05_no_cut`,
+`br_hw10_min_length_padding` (visual), `br_hw11_compression` (QL-820NWB) and
+`br_hw08_tcp_status_probe` (sends `ESC i S` only). Orientation (BR-HW01) needs no separate test:
+every label's visual check covers it.
+
+Precision measurements are kept only in the `DIAG` batch, which runs only with
+`PRENT_HW_DIAGNOSTICS=1`: `br_hw10_feed_margin` (BR-HW10) measures the blank at each end of a
+continuous label, because no recorded print has measured it. Routine tests measure nothing,
+and already recorded observations are not repeated.
+
+Results become verification records only when transcribed into the tables above and reviewed.
+No result adds a model to `COMPLETION_VERIFIED_MODELS` without a maintainer decision.
+
+### Portable bundle (printer on a Raspberry Pi)
+
+For a printer attached to a Linux machine without the repository (the QL-700 is on a Raspberry
+Pi, ARM64), package the suite as one archive on the development machine (needs git and uv):
+
+```sh
+uv run python tests/hardware/bundle/build_bundle.py    # writes dist/hardware/prent-hw-<commit>.tar.gz
+```
+
+It packages the committed revision `HEAD` (`git archive`; uncommitted changes are excluded and
+reported): the Prent wheel built from it, `constraints.txt` with the `uv.lock` versions, the
+tests with the harness module next to them, `check.py` (Python version, architecture, libusb,
+USB permission, printer present; reads descriptors only), `setup.sh`, `run.sh` and
+`BUILD_INFO.json` (commit, Prent version, wheel SHA-256). `--worktree` packages uncommitted
+changes for trying the packaging; that bundle is named `-dirty` and every record from it says
+`uncommitted_changes: true`. On the Pi, `setup.sh` creates `.venv` in the bundle folder and
+installs the wheel and Pillow, PyUSB and pytest from PyPI; it needs Python 3.11+, `python3-venv`,
+`libusb-1.0-0` and internet access, but no git, uv or checkout, and changes no system packages,
+services, permissions or drivers. CI checks that the bundle's layout collects the retest sequence
+without the repository. Results stay in the bundle's `results/` folder, which is copied back as
+is and reported on with `uv run python tests/hardware/br_hw_report.py --results <folder>`. The
+commands are in [`tests/hardware/bundle/README.md`](../tests/hardware/bundle/README.md), which
+is the bundle's README.
 
 ## Planned for v0.1.0
 

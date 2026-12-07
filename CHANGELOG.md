@@ -37,6 +37,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Brother QL hardware acceptance suite and portable bundle (issues #25 and #48), test tooling
+  only; no production code changed. The suite prepared for #25 is corrected after the first
+  physical session. Its recording transport now implements exactly the protocols of the
+  transport it wraps, so the USB transport stays pollable and the driver keeps reading status
+  between a job's parts (decision 59). It records polls, received packets with timestamps, and
+  accepted byte counts in memory during a print, and tags each status packet as received before,
+  during or after transmission. Every print attempt ends with a durable result, including
+  refusals before submission and exceptions, separating confirmed non-submission from uncertain
+  submission. Wrong-media instructions name the loaded roll, not the job's media. The test
+  motif's frame is closed as its visual criteria require (its text no longer erased the
+  right-hand frame). Routine tests ask for visual pass/fail only; measurements remain in an
+  opt-in diagnostics batch. Tests are grouped in batches by loaded roll and approved once per
+  batch after a list of every print. Fault injection uses a configurable countdown and a long
+  job, and a fault that did not occur is inconclusive rather than a driver failure. Each run
+  ends with a verdict, and the report summarises driver failures, harness failures and
+  inconclusive runs separately. A targeted retest sequence (`sh run.sh retest`) covers status
+  and refused prints, printing and cutting, media mismatch, interruption and recovery, and
+  die-cut media. The harness is regression-tested in CI against mock transports; nothing in
+  it has been run on a printer since these corrections.
 - Brother QL status reporting and print-outcome verification (issue #43, architecture
   decision 58). Over USB the `brother_ql_raster` driver decodes the documented 32-byte status
   packet: `Printer.status()` sends `ESC i S` and returns errors, state, loaded media, notices and
