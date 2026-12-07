@@ -347,6 +347,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     subsequent encoder work.
   - Documentation: models-and-media.md §9 (catalogue, evidence per property, unresolved
     geometry), blackbox-reference.md §12 and §13.
+- Brother QL multi-page jobs and copies (issue #37, architecture decision 55).
+  - `encode_prepared_images(prepared, settings, *, copies=1)` and
+    `encode_raster_labels(combination, labels, settings, *, copies=1)`: several labels of one
+    model and media, each `copies` times, as one job of `len(labels) * copies` pages, in label
+    order with each label's copies consecutive (`AABBCC`).
+  - Initialisation once per job; every page carries the model's control codes, with `ESC i z`
+    n9 0 on the first page and 1 on later pages and its own line count; `0C` ends every page but
+    the last, `1A` the last. New command primitive `print_page()` (`0C`).
+  - Copies are repeated raster data (D27-COPY): each label is packed and compressed once and
+    its copies reuse the bytes. No printer copy command is sent.
+  - The cutter commands go on every page; `ESC i A n` counts the pages of the expanded job.
+    Continuous, die-cut and round media, compressed and uncompressed, on all 233 supported
+    combinations. Mixed media, empty label lists and invalid copy counts are rejected before
+    any byte; an invalid label anywhere rejects the whole job.
+  - Black-box review: the 54 multipage observations are activated (524 applicable, 64
+    deferred, 36 excluded): Prent reproduces each observed page sequence (`ABC`, `AAA`,
+    `AABBCC`) on all 12 models. The dataset is unchanged.
+  - Single-page output is byte-for-byte unchanged.
 - Brother QL die-cut and round label encoding (issue #35, architecture decision 54).
   - Single-page jobs on die-cut and round media: `ESC i z` type `0Bh` with width, length and
     their validity flags, exactly the printable length in raster lines, `ESC i d 00 00`;

@@ -298,6 +298,16 @@ in the tests were typed by hand. The licence review of the driver packages (PV-0
 open; these values are used as factual interoperability observations, like the raster geometry
 of issue #29.
 
+Issue #37 extends `job.py` to multi-page jobs and copies, and `commands.py` with `0C`, from
+the same summaries (raster-protocol.md §1, §2, §6, §8 and §9: parts 2–4 repeat per page, n9 of
+`ESC i z`, `0C` and `1A`; no native copy count), with the derived framing P37-PAGE recorded in
+findings.md and the copy rule D27-COPY. The page sequences of the reviewed black-box fixture
+(54 [B] observations, unchanged) are used as regression checks of the page order only; no
+control code, capture or driver output was added or consulted for it, and no laboratory
+experiment was run. The test parser in `tests/support/brother_ql_job_parser.py` was written
+separately from the command lengths in raster-protocol.md, and the expected multi-page bytes in
+the tests were typed by hand. No GPL printer library, its source or output was consulted.
+
 Since issue #33 it also contains `compression.py`, a PackBits encoder written for Prent from
 the run rules summarised in raster-protocol.md §4.1 (Brother's references, decision 5). PackBits
 is a long-published, generic run-length scheme; no implementation of it, GPL or otherwise, was

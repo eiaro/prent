@@ -1,23 +1,28 @@
-"""Brother QL raster job framing: one single-colour, single-page job on continuous, die-cut
+"""Brother QL raster job framing: single-colour jobs of one or more pages on continuous, die-cut
 or round media.
 
 :func:`encode_prepared_image` turns a :class:`~prent.drivers.brother_ql_raster.PreparedImage`
-into the complete bytes of a raster job. :func:`encode_raster_job` does the same for logical
-rows that already have the prepared geometry; the diagnostic payloads use it, so diagnostics
-and production share one encoder.
+into the complete bytes of a single-page raster job. :func:`encode_raster_job` does the same for
+logical rows that already have the prepared geometry; the diagnostic payloads use it, so
+diagnostics and production share one encoder. :func:`encode_prepared_images` and
+:func:`encode_raster_labels` encode several labels and copies as one multi-page job (issue #37);
+a single label with one copy encodes to exactly the single-page job.
 
-The job follows the documented per-model sequence (raster-protocol.md §1, §6, §9). Which
+The job follows the documented per-model sequence (raster-protocol.md §1, §6, §8, §9). Which
 optional commands a job carries is decided by the model's
 :class:`~prent.drivers.brother_ql_raster.models.RasterCommandSet` (issues #23 and #31):
 
 =====================================  ==============================================
 Part                                   Sent
 =====================================  ==============================================
-Invalidate                             ``invalidate_bytes`` x ``00`` (200, 350 or 400)
-Initialise                             ``ESC @``, always
+Invalidate                             ``invalidate_bytes`` x ``00`` (200, 350 or 400),
+                                       once per job
+Initialise                             ``ESC @``, always, once per job
+*Every page:*
 Command mode                           ``ESC i a 01`` where the reference defines it
 Automatic status notification          ``ESC i ! 00`` where the reference defines it
-Print information                      ``ESC i z``, always
+Print information                      ``ESC i z``, always; n9 is 0 on the first page and
+                                       1 on every later page
 Various mode (auto cut)                ``ESC i M``, always
 Cut every *n*                          ``ESC i A n`` with auto cut, where defined
 Expanded mode (cut at end)             ``ESC i K`` where defined
@@ -27,8 +32,23 @@ Compression                            ``M 02`` when compressing; otherwise ``M 
 Raster lines                           uncompressed: ``g 00 n`` + one full head line per
                                        row; compressed: ``g 00 n`` + the PackBits line,
                                        or ``Z`` for a blank line
-Print with feeding                     ``1A``
+Print                                  ``0C`` after every page except the last
+Print with feeding                     ``1A`` after the last page
 =====================================  ==============================================
+
+**Multi-page jobs and copies (issue #37, D27-COPY).** The references repeat the control codes,
+raster data and print command for every page, with n9 of ``ESC i z`` 0 on the first page and 1
+on the following ones, and define no native copy count (raster-protocol.md §1, §8) [M]. A job of
+*L* labels and *c* copies is therefore *L* x *c* pages, in label order with each label's copies
+consecutive: labels A, B, C with two copies are ``AABBCC``, the order every multi-page
+observation of the official drivers shows. Each label is packed (and compressed) once; its
+copies reuse the same raster bytes. Every page repeats the job's control codes, which differ
+between pages only in n9 and the raster line count. All labels share one model and media
+(:class:`ResolvedCombination`): mixed media are not encoded. Every label is validated, and
+every line packed, before the job's bytes are assembled, so an invalid label anywhere rejects
+the whole job and nothing is returned. A cut interval (``ESC i A n``) counts the pages of the
+expanded job, copies included. Whether a multi-page job may be written over USB in one burst is
+BR-Q11, a transmission question.
 
 **Compression (issue #33, D4-CMP).** :class:`RasterJobSettings` ``compression`` is a
 :class:`~prent.core.jobs.CompressionMode`, ``DISABLED`` by default, so a job that does not ask
@@ -53,9 +73,9 @@ not receive it; the setting it would carry is checked instead:
 
 - auto cut with ``cut_every`` 1 needs no ``ESC i A``: 1 is the command's documented default
   and the interval of plain auto cut [D]. Any other interval is rejected.
-- ``cut_at_end`` needs no ``ESC i K`` when auto cut already cuts after every label, because a
-  single-page job's only label is its last [D]. Otherwise it is rejected. ``cut_at_end=False``
-  needs nothing on a model without the command.
+- ``cut_at_end`` needs no ``ESC i K`` when auto cut already cuts after every label, the last
+  label of a job included [D]. Otherwise it is rejected. ``cut_at_end=False`` needs nothing on
+  a model without the command.
 
 A requested setting that cannot be encoded raises :class:`UnsupportedCapabilityError`; it is
 never dropped. What the cutter physically does is BR-HW05.
@@ -96,8 +116,8 @@ the BR-HW01 diagnostics.
 
 Limits of this release, each rejected before any byte is produced:
 
-- **One page, one copy, 300 x 300 dpi, black only.** No two-colour output, high resolution
-  or multi-page sequencing.
+- **300 x 300 dpi, black only.** No two-colour output or high resolution.
+- **One model and media per job.** Mixed-media jobs are not encoded.
 - **Compression only where documented.** ``REQUIRED`` compression on a model whose support is
   not ``SUPPORTED`` is rejected.
 - **No printer recovery value is assumed.** The ``printer recovery`` flag of ``ESC i z`` is
@@ -139,7 +159,9 @@ __all__ = [
     "CutterSettings",
     "RasterJobSettings",
     "encode_prepared_image",
+    "encode_prepared_images",
     "encode_raster_job",
+    "encode_raster_labels",
 ]
 
 
@@ -273,45 +295,161 @@ def encode_raster_job(
         ImageValidationError: if the rows do not have the prepared geometry.
     """
     _check_job(combination, settings)
-    compressed = _compressed(combination, settings)
-    model = combination.model
-    family = model.family
-    layout = combination.geometry.pins
-    capabilities = model.capabilities
+    _check_rows(combination, rows, label=None)
+    return _encode(combination, (rows,), settings, copies=1)
 
-    supplied: object = rows
-    if isinstance(supplied, (bytes, bytearray, str)) or not isinstance(supplied, Sequence):
-        raise ConfigurationError("rows must be a sequence of bytes, one per raster line")
+
+def encode_prepared_images(
+    prepared: Sequence[PreparedImage], settings: RasterJobSettings, *, copies: int = 1
+) -> bytes:
+    """Encode the labels in *prepared* as one multi-page raster job, *copies* of each.
+
+    The job has ``len(prepared) * copies`` pages, in label order with each label's copies
+    consecutive (A, B with two copies: A A B B). Each label is rasterized once; its copies
+    reuse its raster data (D27-COPY). All labels must share one model and media. One label
+    with one copy gives exactly the bytes of :func:`encode_prepared_image`.
+
+    Raises:
+        ConfigurationError: if *prepared* is not a non-empty sequence of ``PreparedImage``, or
+            the labels do not all have the same model and media.
+        InvalidPrintOptionsError: if *copies* is not an int of at least 1.
+        UnsupportedCapabilityError, ImageValidationError: as :func:`encode_raster_job`.
+    """
+    _check_labels(prepared, "prepared")
+    images = prepared  # validated element by element below
+    for index, image in enumerate(images):
+        if not isinstance(image, PreparedImage):
+            raise ConfigurationError(
+                f"label {index} must be a PreparedImage, got {type(image).__name__}"
+            )
+    combination = images[0].combination
+    for index, image in enumerate(images):
+        if image.combination != combination:
+            raise ConfigurationError(
+                f"label {index} is for {image.combination.model.identifier} with media "
+                f"{image.combination.media.identifier!r}, label 0 for "
+                f"{combination.model.identifier} with media {combination.media.identifier!r}: "
+                "every label of a job must have the same model and media"
+            )
+    _check_job(combination, settings)
+    _check_copies(copies)
+    # Each distinct image is read once, even if it is listed more than once.
+    rows_of: dict[int, tuple[bytes, ...]] = {}
+    for image in images:
+        if id(image) not in rows_of:
+            rows_of[id(image)] = raster_rows(image)
+    labels = [rows_of[id(image)] for image in images]
+    return encode_raster_labels(combination, labels, settings, copies=copies)
+
+
+def encode_raster_labels(
+    combination: ResolvedCombination,
+    labels: Sequence[Sequence[bytes]],
+    settings: RasterJobSettings,
+    *,
+    copies: int = 1,
+) -> bytes:
+    """Encode logical *labels* as one multi-page raster job for *combination*, *copies* of
+    each.
+
+    Each label is a sequence of rows as :func:`encode_raster_job` takes them, with the prepared
+    geometry; continuous labels may differ in length. The job has ``len(labels) * copies``
+    pages, in label order with each label's copies consecutive. Each label is packed (and
+    compressed) once and its copies reuse those bytes; a label object listed more than once is
+    also packed once. Every label is validated and packed before the job is assembled.
+
+    One label with one copy gives exactly the bytes of :func:`encode_raster_job`.
+    Deterministic: identical inputs give identical bytes.
+
+    Raises:
+        ConfigurationError: if *labels* is not a non-empty sequence of row sequences, or as
+            :func:`encode_raster_job`.
+        InvalidPrintOptionsError: if *copies* is not an int of at least 1, or as
+            :func:`encode_raster_job`.
+        UnsupportedCapabilityError, ImageValidationError: as :func:`encode_raster_job`.
+    """
+    _check_job(combination, settings)
+    _check_copies(copies)
+    _check_labels(labels, "labels")
+    for index, rows in enumerate(labels):
+        _check_rows(combination, rows, label=index if len(labels) > 1 else None)
+    return _encode(combination, labels, settings, copies=copies)
+
+
+def _check_labels(labels: object, name: str) -> None:
+    """Reject anything but a non-empty sequence (a byte or text string is not one)."""
+    if isinstance(labels, (bytes, bytearray, str)) or not isinstance(labels, Sequence):
+        raise ConfigurationError(
+            f"{name} must be a sequence of labels, got {type(labels).__name__}"
+        )
+    if not labels:
+        raise ConfigurationError(f"{name} must hold at least one label")
+
+
+def _check_copies(copies: object) -> None:
+    if type(copies) is not int or copies < 1:
+        raise InvalidPrintOptionsError(f"copies must be an int of at least 1, got {copies!r}")
+
+
+def _check_rows(combination: ResolvedCombination, rows: object, *, label: int | None) -> None:
+    """Reject rows that do not have the prepared length (the width is checked when packing)."""
+    where = "" if label is None else f"label {label}: "
+    if isinstance(rows, (bytes, bytearray, str)) or not isinstance(rows, Sequence):
+        raise ConfigurationError(f"{where}rows must be a sequence of bytes, one per raster line")
+    model = combination.model
+    capabilities = model.capabilities
     label_length = combination.printable_area.length_dots
     if label_length is not None:
         if len(rows) != label_length:
             raise ImageValidationError(
-                f"{len(rows)} raster lines is not the printable length of media "
+                f"{where}{len(rows)} raster lines is not the printable length of media "
                 f"{combination.media.identifier!r} on {model.identifier} ({label_length} "
                 "dots); the encoder does not pad or crop: prepare the image first"
             )
     elif not capabilities.min_length_dots <= len(rows) <= capabilities.max_length_dots:
         raise ImageValidationError(
-            f"{len(rows)} raster lines is outside the continuous length of {model.identifier} "
-            f"({capabilities.min_length_dots} to {capabilities.max_length_dots} dots); the "
-            "encoder does not pad: prepare the image first"
+            f"{where}{len(rows)} raster lines is outside the continuous length of "
+            f"{model.identifier} ({capabilities.min_length_dots} to "
+            f"{capabilities.max_length_dots} dots); the encoder does not pad: prepare the "
+            "image first"
         )
+
+
+def _encode(
+    combination: ResolvedCombination,
+    labels: Sequence[Sequence[bytes]],
+    settings: RasterJobSettings,
+    *,
+    copies: int,
+) -> bytes:
+    """Pack every label once, then assemble the pages: each label *copies* times in a row."""
+    compressed = _compressed(combination, settings)
+    family = combination.model.family
+    layout = combination.geometry.pins
     orientation = _orientation(combination, settings)
-    lines = [
-        _raster_line(
-            pack_raster_line(row, layout=layout, family=family, orientation=orientation),
-            compressed=compressed,
+    raster_of: dict[int, tuple[bytes, int]] = {}
+    for rows in labels:
+        if id(rows) not in raster_of:
+            lines = b"".join(
+                _raster_line(
+                    pack_raster_line(row, layout=layout, family=family, orientation=orientation),
+                    compressed=compressed,
+                )
+                for row in rows
+            )
+            raster_of[id(rows)] = (lines, len(rows))
+    pages = [raster_of[id(rows)] for rows in labels for _ in range(copies)]
+    parts = [_initialisation(combination)]
+    for number, (raster, line_count) in enumerate(pages):
+        parts.append(
+            _control_codes(
+                combination, settings, line_count, first_page=number == 0, compressed=compressed
+            )
         )
-        for row in rows
-    ]
-    return b"".join(
-        (
-            _initialisation(combination),
-            _control_codes(combination, settings, len(rows), compressed=compressed),
-            *lines,
-            commands.print_with_feeding(),
-        )
-    )
+        parts.append(raster)
+        last = number == len(pages) - 1
+        parts.append(commands.print_with_feeding() if last else commands.print_page())
+    return b"".join(parts)
 
 
 def _check_job(combination: object, settings: object) -> None:
@@ -455,9 +593,11 @@ def _control_codes(
     settings: RasterJobSettings,
     raster_lines: int,
     *,
+    first_page: bool,
     compressed: bool,
 ) -> bytes:
-    """The control codes of the (only) page, in the references' order (§9)."""
+    """The control codes of one page, in the references' order (§9). Every page carries them
+    all; only n9 of ``ESC i z`` (first page or not) and the line count differ (§1, §8)."""
     model = combination.model
     media = combination.media
     geometry = combination.geometry
@@ -502,7 +642,7 @@ def _control_codes(
             width_mm=int(width),
             length_mm=length,
             raster_lines=raster_lines,
-            first_page=True,
+            first_page=first_page,
             flags=flags,
         )
     )
