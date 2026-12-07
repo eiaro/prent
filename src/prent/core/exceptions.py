@@ -259,7 +259,26 @@ class TransportError(_SubmissionAwareError):
     """Communication with the printer failed.
 
     Distinct from :class:`PrinterError`: the transport failed, not the printer.
+
+    ``submission`` describes the whole connection (decision 35). ``call_transferred_nothing``
+    is a separate, per-call indicator (issue #43): ``True`` only when the transport establishes
+    that the failing call itself transferred no byte. It lets a driver that wrote other bytes
+    first on the connection (for example a status request) keep a job ``NOT_STARTED`` when the
+    job's first write transferred nothing. ``False``, the default, claims nothing.
+
+    Raises:
+        TypeError: if *call_transferred_nothing* is not a ``bool``.
     """
+
+    def __init__(
+        self, message: str, *, submission: SubmissionState, call_transferred_nothing: bool = False
+    ) -> None:
+        if not isinstance(call_transferred_nothing, bool):
+            raise TypeError(
+                f"call_transferred_nothing must be a bool, got {call_transferred_nothing!r}"
+            )
+        super().__init__(message, submission=submission)
+        self.call_transferred_nothing = call_transferred_nothing
 
 
 class TransportConnectionError(TransportError):

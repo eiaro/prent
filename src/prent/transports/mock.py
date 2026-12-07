@@ -19,7 +19,9 @@ Scripting:
 
 Failures follow the contract's connection rule: their ``submission`` is ``NOT_STARTED`` while no
 byte has been accepted on the connection and no write has failed ambiguously, and
-``INTERRUPTED`` afterwards. An *ambiguous* write failure is always ``INTERRUPTED``.
+``INTERRUPTED`` afterwards. An *ambiguous* write failure is always ``INTERRUPTED``. A
+non-ambiguous write failure also sets ``call_transferred_nothing``: the call transferred
+nothing, whatever the connection carried before.
 
 Recording, for assertions:
 
@@ -204,7 +206,8 @@ class MockTransport:
                 delivered = len(chunk) if step.delivered is None else step.delivered
                 self._received += chunk[:delivered]
                 self._transferred = True
-            raise self._error(step)
+            # A confirmed failure establishes that this call transferred nothing.
+            raise self._error(step, call_transferred_nothing=not step.ambiguous)
         accepted = chunk[:step]
         self._written += accepted
         self._received += accepted
@@ -271,11 +274,17 @@ class MockTransport:
         if self._state != _OPEN:
             raise RuntimeError(f"cannot {operation}: transport is {self._state}")
 
-    def _error(self, failure: MockFailure) -> TransportError:
+    def _error(
+        self, failure: MockFailure, *, call_transferred_nothing: bool = False
+    ) -> TransportError:
         submission = (
             SubmissionState.INTERRUPTED if self._transferred else SubmissionState.NOT_STARTED
         )
-        error = failure.error(failure.message, submission=submission)
+        error = failure.error(
+            failure.message,
+            submission=submission,
+            call_transferred_nothing=call_transferred_nothing,
+        )
         if failure.cause is not None:
             error.__cause__ = failure.cause
             error.__suppress_context__ = True

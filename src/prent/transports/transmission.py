@@ -158,7 +158,9 @@ class Transmission:
                 accepted = self._transport.write(chunk)
             except TransportError as exc:
                 self._finished = True
-                if exc.submission is not _NOT_STARTED:
+                # The connection's state may reflect bytes written before the job (for example
+                # a status request); the call's own certainty decides for the job's bytes.
+                if exc.submission is not _NOT_STARTED and not exc.call_transferred_nothing:
                     self._ambiguous = True
                 error = self.classify(exc)
                 if error is exc:
@@ -240,7 +242,9 @@ class Transmission:
 
         - if :attr:`state` is ``INTERRUPTED`` or ``COMPLETED``, that is the job's state;
         - otherwise the job is ``NOT_STARTED`` only if *error* says nothing can have been
-          transferred on the connection, and ``INTERRUPTED`` if it says something may have been.
+          transferred on the connection, or that the failing call transferred nothing
+          (``call_transferred_nothing``; no job byte was accepted before it), and
+          ``INTERRUPTED`` if it says something may have been.
 
         Returns *error* itself when its ``submission`` already matches, or when it came from
         this method before; otherwise a new error of the same kind, with *error* as
@@ -249,7 +253,11 @@ class Transmission:
         if any(known is error for known in self._classified):
             return error
         state = self.state
-        if state is _NOT_STARTED and error.submission is not _NOT_STARTED:
+        if (
+            state is _NOT_STARTED
+            and error.submission is not _NOT_STARTED
+            and not error.call_transferred_nothing
+        ):
             state = _INTERRUPTED
         if error.submission is state:
             self._classified.append(error)

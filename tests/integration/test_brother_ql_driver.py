@@ -287,14 +287,20 @@ def test_capabilities_are_the_catalogued_model_capabilities(model: str) -> None:
     assert capabilities.two_color is not Support.SUPPORTED  # two-colour is not encoded
 
 
-@pytest.mark.parametrize("connection", [CONNECTION, "usb://0x04f9:0x209d", "file:///dev/usb/lp0"])
-def test_status_is_not_available_over_any_transport(connection: str) -> None:
-    """TC-ST-08: the driver decodes no status in this release. The rejection is explicit and
-    happens before any connection is made."""
+@pytest.mark.parametrize(
+    ("connection", "support"),
+    [(CONNECTION, Support.UNKNOWN), ("file:///dev/usb/lp0", Support.UNSUPPORTED)],
+)
+def test_status_is_not_available_over_tcp_or_a_device_file(
+    connection: str, support: Support
+) -> None:
+    """TC-ST-08: no status channel is documented over TCP (BR-HW08) and the device file is
+    write-only (D4-DEV). The rejection is explicit and happens before any connection is made.
+    Status over USB: tests/integration/test_brother_ql_status.py (issue #43)."""
     printer, factory = printer_with("QL-700", "62", connection=connection)
     with pytest.raises(UnsupportedCapabilityError) as caught:
         printer.status()
-    assert caught.value.support is Support.UNSUPPORTED
+    assert caught.value.support is support
     assert caught.value.submission is NOT_STARTED
     assert factory.requests == []
 
@@ -726,7 +732,8 @@ def test_partial_writes_are_continued_not_retransmitted() -> None:
 
 @pytest.mark.parametrize("reading", [Support.SUPPORTED, Support.UNSUPPORTED, Support.UNKNOWN])
 def test_a_sent_job_is_never_reported_printed(reading: Support) -> None:
-    """TC-ST-01, TC-ST-02, D4-SENT, D4-PRT: no status is read, even where the transport could."""
+    """TC-ST-01, TC-ST-02, D4-SENT, D4-PRT: over TCP no status is read, even where the transport
+    could."""
     result, transport, _ = print_with(MockTransport(reading=reading, reads=[b"\x80" * 32]))
     assert result == PrintResult(PrintOutcome.SENT, COMPLETED)
     assert "read" not in transport.calls

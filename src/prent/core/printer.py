@@ -3,7 +3,8 @@
 The facade validates configuration and selects a driver without touching hardware. Only
 :meth:`Printer.print`, :meth:`Printer.print_image`, :meth:`Printer.test_connection` and
 :meth:`Printer.status` communicate with a printer, each through a connection the driver opens
-for that call alone.
+for that call alone. :meth:`Printer.status_capabilities` states, without contacting the
+printer, what status the configured connection can carry.
 
 Execution follows architecture decision 20:
 
@@ -36,7 +37,7 @@ from prent.core.jobs import PrintOptions, PrintResult
 from prent.core.media import Media
 from prent.core.outcomes import PrintOutcome, SubmissionState
 from prent.core.registry import DriverRegistry, default_registry
-from prent.core.status import PrinterStatus
+from prent.core.status import PrinterStatus, StatusCapabilities
 from prent.core.support import Support
 
 __all__ = ["Printer", "list_drivers", "list_media", "list_models"]
@@ -341,6 +342,55 @@ class Printer:
                 submission=_NOT_STARTED,
             )
         return status
+
+    def status_capabilities(self) -> StatusCapabilities:
+        """The effective status support of this model, driver and connection (TC-ST-08).
+
+        Unlike :attr:`capabilities` ``.status_reporting``, which describes the printer model,
+        this says what Prent can do over this printer's connection: read a status
+        (:meth:`status`), detect printer errors during a job (``FAILED``), and confirm
+        completion (``PRINTED``). Does not contact the printer.
+
+        A driver states its effective support through an optional ``status_capabilities(target,
+        connection)`` member (driver contract version 1 is unchanged). For a driver without it,
+        every value is ``UNKNOWN``, or ``UNSUPPORTED`` where the model does not support status
+        reporting.
+
+        Raises:
+            ConfigurationError: if the driver rejects the connection identifier.
+            DriverContractError: if the driver returns something other than
+                :class:`StatusCapabilities`, or claims support the model does not have.
+        """
+        model_support = self.capabilities.status_reporting
+        method = getattr(self._driver, "status_capabilities", None)
+        if method is None:
+            fallback = (
+                Support.UNSUPPORTED if model_support is Support.UNSUPPORTED else (Support.UNKNOWN)
+            )
+            return StatusCapabilities(
+                query=fallback,
+                job_errors=fallback,
+                completion=fallback,
+                description=f"driver {self._config.driver!r} does not state its effective "
+                "status support",
+            )
+        effective: object = method(self._target, self._config.connection)
+        if not isinstance(effective, StatusCapabilities):
+            raise DriverContractError(
+                f"driver {self._config.driver!r} status_capabilities() returned {effective!r}",
+                submission=_NOT_STARTED,
+            )
+        if model_support is not Support.SUPPORTED and Support.SUPPORTED in (
+            effective.query,
+            effective.job_errors,
+            effective.completion,
+        ):
+            raise DriverContractError(
+                f"driver {self._config.driver!r} claims status support for model "
+                f"{self._config.model!r}, whose status_reporting is {model_support.value!r}",
+                submission=_NOT_STARTED,
+            )
+        return effective
 
     # -- Internal ---------------------------------------------------------------------------
 

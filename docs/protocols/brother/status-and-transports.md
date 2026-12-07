@@ -316,3 +316,11 @@ improvement.
 Serial flows, the baud-rate command and serial-only compression (QL-650TD) are documented in V6,
 QL600, QL800 and QL1100. They are out of scope for Prent v0.1.0 (AGENTS.md §8) and were not
 analysed further.
+
+## 7. Implementation in Prent (issue #43)
+
+Architecture decision 58 implements §1 and §2 in `prent.drivers.brother_ql_raster.status` and
+the driver, over USB only (§3.2; §4 and §5 unchanged: `sent`). The provisional protocol choices
+it needed are P43-REQ, P43-BUSY, P43-ERR, P43-DONE, P43-NOSYNC and P43-MEDIA in
+[findings.md](findings.md). `printed` stays unreachable until BR-HW06 (D4-PRT): the evidence of
+§2 consequence 3 is collected and reported as `sent`. Verified in simulation only.

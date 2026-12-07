@@ -805,6 +805,7 @@ switches over:
 
 - **Status (TC-ST-03, TC-ST-06).** Without status decoding, USB jobs are `sent`, never
   `printed`, and printer errors are not reported. Tusj's `printer_error` path has no source.
+  *Addressed in simulation by issue #43: see §14.*
 - **Identifiers (TC-ID-07, TC-ID-04, TC-IM-07).** Stored configurations with `QL-500`,
   `QL-560`, `QL-600`, `QL-710W`, `QL-720NW`, `QL-1115NWB`, `62red`, `18`, `39x90`, `QL-700` +
   `102` or `QL-820NWB` + `102` are rejected. Tusj should show an actionable error when they are
@@ -814,3 +815,32 @@ switches over:
 - **Feed for previews (TC-MD-02).** Tusj can take the 35-dot default from the Brother
   catalogue, or pass `feed_margin_dots`; a driver-neutral report of the effective feed is not
   available.
+
+## 14. Issue #43 update: status and outcome verification
+
+Updated on 2026-12-07 for issue [#43](https://github.com/eiaro/prent/issues/43) (architecture
+decision 58). Only the status rows of §13.1 change; the evidence is
+`tests/integration/test_brother_ql_status.py` and `tests/unit/test_brother_ql_raster_status.py`,
+with mock transports and status packets built from the documented layout. **Simulation only:**
+no status packet has been read from a printer (BR-HW03, BR-HW06).
+
+| ID | Status | Evidence, or the gap |
+|---|---|---|
+| TC-ST-01 | Implemented | Unchanged: `SENT` with `COMPLETED` over TCP and the device file, and over USB without a reported error |
+| TC-ST-02 | Implemented | `PRINTED` still never reported: completion evidence is collected over USB but no model's rule is verified (D4-PRT, BR-HW06; `COMPLETION_VERIFIED_MODELS` is empty). Over USB, Tusj still loses the `printed` it reports today; it gains `failed` |
+| TC-ST-03 | Implemented | Over USB: printer errors before a job raise `PrinterError` (`NOT_STARTED`, nothing sent); after it they give `FAILED` with `PrinterError.conditions`. Stable codes (`no_media`, `cover_open`, `replace_media`, `cutter_jam`, …) with descriptions; undefined bits as `unknown_error_<byte>_bit_<bit>`. Not over TCP or the device file. Wrong media is reported on the newer families only; on V6 models (QL-700) the bit is unresolved (BR-C15) and reported as unknown |
+| TC-ST-06 | Partial | Decoding for QL-700 and every catalogued model over USB, in simulation. Hardware: BR-HW03 |
+| TC-ST-08 | Implemented | `Printer.status_capabilities()`: per model and connection, `query`, `job_errors`, `completion` and a description; USB `SUPPORTED`, `SUPPORTED`, `UNKNOWN`; TCP all `UNKNOWN`; device file all `UNSUPPORTED`. `capabilities.status_reporting` stays the model's |
+| TC-ST-09 | (optional) | Unchanged: device-file outcome `SENT` (D4-DEV) |
+| TC-ST-10 | (optional) | `Printer.status()` over USB: errors, state, loaded media, notices, raw packet. Over TCP rejected (`UNKNOWN`, BR-HW08), so Tusj's `GET /printers/status` for network printers still needs a plain connection test |
+
+**Totals (§13.1 with these rows):** 48 implemented, 9 partial (TC-ID-02, TC-ID-04, TC-ID-07,
+TC-CN-08, TC-MD-02, TC-MD-07, TC-IM-13, TC-ST-06, TC-PK-01), 0 missing.
+
+For Tusj: `PrinterError` raised by `print` means nothing was sent (not printed); a `FAILED`
+result means the printer reported an error after receiving the job, and pages may have printed
+(BR-Q12). `printer_error` can be fed from `conditions`. Over USB a print now waits for the
+printer's status after transmission: it returns as soon as the last page's completion sequence
+or an error arrives, and otherwise after about 35 s with the defaults (`completion_timeout`
+30 s plus one 5 s read timeout). A job write confirmed to have transferred nothing still raises
+`NOT_STARTED` (TC-ST-04), the status request does not count as job data.

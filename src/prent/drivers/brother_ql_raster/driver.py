@@ -14,9 +14,11 @@ Contract member               Implementation
                               label, then
                               :func:`~prent.drivers.brother_ql_raster.encode_prepared_images`
 ``submit(job, connection)``   the payload, written once through a
-                              :class:`~prent.transports.Transmission`
+                              :class:`~prent.transports.Transmission`; over USB framed by a
+                              status request before it and the status evidence after it
 ``test_connection(...)``      opens and closes a transport; sends nothing
-``query_status(...)``         not implemented in this release: rejected
+``query_status(...)``         ``ESC i S`` and its 32-byte reply, over USB only
+``status_capabilities(...)``  effective status support per model and connection (TC-ST-08)
 ============================  ===============================================================
 
 **Options** (:class:`~prent.core.jobs.PrintOptions`) map onto
@@ -48,10 +50,37 @@ job of several labels (each with ``copies`` copies, in label order). The preview
 job's ``geometry`` is that of its longest label.
 
 **Execution.** A job is transmitted once and never retried, reconnected or resent
-(TC-CN-09). The driver reads no status in this release, over any transport, so a completed
-transmission is ``SENT``, never ``PRINTED`` (D4-SENT, D4-PRT); a failure once transmission may
-have begun is ``UNKNOWN`` with the submission state reached; a failure before any byte was
-transmitted is raised (architecture decision 20).
+(TC-CN-09). A failure once transmission may have begun is ``UNKNOWN`` with the submission state
+reached; a failure before any byte was transmitted is raised (architecture decision 20).
+
+**Status (issue #43, decision 58).** Status is read only over USB, where the references
+document the 32-byte status packet on the bulk IN endpoint, and only when the opened interface
+can be read. Over TCP no status channel is documented (BR-HW08) and the Linux device file is
+write-only (D4-DEV): jobs there are ``SENT`` and ``query_status`` is rejected (D4-SENT). Over
+USB a job is handled in three steps on one connection:
+
+1. *Before the job*: ``ESC i S`` is sent and packets are read until its reply, within the
+   ``read`` timeout. Packets queued before the reply are earlier activity and are discarded. A
+   reply with an error, or one showing the printer printing, raises
+   :class:`~prent.core.exceptions.PrinterError` with ``NOT_STARTED``: nothing of the job is
+   sent. Without any reply, the job is sent without status, and is ``SENT``.
+2. *The job*: the payload, unchanged, written once.
+3. *After the job*: packets are read until they settle the job's evidence
+   (:class:`~prent.drivers.brother_ql_raster.status.JobEvidence`) or ``completion_timeout``
+   expires. A printer error is ``FAILED`` (pages may have printed); completion evidence is
+   ``PRINTED`` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT,
+   BR-HW06), so it is ``SENT``; silence until the deadline is ``SENT``; a broken status
+   channel (connection lost, malformed or truncated packets) is ``UNKNOWN``.
+
+**Latency.** The wait after the job ends as soon as the evidence is settled: at the phase change
+that completes the last page, or at the first error, whether or not the model's completion is
+verified. Verification decides only between ``PRINTED`` and ``SENT``. With no settling evidence
+(a silent printer, or completion missing for some page), a USB print returns about
+``completion_timeout`` after the job was transmitted, plus at most one ``read`` timeout: about
+35 s with the defaults (30 s and 5 s). A printer that does not reply to the status request
+costs at most one ``read`` timeout (5 s) before the job, and then no wait after it. The status
+request is not job data: a job write confirmed to have transferred nothing still raises
+``NOT_STARTED`` (``call_transferred_nothing``, decision 35).
 
 Pillow (``prent[image]``) is needed to prepare jobs and is imported only then; PyUSB
 (``prent[usb]``) only when a ``usb://`` transport is created. Nothing here is verified on
@@ -60,6 +89,9 @@ hardware except as recorded in ``docs/hardware-verification.md``.
 
 from __future__ import annotations
 
+import math
+import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from prent.core.capabilities import ModelProfile
@@ -69,15 +101,20 @@ from prent.core.exceptions import (
     ImageValidationError,
     InvalidPrintOptionsError,
     PreparedJobError,
+    PrinterError,
+    ProtocolError,
+    TransportConnectionError,
+    TransportContractError,
     TransportError,
+    TransportTimeoutError,
     UnsupportedCapabilityError,
 )
 from prent.core.jobs import CutMode, PrintOptions, PrintResult
 from prent.core.media import Media
 from prent.core.outcomes import PrintOutcome, SubmissionState
-from prent.core.status import PrinterStatus
+from prent.core.status import PrinterCondition, PrinterStatus, StatusCapabilities
 from prent.core.support import Support
-from prent.drivers.brother_ql_raster import catalog
+from prent.drivers.brother_ql_raster import catalog, commands
 from prent.drivers.brother_ql_raster.catalog import DRIVER_IDENTIFIER, ResolvedCombination
 from prent.drivers.brother_ql_raster.job import (
     CUT_EACH_LABEL,
@@ -86,16 +123,41 @@ from prent.drivers.brother_ql_raster.job import (
     RasterJobSettings,
     encode_prepared_images,
 )
+from prent.drivers.brother_ql_raster.models import BrotherModel
 from prent.drivers.brother_ql_raster.preparation import PreparedImage, prepare_image
-from prent.transports.base import TransportFactory, TransportTimeouts
-from prent.transports.connection import parse_connection
+from prent.drivers.brother_ql_raster.status import (
+    PACKET_SIZE,
+    JobEvidence,
+    PacketReader,
+    Phase,
+    StatusPacket,
+    StatusType,
+    completion_support,
+    count_pages,
+    error_conditions,
+    job_result,
+    printer_status,
+)
+from prent.transports.base import Transport, TransportFactory, TransportTimeouts
+from prent.transports.connection import ConnectionAddress, TcpAddress, UsbAddress, parse_connection
 from prent.transports.factory import default_transport_factory
 from prent.transports.transmission import Transmission
 
 if TYPE_CHECKING:
     from PIL import Image
 
-__all__ = ["PRINTER_RECOVERY", "BrotherQLRasterDriver", "job_settings"]
+__all__ = [
+    "DEFAULT_COMPLETION_TIMEOUT",
+    "PRINTER_RECOVERY",
+    "BrotherQLRasterDriver",
+    "job_settings",
+]
+
+DEFAULT_COMPLETION_TIMEOUT = 30.0
+"""Default for ``completion_timeout``, in seconds: how long the driver waits after a USB job for
+status that settles its outcome. Chosen to cover a long label and a cooling pause; not a
+printer specification and not verified on hardware (like the transport defaults, decision
+37)."""
 
 PRINTER_RECOVERY = True
 """The ``printer recovery`` flag (``80h``) of ``ESC i z`` in every job: on, as the official
@@ -141,13 +203,19 @@ class BrotherQLRasterDriver:
             by default. Tests pass a :class:`~prent.transports.mock.MockTransportFactory`.
         timeouts: the transport timeouts; :class:`~prent.transports.TransportTimeouts`
             defaults (5 s connect, 10 s write, 5 s read; provisional, decision 37) if omitted.
+            The ``read`` timeout also bounds the wait for the reply to a status request.
+        completion_timeout: the longest wait, in seconds, after a USB job for status that
+            settles its outcome (:data:`DEFAULT_COMPLETION_TIMEOUT`). Checked before each read,
+            so the wait can exceed it by at most one ``read`` timeout. When it expires without
+            a printer error the job is ``SENT``. It is reached only when no completion
+            sequence or error arrives: either ends the wait at once.
 
     The driver holds no per-job or per-connection state, so one object can serve several
     printers from several threads at once (TC-CN-10).
 
     Raises:
-        ConfigurationError: if *timeouts* is not ``TransportTimeouts``, or *transport_factory*
-            is not callable.
+        ConfigurationError: if *timeouts* is not ``TransportTimeouts``, *transport_factory*
+            is not callable, or *completion_timeout* is not a finite, positive number.
     """
 
     identifier: str = DRIVER_IDENTIFIER
@@ -157,6 +225,7 @@ class BrotherQLRasterDriver:
         self,
         transport_factory: TransportFactory | None = None,
         timeouts: TransportTimeouts | None = None,
+        completion_timeout: float = DEFAULT_COMPLETION_TIMEOUT,
     ) -> None:
         if transport_factory is not None and not callable(transport_factory):
             raise ConfigurationError(
@@ -164,8 +233,20 @@ class BrotherQLRasterDriver:
             )
         if timeouts is not None and not isinstance(timeouts, TransportTimeouts):
             raise ConfigurationError(f"timeouts must be TransportTimeouts, got {timeouts!r}")
+        limit: object = completion_timeout
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int | float)
+            or not math.isfinite(limit)
+            or limit <= 0
+        ):
+            raise ConfigurationError(
+                "completion_timeout must be a finite, positive number of seconds, got "
+                f"{completion_timeout!r}"
+            )
         self._factory: TransportFactory = transport_factory or default_transport_factory
         self._timeouts = timeouts or TransportTimeouts()
+        self._completion_timeout = float(completion_timeout)
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}()"
@@ -242,10 +323,17 @@ class BrotherQLRasterDriver:
     def submit(self, job: PreparedJob, connection: str) -> PrintResult:
         """Transmit *job*'s payload once over *connection* and report the outcome.
 
+        Over USB the job is framed by a status request before it and the status evidence after
+        it (see the module documentation); elsewhere only the payload is written.
+
         Returns:
-            ``SENT`` with ``COMPLETED`` when every byte was transmitted (no status is read in
-            this release, so never ``PRINTED``); ``UNKNOWN`` with ``INTERRUPTED`` or
-            ``COMPLETED`` when a transport failure happened once transmission may have begun.
+            ``SENT`` with ``COMPLETED`` when every byte was transmitted and no printer error
+            was reported; ``PRINTED`` only on completion evidence for a model whose evidence
+            rule is verified (none yet, D4-PRT); ``FAILED`` with ``COMPLETED`` and a
+            :class:`~prent.core.exceptions.PrinterError` when the printer reported an error
+            after receiving the job; ``UNKNOWN`` with ``INTERRUPTED`` or ``COMPLETED`` when a
+            transport failure happened once transmission may have begun, or the status channel
+            failed after it.
 
         Raises:
             PreparedJobError: if *job* was not prepared by this driver (``NOT_STARTED``).
@@ -253,24 +341,43 @@ class BrotherQLRasterDriver:
                 cannot be used here (``NOT_STARTED``).
             TransportError: with ``submission=NOT_STARTED`` when nothing was transmitted, for
                 example when the connection could not be opened.
+            PrinterError: with ``submission=NOT_STARTED`` when the printer reported an error,
+                or that it was printing, before the job was sent.
+            ProtocolError: with ``submission=NOT_STARTED`` when the reply to the status request
+                before the job was malformed or incomplete.
         """
         job_object: object = job  # Printer checks the type; a direct caller may not have
         if not isinstance(job_object, PreparedJob) or job.target.driver != self.identifier:
             raise PreparedJobError(f"the {self.identifier} driver cannot submit {job!r}")
+        model = _combination(job.target).model
         address = parse_connection(connection)
+        monitored = _status_capabilities(model, address).job_errors is Support.SUPPORTED
+        pages = count_pages(job.payload) if monitored else None
         transport = self._factory(address, self._timeouts)
         transmission = Transmission(transport, job.payload)
+        result: PrintResult | None = None
         try:
             with transport:
+                started = None
+                if pages is not None and transport.capabilities.reading is Support.SUPPORTED:
+                    started = self._before_job(transport, model, pages)
                 transmission.send()
+                result = PrintResult(PrintOutcome.SENT, SubmissionState.COMPLETED)
+                if started is not None:
+                    result = self._after_job(transmission, *started)
         except TransportError as exc:
+            if result is not None and result.outcome is not PrintOutcome.SENT:
+                # Closing failed after the outcome was established from the printer's status.
+                if result.error is not None:
+                    result.error.add_note(f"closing the connection also failed: {exc}")
+                return result
             error = transmission.classify(exc)
             if error.submission.may_have_reached_printer:
                 return PrintResult(PrintOutcome.UNKNOWN, error.submission, error)
             if error is exc:
                 raise
             raise error from exc
-        return PrintResult(PrintOutcome.SENT, SubmissionState.COMPLETED)
+        return result
 
     def test_connection(self, target: PrintTarget, connection: str) -> None:
         """Open and close a connection to the printer, transmitting nothing (TC-CN-11).
@@ -286,19 +393,240 @@ class BrotherQLRasterDriver:
             pass
 
     def query_status(self, target: PrintTarget, connection: str) -> PrinterStatus:
-        """Not implemented in this release: status packets are not decoded.
+        """Send ``ESC i S`` over *connection* and decode the printer's reply (TC-ST-10).
+
+        Over USB only (:meth:`status_capabilities`). Packets queued before the reply are
+        discarded. A reply that reports errors is returned, not raised.
 
         Raises:
-            UnsupportedCapabilityError: always, with ``support`` ``UNSUPPORTED``, before any
-                communication.
+            UnsupportedCapabilityError: over TCP (``UNKNOWN``: no documented status channel) or
+                a Linux device file (``UNSUPPORTED``), before any connection; or when the opened
+                USB interface cannot be read.
+            TransportTimeoutError: with ``submission=NOT_STARTED`` if no reply arrived within
+                the ``read`` timeout.
+            TransportError: with ``submission=NOT_STARTED`` if communication failed. A status
+                request cannot print, so it never makes a job's outcome uncertain.
+            ProtocolError: with ``submission=NOT_STARTED`` if the reply is malformed or
+                incomplete.
+            ConfigurationError: for an invalid connection identifier or target.
         """
-        _combination(target)
-        raise UnsupportedCapabilityError(
-            "status reporting",
-            Support.UNSUPPORTED,
-            f"the {self.identifier} driver does not read or decode printer status in this "
-            "release, over any transport; print results are 'sent', never 'printed'",
-        )
+        combination = _combination(target)
+        address = parse_connection(connection)
+        effective = _status_capabilities(combination.model, address)
+        if effective.query is not Support.SUPPORTED:
+            raise UnsupportedCapabilityError(
+                "status reporting",
+                effective.query,
+                f"printer status cannot be read over {address.identifier!r}: "
+                f"{effective.description}",
+            )
+        transport = self._factory(address, self._timeouts)
+        try:
+            with transport:
+                reading = transport.capabilities.reading
+                if reading is not Support.SUPPORTED:
+                    raise UnsupportedCapabilityError(
+                        "status reporting",
+                        reading,
+                        f"the printer interface opened for {address.identifier!r} cannot be "
+                        "read, so its status is not available",
+                    )
+                exchange = self._exchange(transport)
+        except TransportError as exc:
+            raise _not_started(exc) from exc
+        if exchange is None:
+            raise TransportTimeoutError(
+                "the printer did not reply to the status request within the read timeout "
+                f"({self._timeouts.read:g} s)",
+                submission=SubmissionState.NOT_STARTED,
+            )
+        return printer_status(exchange.reply, combination.model)
+
+    def status_capabilities(self, target: PrintTarget, connection: str) -> StatusCapabilities:
+        """The effective status support for *target* over *connection* (TC-ST-08).
+
+        Decided from the connection's scheme, the model and this driver; opens no connection.
+        ``usb://``: status query and job errors ``SUPPORTED``, completion
+        :func:`~prent.drivers.brother_ql_raster.status.completion_support` (``UNKNOWN`` for
+        every model until BR-HW06). ``tcp://``: all ``UNKNOWN`` (no documented status channel,
+        BR-HW08). ``file://``: all ``UNSUPPORTED`` (write-only, D4-DEV).
+
+        Raises:
+            ConfigurationError: for an invalid connection identifier or target.
+        """
+        combination = _combination(target)
+        return _status_capabilities(combination.model, parse_connection(connection))
+
+    # -- Status communication (USB) ---------------------------------------------------------
+
+    def _exchange(self, transport: Transport) -> _Exchange | None:
+        """Send ``ESC i S`` and read until its reply; ``None`` if nothing arrived in time.
+
+        Everything before the reply is discarded as earlier activity. Packets and bytes
+        received after the reply, in the same read, are kept for the job. Errors are
+        ``NOT_STARTED`` with respect to any job: the request cannot print.
+        """
+        request = Transmission(transport, commands.status_information_request())
+        reader = PacketReader()
+        try:
+            request.send()
+            deadline = time.monotonic() + self._timeouts.read
+            while time.monotonic() < deadline:
+                try:
+                    data = request.read(PACKET_SIZE)
+                except TransportTimeoutError:
+                    break
+                packets = reader.feed(data)
+                for index, packet in enumerate(packets):
+                    if packet.status_type == StatusType.REPLY:
+                        return _Exchange(packet, tuple(packets[index + 1 :]), reader)
+        except TransportError as exc:
+            raise _not_started(exc) from exc
+        if reader.pending:
+            raise ProtocolError(
+                f"the reply to the status request was incomplete ({reader.pending} of "
+                f"{PACKET_SIZE} bytes)",
+                submission=SubmissionState.NOT_STARTED,
+            )
+        return None
+
+    def _before_job(
+        self, transport: Transport, model: BrotherModel, pages: int
+    ) -> tuple[JobEvidence, _Exchange] | None:
+        """Check the printer before the job; return the evidence collector for after it.
+
+        ``None`` if the printer did not reply: the job is then sent without status.
+        """
+        exchange = self._exchange(transport)
+        if exchange is None:
+            return None
+        reply = exchange.reply
+        conditions = error_conditions(reply, model)
+        if not conditions and reply.phase == Phase.PRINTING:
+            conditions = (_BUSY,)
+        if conditions:
+            listed = "; ".join(condition.description for condition in conditions)
+            raise PrinterError(
+                f"the printer reported a problem before the job was sent, so nothing was sent: "
+                f"{listed}",
+                submission=SubmissionState.NOT_STARTED,
+                conditions=conditions,
+            )
+        return JobEvidence(model, pages), exchange
+
+    def _after_job(
+        self, transmission: Transmission, evidence: JobEvidence, exchange: _Exchange
+    ) -> PrintResult:
+        """Read status after a completely transmitted job until its evidence is settled or
+        ``completion_timeout`` expires; never writes.
+
+        The loop ends at once when the evidence is settled (completion, error or
+        inconsistency), whatever :func:`completion_support` says: verification only decides the
+        result, not the wait.
+        """
+        completed = SubmissionState.COMPLETED
+        reader = exchange.reader
+        for packet in exchange.following:
+            evidence.observe(packet)
+        deadline = time.monotonic() + self._completion_timeout
+        while not evidence.finished and time.monotonic() < deadline:
+            try:
+                data = transmission.read(PACKET_SIZE)
+            except TransportTimeoutError:
+                continue  # silence: the printer may be printing or cooling
+            except TransportError as exc:
+                return PrintResult(PrintOutcome.UNKNOWN, completed, exc)
+            try:
+                packets = reader.feed(data)
+            except ProtocolError as exc:
+                error = ProtocolError(f"{exc}; the job's outcome is unknown", submission=completed)
+                error.__cause__ = exc
+                return PrintResult(PrintOutcome.UNKNOWN, completed, error)
+            for packet in packets:
+                evidence.observe(packet)
+        if not evidence.finished and reader.pending:
+            return PrintResult(
+                PrintOutcome.UNKNOWN,
+                completed,
+                ProtocolError(
+                    f"a status packet from the printer was incomplete ({reader.pending} of "
+                    f"{PACKET_SIZE} bytes) when the wait ended; the job's outcome is unknown",
+                    submission=completed,
+                ),
+            )
+        return job_result(evidence)
+
+
+@dataclass(frozen=True, slots=True)
+class _Exchange:
+    """A status request's reply, the packets that followed it in the same read, and the
+    reader holding any incomplete packet after them."""
+
+    reply: StatusPacket
+    following: tuple[StatusPacket, ...]
+    reader: PacketReader
+
+
+_BUSY = PrinterCondition("printer_busy", "The printer is printing.")
+
+_DESCRIPTIONS = {
+    UsbAddress: "Status is read over USB when the printer's USB interface can be read: printer "
+    "errors before a job are raised and nothing is sent, and errors reported after it make the "
+    "job 'failed'. Not yet verified on hardware.",
+    TcpAddress: "No status channel is documented for raw network printing: a transmitted job "
+    "is 'sent', and the printer's status cannot be read.",
+}
+_NO_COMPLETION = (
+    " Completion is not yet confirmed for this model, so a job without a reported error is "
+    "'sent', not 'printed'."
+)
+_DEVICE_FILE = (
+    "The Linux device file is used write-only: a transmitted job is 'sent', and the printer's "
+    "status cannot be read."
+)
+
+
+def _channel(address: ConnectionAddress) -> Support:
+    """Whether the connection carries Brother status: documented over USB (status-and-transports
+    §3.2), undocumented over TCP (§4, BR-HW08), not read through a device file (§5, D4-DEV)."""
+    if isinstance(address, UsbAddress):
+        return Support.SUPPORTED
+    if isinstance(address, TcpAddress):
+        return Support.UNKNOWN
+    return Support.UNSUPPORTED
+
+
+def _status_capabilities(model: BrotherModel, address: ConnectionAddress) -> StatusCapabilities:
+    channel = _channel(address)
+    model_support = model.capabilities.status_reporting
+    if channel is Support.SUPPORTED and model_support is not Support.SUPPORTED:
+        channel = model_support
+    description = _DESCRIPTIONS.get(type(address), _DEVICE_FILE)
+    completion = channel
+    if channel is Support.SUPPORTED:
+        completion = completion_support(model)
+        if completion is not Support.SUPPORTED:
+            description += _NO_COMPLETION
+    return StatusCapabilities(
+        query=channel, job_errors=channel, completion=completion, description=description
+    )
+
+
+def _not_started(error: TransportError) -> TransportError:
+    """*error* with ``submission=NOT_STARTED``, for a failure while only a status request had
+    been sent on the connection: the request cannot print, so no job data was transmitted."""
+    if error.submission is SubmissionState.NOT_STARTED:
+        return error
+    kind: type[TransportError]
+    for kind in (TransportTimeoutError, TransportConnectionError, TransportContractError):
+        if isinstance(error, kind):
+            break
+    else:
+        kind = TransportError
+    replaced = kind(f"{error} (no job data was sent)", submission=SubmissionState.NOT_STARTED)
+    replaced.__cause__ = error
+    replaced.__suppress_context__ = True
+    return replaced
 
 
 def _target(combination: ResolvedCombination) -> PrintTarget:

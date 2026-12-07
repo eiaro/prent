@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Brother QL status reporting and print-outcome verification (issue #43, architecture
+  decision 58). Over USB the `brother_ql_raster` driver decodes the documented 32-byte status
+  packet: `Printer.status()` sends `ESC i S` and returns errors, state, loaded media, notices and
+  the raw packet; a print sends a status request first (a printer error then raises
+  `PrinterError` with nothing sent) and reads the status after the job within a bounded
+  `completion_timeout` (a printer error is `FAILED`; a broken status channel `UNKNOWN`). Stale
+  packets before the reply are never attributed to the job. Completion evidence is collected
+  but gives `printed` for no model until BR-HW06 (D4-PRT). TCP and the device file still read
+  no status (`sent`). New core types `PrinterState`, `ReportedMedia` and `StatusCapabilities`,
+  keyword-only `PrinterStatus` fields, and `Printer.status_capabilities()` for effective status
+  support per model, driver and connection (TC-ST-08), through an optional driver member; driver
+  contract version 1 and every job payload are unchanged. `TransportError` gains a per-call
+  indicator, `call_transferred_nothing`, so the status request never counts as job data: a job
+  write confirmed to have transferred nothing still raises `NOT_STARTED`. The wait after a job
+  ends at the completion sequence or an error, verified model or not; without such evidence a
+  USB print returns after about 35 s with the defaults. Verified in simulation only.
 - Project scaffolding: Hatchling packaging, typed `prent` package (`py.typed`), version
   `0.1.0.dev0`.
 - Development tooling configuration for pytest, Ruff (including security rules) and mypy

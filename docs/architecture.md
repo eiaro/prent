@@ -286,6 +286,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 55 | Multi-page jobs and copies (below): `encode_prepared_images` and `encode_raster_labels` encode *L* labels with *c* copies as *L* × *c* pages of one job; initialisation once, every page with its own control codes (`ESC i z` n9 0 then 1), `0C` between pages and `1A` at the end; copies are repeated raster data in label-major order (`AABBCC`), each label packed once (D27-COPY); one model and media per job; the cut interval counts expanded pages; single-page output byte-identical | Introduced in issue #37; subject to maintainer review of its pull request |
 | 56 | Speed and quality priority (below): a protocol-independent `PrintPriority` (`SPEED`, `QUALITY`) and a three-state `ModelCapabilities.quality_priority` in the core; `RasterJobSettings.priority`, `SPEED` by default, sets bit 6 (`40h`) of `ESC i z` n1 on every page for `QUALITY` and changes nothing else; quality rejected before any byte where the capability is not `SUPPORTED`; all 12 catalogued models supported; independent of resolution | Introduced in issue #39; subject to maintainer review of its pull request |
 | 57 | Production Brother QL driver (below): `BrotherQLRasterDriver` registered as the `prent.drivers` entry point `brother_ql_raster`; composes catalogue, preparation, encoder and transports without new protocol logic; `PrintOptions` gains `priority`, `cut_interval`, `feed_margin_dots` and the cut modes `INTERVAL` and `END_OF_JOB`, all additive; one image or a sequence of images per job; one transmission, `SENT` on completion, no status read; `default_transport_factory` in `prent.transports` | Introduced in issue #41; subject to maintainer review of its pull request |
+| 58 | Brother QL status and outcome verification (below): status read over USB only; `ESC i S` before each USB job, with everything queued before its reply discarded; printer errors before the job raised `NOT_STARTED`, after it `FAILED`; completion evidence per page counted from the payload, `PRINTED` only for models verified by BR-HW06 (none); bounded waits; a broken status channel `UNKNOWN`. Core: additive `PrinterStatus` fields, `StatusCapabilities`, `Printer.status_capabilities()` through an optional driver member; driver contract version 1 unchanged | Introduced in issue #43; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -459,9 +460,19 @@ default: a driver that writes a job in two calls and lets a "nothing sent by thi
 escape would make a half-sent job look `NOT_STARTED`, and an application might print it again.
 
 Cost: if a driver writes other bytes before the job on the same connection (for example a status
-request), and the job's first write then fails with zero transfer established, the job is
-reported `INTERRUPTED` although it cannot have printed. This is conservative and documented as a
-known limitation. A precise per-call indicator can be added if the Brother driver needs it.
+request), and the job's first write then fails with zero transfer established, the
+connection-scoped `submission` says `INTERRUPTED` although the job cannot have printed.
+
+*Amended in issue #43 (decision 58).* The Brother driver needs exactly that case, so
+`TransportError` gains a per-call indicator, `call_transferred_nothing` (default `False`,
+claiming nothing), alongside the unchanged connection-scoped `submission`. A transport sets it
+only when it establishes that the failing call itself transferred no byte; the mock transport
+sets it for every confirmed (non-ambiguous) write failure. The TCP, USB and device-file
+transports leave it `False` (conservative): TCP and USB cannot establish zero transfer once a
+transfer was invoked (decisions 41, 44), and the device file carries no status request.
+`Transmission` uses it: a job is `NOT_STARTED` when none of its bytes were accepted and no
+write of it failed without the indicator. An error escaping a driver unclassified still says
+`INTERRUPTED`, so the safe default of this decision is kept.
 
 ### Job transmission (decision 36)
 
@@ -998,6 +1009,59 @@ Introduced in issue #41; subject to maintainer review of its pull request.
   status decoding is a separate, open piece of work (TC-ST-03, TC-ST-06).
 - **Not changed.** Driver contract version 1, the core facade, the catalogue data, the encoder
   and the black-box dataset.
+
+*Status is no longer "not read": see decision 58.*
+
+### Brother QL status and outcome verification (decision 58)
+
+Introduced in issue #43; subject to maintainer review of its pull request.
+
+- **Model, driver, transport.** `ModelCapabilities.status_reporting` stays a fact about the
+  model. Effective support is a new core value, `StatusCapabilities` (`query`, `job_errors`,
+  `completion`, `description`), returned by `Printer.status_capabilities()` without I/O. A
+  driver supplies it through an optional member `status_capabilities(target, connection)`;
+  making it a required `Driver` member would break every contract-version-1 driver, so the
+  facade falls back to `UNKNOWN` (or `UNSUPPORTED` when the model says so) and rejects support
+  the model lacks with `DriverContractError`.
+- **Channels.** The Brother driver reads status over USB only (the documented bulk IN
+  endpoint, status-and-transports.md §3.2), and only when the opened interface is readable
+  (decision 43). TCP has no documented status channel (§4, BR-HW08): `UNKNOWN`, nothing read,
+  `SENT`. The device file is write-only (D4-DEV): `UNSUPPORTED`, `SENT` (D4-SENT).
+- **Before the job (P43-REQ).** `ESC i S` is sent on its own and packets are read until a
+  reply (status type `00h`) within the `read` timeout; everything before it is earlier
+  activity and is discarded, which is how stale messages are kept from the job. The references
+  advise one status request before print data (raster-protocol.md §9). A reply with an error,
+  or one showing the printer printing, raises `PrinterError` with `NOT_STARTED`: nothing of the
+  job is sent. No reply at all: the job is sent without status (`SENT`), as before #43, so a
+  printer that does not answer still prints. Failures of the request are re-labelled
+  `NOT_STARTED` for the job: `ESC i S` cannot print. The payload and its command sequence are
+  unchanged.
+- **After the job.** Packets are assembled from reads of any size; a stream that does not start
+  with `80 20 42` is rejected, never resynchronised (P43-NOSYNC). The page count is taken from
+  the transmitted payload by walking its documented command lengths, so completion is
+  associated with what was actually sent. The evidence ends at the first packet with an error
+  condition (`FAILED`, P43-ERR: any set error bit, or status type `02h`/`04h`), at completion
+  (one "printing completed" per page, then the phase change to receiving), or when more
+  completions than pages arrive (inconsistent: `SENT`). A read timeout is silence, not
+  failure; the whole wait is bounded by `completion_timeout` (default 30 s, provisional,
+  checked before each read, so at most one `read` timeout longer). A lost connection or a
+  malformed or truncated packet is `UNKNOWN` with `COMPLETED`.
+- **`PRINTED` (D4-PRT).** Completion evidence gives `PRINTED` only for a model listed in
+  `COMPLETION_VERIFIED_MODELS`, which is empty until BR-HW06 records the evidence rule on
+  hardware; until then it gives `SENT`, and effective `completion` is `UNKNOWN`. Enabling a
+  model is a data change backed by a recorded result.
+- **Close failures.** A close failure after the printer's evidence established `FAILED` keeps
+  that result, with a note; after `SENT` it stays `UNKNOWN` with `COMPLETED` (as in #41).
+- **Delivery certainty.** The status request is not job data. `Transmission` tracks the job's
+  own bytes with the per-call indicator `call_transferred_nothing` (decision 35, amended): a
+  job write confirmed to have transferred nothing still raises `NOT_STARTED`, and any job byte
+  that may have been transferred gives `UNKNOWN`, as before #43.
+- **Latency.** The wait ends at once when the evidence is settled (completion of the last page
+  or an error), whatever the verification: verification decides `PRINTED` versus `SENT`, not
+  how long to wait. Without settling evidence a USB print returns after about
+  `completion_timeout` plus one `read` timeout (about 35 s by default).
+- **Not changed.** Driver contract version 1, the payload of every job, the black-box dataset,
+  the transports' connection-scoped `submission`.
 
 ## Open questions
 
