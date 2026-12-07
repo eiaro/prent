@@ -1,6 +1,6 @@
 """Brother QL raster: model capabilities, protocol parameters, physical media and printable
 geometry, with the manufacturer-reference arithmetic (TC-MD-01, TC-MD-02, TC-MD-03, TC-MD-04,
-TC-MD-05; D4-FEED, BR-C07, BR-C03).
+TC-MD-05; D4-FEED, D35-FEED, BR-C03).
 
 Expected values are the documented dot counts in docs/protocols/brother/models-and-media.md
 §2 and §6, typed here independently of the package data.
@@ -25,7 +25,6 @@ from prent import (
 from prent.drivers.brother_ql_raster import (
     DRIVER_IDENTIFIER,
     MediaGeometry,
-    Unresolved,
     get_media,
     get_model,
     list_media,
@@ -127,11 +126,10 @@ def test_die_cut_feed_margin_is_zero_on_ql_820nwb() -> None:
     assert get_model("QL-820NWB").die_cut_margin_dots == 0
 
 
-def test_die_cut_feed_margin_on_ql_700_stays_unresolved() -> None:
-    """BR-C07: the V6 die-cut margin exception is not turned into an invented value."""
+def test_die_cut_feed_margin_on_ql_700_is_zero_from_driver_output() -> None:
+    """D35-FEED: BR-C07 resolved for implementation by the official drivers' ESC i d 0 [B]."""
     margin = get_model("QL-700").die_cut_margin_dots
-    assert isinstance(margin, Unresolved)
-    assert margin == Unresolved(finding="BR-C07", verification="BR-HW10")
+    assert margin == 0
 
 
 # ---------------------------------------------------------------------------
@@ -276,9 +274,6 @@ PROFILES = {
     "QL-1110NWB": ("R100-1296", 1296, 162, 301, 35434, Support.UNSUPPORTED, Support.SUPPORTED),
 }
 
-# BR-C07 names QL-500/550/560/570/580N/700; the others use the general value 0.
-DIE_CUT_MARGIN_UNRESOLVED = {"QL-550", "QL-570", "QL-580N", "QL-700"}
-
 
 @pytest.mark.parametrize("model", list(PROFILES))
 def test_profile_of_every_black_box_model(model: str) -> None:
@@ -300,10 +295,8 @@ def test_profile_of_every_black_box_model(model: str) -> None:
         35,
         1500,
     )
-    if model in DIE_CUT_MARGIN_UNRESOLVED:
-        assert brother_model.die_cut_margin_dots == Unresolved("BR-C07", "BR-HW10")
-    else:
-        assert brother_model.die_cut_margin_dots == 0
+    # V6 general value, QL800 and QL1100 (D4-FEED); for the BR-C07 models D35-FEED [B].
+    assert brother_model.die_cut_margin_dots == 0
 
 
 @pytest.mark.parametrize("model", list(PROFILES))

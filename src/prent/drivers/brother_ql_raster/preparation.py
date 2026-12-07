@@ -23,8 +23,8 @@ rotated or cropped (TC-IM-02, TC-IM-03).
 printable width as the caller drew it. The prepared image is not placed on the print head: the
 documented left and right pin margins are not added, and no raster byte or bit order is
 derived, because the orientation of the margins is unresolved (BR-C03, BR-HW01, D4-ORI).
-TC-IM-13 belongs to the encoder. The die-cut feed margin of QL-700 is unresolved (BR-C07); it
-does not affect preparation, only the encoding and execution that will use the margin.
+TC-IM-13 belongs to the encoder. The die-cut feed margin does not affect preparation, only the
+encoding and execution that use it.
 
 Preparation is pure: it never touches a transport or a printer and needs no hardware.
 Pillow is required (``prent[image]``) and is imported only when an image is prepared.

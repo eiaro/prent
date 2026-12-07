@@ -350,17 +350,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Brother QL die-cut and round label encoding (issue #35, architecture decision 54).
   - Single-page jobs on die-cut and round media: `ESC i z` type `0Bh` with width, length and
     their validity flags, exactly the printable length in raster lines, `ESC i d 00 00`;
-    cutter and compression as for continuous media. 111 combinations on QL-650TD, QL-1050,
-    QL-1060N, QL-800, QL-810W, QL-820NWB, QL-1100 and QL-1110NWB.
-  - QL-550, QL-570, QL-580N and QL-700 die-cut and round jobs stay rejected (BR-C07); their
-    continuous jobs are unchanged.
+    cutter and compression as for continuous media. All 155 catalogued combinations on the
+    12 models.
+  - D35-FEED: the die-cut margin of QL-550, QL-570, QL-580N and QL-700 is 0, from 50 official
+    driver observations [B]; BR-C07 is resolved for implementation (supersedes the BR-C07
+    clause of D4-FEED).
   - `RasterJobSettings.margin_dots`: `None` now means the documented value for the media (0 on
     die-cut and round media); any other die-cut margin raises `InvalidPrintOptionsError`.
-  - `MediaGeometry.print_information_length_mm`: `ESC i z` length 153 for `102x152` on
-    QL-1050/1060N and 87 for `60x86` on QL-1100/1110NWB, from the families' status tables
-    (provisional, P35-LEN).
-  - Black-box review: the end-to-end encoder regression test covers the 111 die-cut and round
-    observations of those models (345 cases). No disposition changes.
+  - D35-LEN: `ESC i z` sends the nominal size, as the official drivers do (`102x152` as
+    102 × 152, `60x86` as 60 × 86), not the status-table lengths (BR-C17, BR-C18). The 103 mm
+    width 104 rests on QL1100's example; no driver capture of it was reviewed.
+  - Black-box review: the end-to-end encoder regression test covers all 155 die-cut and round
+    observations (389 cases). No disposition changes; the dataset is unchanged.
   - Continuous-media output is byte-for-byte unchanged.
 - Brother QL PackBits raster compression (issue #33, architecture decision 53).
   - `prent.drivers.brother_ql_raster.compression`: a pure, deterministic PackBits encoder

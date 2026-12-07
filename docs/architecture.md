@@ -281,7 +281,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
 | 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Adopted (maintainer decision, 2026-12-05, #23); amended by decision 51 |
 | 53 | PackBits compression (below): `RasterJobSettings.compression` (`CompressionMode`, `DISABLED` by default) resolved against the model's `compression` capability (D4-CMP); `M 02`, per-line PackBits in `compression.py` and `Z` for blank lines; required compression rejected before any byte where support is not `SUPPORTED` | Introduced in issue #33; subject to maintainer review of its pull request |
-| 54 | Die-cut and round label encoding (below): a fixed-length page with `ESC i z` type `0Bh`, width, length and their validity flags, exactly the printable length in lines, and `ESC i d` 0, the only margin accepted; the family's own `ESC i z` width or length where its reference gives one (P35-LEN, `MediaGeometry.print_information_length_mm`); rejected where the die-cut margin is `Unresolved` (BR-C07); continuous output byte-identical | Introduced in issue #35; subject to maintainer review of its pull request |
+| 54 | Die-cut and round label encoding (below): a fixed-length page with `ESC i z` type `0Bh`, width, length and their validity flags, exactly the printable length in lines, and `ESC i d` 0, the only margin accepted; `ESC i z` sizes as the official drivers send them (D35-LEN); all 12 catalogued models (D35-FEED), with a rejection kept for any `Unresolved` die-cut margin; continuous output byte-identical | Introduced in issue #35; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -703,8 +703,9 @@ Approved by the maintainer before implementation as normative requirements (2026
   value, pin layout, width and length offsets, per-model media documentation) stay in the
   Brother package (D19-GEO).
 - A value the references do not establish is an `Unresolved(finding, verification)`, not a
-  number: QL-700's die-cut margin is `Unresolved("BR-C07", "BR-HW10")`. Its printable geometry
-  is implemented, because it does not depend on the feed (D19-GEO).
+  number. QL-700's die-cut margin was `Unresolved("BR-C07", "BR-HW10")` until D35-FEED
+  (issue #35) set it to 0 from driver output [B]; no catalogued value is unresolved now. Its
+  printable geometry was implemented first, because it does not depend on the feed (D19-GEO).
 - Pin layouts keep the references' "left" and "right" names. Their physical side and raster
   byte order are unresolved (BR-C03) until BR-HW01 (D4-ORI).
 - Capability states follow the evidence: QL-820NWB `two_color` is `UNKNOWN` because the media,
@@ -751,8 +752,8 @@ Approved by the maintainer before implementation as normative requirements (2026
   copy can change without affecting it. It reports the effective raster size as a core
   `JobGeometry`.
 - **Not yet raster lines.** No full-head alignment, pin margins, byte or bit order: raster
-  orientation is unresolved until BR-HW01 (D4-ORI). BR-C07 (QL-700 die-cut margin) blocks only
-  the encoding and execution that use the margin.
+  orientation is unresolved until BR-HW01 (D4-ORI). The die-cut margin concerns only the
+  encoding and execution that use it (BR-C07, resolved by D35-FEED in #35).
 - **No partial driver.** `PreparedJob` is not constructed (it needs the encoded payload), no
   driver is registered, and driver contract version 1 is unchanged.
 
@@ -864,7 +865,7 @@ Introduced in issue #35; subject to maintainer review of its pull request.
 - **Framing.** A die-cut or round label is one page of the references' die-cut form
   (raster-protocol.md §2, §9): `ESC i z` with type `0Bh`, width and length in millimetres and
   the type, width and length flags (`0Eh`, V6's 29 x 90 mm example), and `ESC i d` 0
-  (D4-FEED). Round labels are "round die-cut" media: type `0Bh`, the diameter as both width and
+  (D4-FEED, D35-FEED). Round labels are "round die-cut" media: type `0Bh`, the diameter as both width and
   length, as the status packet reports them [D]. Cutter, compression and raster lines are
   those of continuous jobs; nothing else is added (D27-NOREDUNDANT).
 - **Geometry.** The line count is exactly the catalogued printable length, D29-OEM included
@@ -874,15 +875,16 @@ Introduced in issue #35; subject to maintainer review of its pull request.
   (D27-ORI), unchanged. No scaling, cropping or circular masking.
 - **Feed.** `margin_dots` must be `None` or the model's documented die-cut value (0); any other
   value raises `InvalidPrintOptionsError` instead of being ignored or clamped.
-- **Family values in `ESC i z`.** The width or length byte follows the family's reference where
-  it gives the printer's own value instead of the nominal one: 104 for 103 mm media (QL1100,
-  already sent for `103`), 153 for `102x152` on V6-1296 (BR-C17) and 87 for `60x86` on R100-1296
-  (BR-C18). The last two follow the status tables, by analogy with the 103 mm precedent, and
-  are provisional (P35-LEN): with the length flag set, a printer rejects a page whose length
-  does not match the loaded media.
-- **Unresolved margins.** Where `die_cut_margin_dots` is `Unresolved` (QL-550, QL-570, QL-580N,
-  QL-700: BR-C07), die-cut and round jobs raise `UnsupportedCapabilityError` (`UNKNOWN`) before
-  any byte; the value is not guessed (D4-FEED, D4-CONF). Their continuous jobs are unchanged.
+- **Sizes in `ESC i z`.** Width and length are the nominal millimetres, as the official
+  drivers send them (D35-LEN): `102x152` is 102 × 152 on QL-1050/1060N and `60x86` is 60 × 86 on
+  QL-1100/1110NWB, not the status tables' 153 (BR-C17) and 87 (BR-C18). Status-table values are
+  not assumed to apply to print information. 103 mm media send width 104 from QL1100's
+  `ESC i z` example [M]; no driver capture [B] for them was reviewed (recorded in findings.md).
+- **Margins on all 12 models.** QL-550, QL-570, QL-580N and QL-700 use 0 from their drivers'
+  output (D35-FEED, superseding the BR-C07 clause of D4-FEED). A model whose
+  `die_cut_margin_dots` is `Unresolved` would still be rejected with `UnsupportedCapabilityError`
+  (`UNKNOWN`) before any byte, but no catalogued model has one. Physical prints are integration
+  tests (BR-HW10), not an implementation gate.
 - **Compatibility.** No public name is removed or changed; `RasterJobSettings.margin_dots`
   keeps its type and its continuous meaning. Every continuous job encodes to the same bytes as
   before (the existing hand-typed byte tests are unchanged). Hardware: BR-HW10.

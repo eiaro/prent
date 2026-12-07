@@ -1,11 +1,13 @@
 """Brother QL die-cut and round label jobs (issue #35; D4-FEED, D27-NOPAD, D27-NOFEED,
-D29-OEM, BR-C07, BR-C17, BR-C18, P35-LEN).
+D29-OEM, D35-FEED, D35-LEN).
 
 Expected bytes are typed from docs/protocols/brother/raster-protocol.md §2 and §9 and
 models-and-media.md §6.3 and §6.4: ``ESC i z`` with media type ``0Bh``, width and length in
 millimetres and the type, width and length validity flags (V6's 29 x 90 mm example: ``0E``);
 ``ESC i d 00 00``; one raster line per dot of the label's printable length. The expected
-values are typed here, never computed by the code under test. Nothing touches hardware.
+values are typed here, never computed by the code under test. The ``ESC i d`` 0 of the four
+BR-C07 models and the nominal ``102x152`` and ``60x86`` lengths are the official drivers' values
+[B] reported by the maintainer (D35-FEED, D35-LEN). Nothing touches hardware.
 """
 
 from __future__ import annotations
@@ -27,8 +29,10 @@ from prent.drivers.brother_ql_raster import (
     CUT_EACH_LABEL,
     NO_CUT,
     RasterJobSettings,
+    Unresolved,
     encode_prepared_image,
     encode_raster_job,
+    get_model,
     list_media,
     list_models,
     media_support,
@@ -42,13 +46,13 @@ DIE_CUT_MARGIN = bytes.fromhex("1b 69 64 00 00")
 NO_COMPRESSION = bytes.fromhex("4d 00")
 END = b"\x1a"
 
-# BR-C07: the V6 die-cut margin exception is unresolved on these models (BR-HW10).
-UNRESOLVED_DIE_CUT_MARGIN = frozenset({"QL-550", "QL-570", "QL-580N", "QL-700"})
+# The four V6 models of BR-C07, resolved for implementation by D35-FEED.
+BR_C07_MODELS = ("QL-550", "QL-570", "QL-580N", "QL-700")
 
-# Media width and length bytes of ESC i z, typed from raster-protocol.md §2 and
-# status-and-transports.md §1.3: the nominal size, the diameter twice for round labels, 104 for
-# 103 mm media (QL1100), and the family's status length for 102x152 on V6-1296 (153, BR-C17)
-# and 60x86 on R100-1296 (87, BR-C18) (P35-LEN).
+# Media width and length bytes of ESC i z, typed from raster-protocol.md §2: the nominal size,
+# the diameter twice for round labels, and width 104 for 103 mm media (QL1100's ESC i z
+# example). 102x152 and 60x86 send their nominal length on every model, as the official drivers
+# do (D35-LEN), whatever the status tables report (BR-C17, BR-C18).
 NOMINAL_SIZE_MM = {
     "17x54": (17, 54),
     "17x87": (17, 87),
@@ -67,12 +71,6 @@ NOMINAL_SIZE_MM = {
     "d12": (12, 12),
     "d24": (24, 24),
     "d58": (58, 58),
-}
-FAMILY_SIZE_MM = {
-    ("QL-1050", "102x152"): (102, 153),
-    ("QL-1060N", "102x152"): (102, 153),
-    ("QL-1100", "60x86"): (60, 87),
-    ("QL-1110NWB", "60x86"): (60, 87),
 }
 
 # Printable length in raster lines: the catalogued geometry (models-and-media.md §6.3; D29-OEM
@@ -105,8 +103,6 @@ SUPPORTED = [
     for media in FIXED_LENGTH_MEDIA
     if media_support(model, media) is Support.SUPPORTED
 ]
-ENCODED = [(model, media) for model, media in SUPPORTED if model not in UNRESOLVED_DIE_CUT_MARGIN]
-REJECTED = [(model, media) for model, media in SUPPORTED if model in UNRESOLVED_DIE_CUT_MARGIN]
 
 
 def label_rows(model: str, media: str, length: int | None = None) -> list[bytes]:
@@ -124,8 +120,8 @@ def print_information(data: bytes) -> bytes:
 def test_combination_lists_are_the_catalogued_ones() -> None:
     assert sorted(FIXED_LENGTH_MEDIA) == sorted(NOMINAL_SIZE_MM)
     assert len(SUPPORTED) == 155
-    assert len(ENCODED) == 111
-    assert len(REJECTED) == 44
+    assert {model for model, _ in SUPPORTED} == set(ALL_MODELS)
+    assert all(get_model(model).die_cut_margin_dots == 0 for model in ALL_MODELS)
 
 
 def test_ql_820nwb_62x29_by_hand() -> None:
@@ -163,6 +159,62 @@ def test_ql_650td_d12_by_hand() -> None:
     assert len(data) == len(control) + 94 * 93 + 1
 
 
+def test_ql_700_62x29_by_hand() -> None:
+    """V6, QL-700 (D35-FEED): 200 invalidate bytes, no ESC i a, ESC i !, or M; ESC i A and
+    ESC i K; ESC i z 8E 0B 3E 1D, 271 lines; ESC i d 00 00."""
+    data = encode_raster_job(resolve("QL-700", "62x29"), label_rows("QL-700", "62x29"), SETTINGS)
+    control = (
+        b"\x00" * 200
+        + bytes.fromhex("1b 40")
+        + bytes.fromhex("1b 69 7a 8e 0b 3e 1d 0f 01 00 00 00 00")
+        + CUT_EACH
+        + DIE_CUT_MARGIN
+    )
+    assert data.startswith(control)
+    assert len(data) == len(control) + 271 * (3 + 90) + 1
+
+
+def test_ql_550_d12_by_hand() -> None:
+    """V6, QL-550 (D35-FEED): no ESC i a, ESC i A or ESC i K; the d12 exception of V6 p.10 is
+    not applied: ESC i d 00 00, as the official driver sends it [B]."""
+    data = encode_raster_job(resolve("QL-550", "d12"), label_rows("QL-550", "d12"), SETTINGS)
+    control = (
+        b"\x00" * 200
+        + bytes.fromhex("1b 40")
+        + bytes.fromhex("1b 69 7a 8e 0b 0c 0c 5e 00 00 00 00 00")
+        + bytes.fromhex("1b 69 4d 40")
+        + DIE_CUT_MARGIN
+    )
+    assert data.startswith(control)
+    assert len(data) == len(control) + 94 * 93 + 1
+
+
+@pytest.mark.parametrize("model", BR_C07_MODELS)
+def test_br_c07_models_send_zero_feed_on_d12(model: str) -> None:
+    """V6 p.10 names 35 dots for 12 mm Dia on these models; their drivers send 0 (D35-FEED)."""
+    data = encode_raster_job(resolve(model, "d12"), label_rows(model, "d12"), SETTINGS)
+    assert data.count(bytes.fromhex("1b 69 64")) == 1
+    assert DIE_CUT_MARGIN in data
+
+
+@pytest.mark.parametrize(
+    ("model", "media", "size"),
+    [
+        ("QL-1050", "102x152", "66 98"),
+        ("QL-1060N", "102x152", "66 98"),
+        ("QL-1100", "102x152", "66 98"),
+        ("QL-1100", "60x86", "3c 56"),
+        ("QL-1110NWB", "60x86", "3c 56"),
+        ("QL-800", "60x86", "3c 56"),
+    ],
+)
+def test_oem_print_information_sizes(model: str, media: str, size: str) -> None:
+    """D35-LEN: 102 x 152 and 60 x 86, as the official drivers send them [B], not the status
+    tables' 153 (V6) or 87 (QL1100)."""
+    data = encode_raster_job(resolve(model, media), label_rows(model, media), SETTINGS)
+    assert print_information(data)[5:7] == bytes.fromhex(size)
+
+
 def test_ql_1100_103x164_by_hand() -> None:
     """QL1100's own example: width 104, length 164, 1822 lines (0x071E), 162-byte lines."""
     data = encode_raster_job(
@@ -180,10 +232,10 @@ def test_without_printer_recovery_the_flags_are_0e() -> None:
     assert print_information(data) == bytes.fromhex("1b 69 7a 0e 0b 1d 5a df 03 00 00 00 00")
 
 
-@pytest.mark.parametrize(("model", "media"), ENCODED)
-def test_every_encodable_combination(model: str, media: str) -> None:
-    """Acceptance: each die-cut and round combination of the 8 models with a documented die-cut
-    margin encodes, with type 0Bh, its size, its printable length and ESC i d 0."""
+@pytest.mark.parametrize(("model", "media"), SUPPORTED)
+def test_every_catalogued_combination_encodes(model: str, media: str) -> None:
+    """Acceptance: each of the 155 die-cut and round combinations of the 12 models encodes,
+    with type 0Bh, its size, its printable length and ESC i d 0."""
     combination = resolve(model, media)
     area = combination.printable_area
     assert area.length_dots == PRINTABLE_LINES[media]
@@ -192,7 +244,7 @@ def test_every_encodable_combination(model: str, media: str) -> None:
     prepared = prepare_image(image, combination)
     assert prepared.padding_dots == 0
     data = encode_prepared_image(prepared, SETTINGS)
-    width, length = FAMILY_SIZE_MM.get((model, media), NOMINAL_SIZE_MM[media])
+    width, length = NOMINAL_SIZE_MM[media]
     lines = PRINTABLE_LINES[media]
     assert print_information(data) == (
         bytes.fromhex("1b 69 7a 8e 0b")
@@ -210,20 +262,15 @@ def test_every_encodable_combination(model: str, media: str) -> None:
     )
 
 
-@pytest.mark.parametrize(("model", "media"), REJECTED)
-def test_unresolved_die_cut_margin_is_rejected(model: str, media: str) -> None:
-    """BR-C07: the V6 exception is not guessed (D4-FEED); rejected before any pixel is read."""
-    settings = RasterJobSettings(cutter=NO_CUT, printer_recovery=True)
-    with pytest.raises(UnsupportedCapabilityError, match=r"BR-C07.*BR-HW10") as caught:
-        encode_raster_job(resolve(model, media), [b"bad"], settings)
+def test_an_unresolved_die_cut_margin_is_still_rejected() -> None:
+    """The guard stays for a future model whose die-cut margin is not established: rejected
+    before any pixel is read, never guessed (D4-CONF). No catalogued model has one."""
+    combination = resolve("QL-700", "62x29")
+    unresolved = Unresolved(finding="BR-X", verification="BR-HW-X")
+    model = replace(combination.model, die_cut_margin_dots=unresolved)
+    with pytest.raises(UnsupportedCapabilityError, match=r"BR-X.*BR-HW-X") as caught:
+        encode_raster_job(replace(combination, model=model), [b"bad"], SETTINGS)
     assert caught.value.support is Support.UNKNOWN
-
-
-@pytest.mark.parametrize("model", sorted(UNRESOLVED_DIE_CUT_MARGIN))
-def test_continuous_jobs_on_those_models_are_unaffected(model: str) -> None:
-    combination = resolve(model, "62")
-    rows = [bytes(696)] * combination.model.capabilities.min_length_dots
-    assert encode_raster_job(combination, rows, SETTINGS).endswith(END)
 
 
 @pytest.mark.parametrize(("model", "media"), [("QL-820NWB", "62x29"), ("QL-1100", "d12")])
@@ -287,7 +334,13 @@ def test_cutter_settings_change_control_codes_only() -> None:
 
 @pytest.mark.parametrize(
     ("model", "media"),
-    [("QL-820NWB", "62x29"), ("QL-1100", "103x164"), ("QL-1050", "d58"), ("QL-810W", "d12")],
+    [
+        ("QL-820NWB", "62x29"),
+        ("QL-1100", "103x164"),
+        ("QL-1050", "d58"),
+        ("QL-810W", "d12"),
+        ("QL-580N", "29x90"),
+    ],
 )
 def test_compressed_fixed_length_job_decodes_to_the_uncompressed_raster(
     model: str, media: str

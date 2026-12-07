@@ -406,6 +406,9 @@ On continuous tape it is a job parameter in the range 35–1500 dots, with 35 th
 minimum and the references' example. Tusj's `feed_px = 35` (§7) equals that minimum [D]. On
 die-cut media the command value is 0, and the label's length offset is the physical blank. The
 V6 exceptions in BR-C07 are applied only once BR-HW10 resolves them. They are not guessed.
+*Superseded by D35-FEED (issue #35, 2026-12-07):* the official drivers of QL-550, QL-570,
+QL-580N and QL-700 send 0 on every captured fixed-length page (50 observations [B]); Prent sends
+0 on these models too. The V6 text above stays on record.
 
 ### 6.5 Minimum and maximum length
 
@@ -470,7 +473,8 @@ No value is carried over from another family, reference or model.
 Each profile records its reference's capabilities (two-colour, compression, cutter commands) and
 job framing (invalidate count, `ESC i a`, `ESC i !`, `ESC i A`, `ESC i K`, `M`) from
 [raster-protocol.md](raster-protocol.md) §1.1, §1.2, §4.3 and §6, and the die-cut margin value
-(§6.4: unresolved, BR-C07, on QL-550, QL-570, QL-580N and QL-700; 0 on the others). Every model
+(§6.4: 0 on every model; on QL-550, QL-570, QL-580N and QL-700 from driver output [B],
+D35-FEED, issue #35). Every model
 carries `raster_orientation` = `H-RLM` (D27-ORI).
 
 Not catalogued: QL-500, QL-560, QL-600, QL-710W, QL-720NW and QL-1115NWB (documented, but not in
@@ -553,10 +557,9 @@ geometry, has been printed.
 ### 9.6 Limitations
 
 - ~~Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).~~
-  Resolved in issue #35 (architecture decision 54) on the eight models with a documented
-  die-cut margin. QL-550, QL-570, QL-580N and QL-700 still reject die-cut and round jobs
-  (BR-C07, BR-HW10). The `ESC i z` lengths 153 (`102x152`, V6-1296) and 87 (`60x86`,
-  R100-1296) are provisional (P35-LEN).
+  Resolved in issue #35 (architecture decision 54) on all 12 models (D35-FEED). `ESC i z`
+  sends the nominal size, as the drivers do (D35-LEN); width 104 for 103 mm media rests on
+  QL1100's example [M], with no driver capture [B] reviewed.
 - ~~QL-550 jobs are rejected by the encoder; QL-650TD auto cut cannot be requested.~~
   Resolved in issue #31 (architecture decision 52): neither model receives a cutter command its
   reference does not define; auto cut after every label is encoded on both, and only settings

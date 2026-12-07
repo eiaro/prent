@@ -16,8 +16,9 @@ was superseded by D27-ORI (issue #27): `H-RLM` is the implementation rule, with 
 drivers' raster output [B] as the reference. The physical orientation of the head is irrelevant
 to that decision. The 62 mm prints below are consistent with it, and further prints are
 ordinary integration tests, not an approval gate. No record below changes. The encoder still
-requires an explicit orientation; no driver applies the rule yet. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed, including the
-QL-700 die-cut margin, BR-C07) remain open.
+requires an explicit orientation; no driver applies the rule yet. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed) remain open as
+integration tests; the QL-700 die-cut margin (BR-C07) is resolved for implementation from driver
+output [B] (D35-FEED).
 
 ## Rules
 

@@ -100,7 +100,7 @@ raster encoding for continuous media, with explicit orientation hypotheses and B
 diagnostic payloads, is implemented (issue #23), and covers all 12 catalogued models with
 model-specific cutter commands and the catalogued `H-RLM` orientation (issue #31), with
 PackBits compression where the model documents it (issue #33), and die-cut and round labels on
-the eight models whose die-cut margin is documented (issue #35). No driver is
+all 12 models (issue #35). No driver is
 registered yet.
 
 - Model profiles and media tables for the models confirmed in M1. *(Initial scope done, #19:
@@ -119,8 +119,7 @@ registered yet.
   payloads and procedure prepared. BR-HW01 partly resolved (#25): `H-LLM` approved for
   QL-820NWB (62 mm print-verified, margin side mechanically derived); `M 00` sent explicitly
   on QL-820NWB. PackBits compression done (#33) on the seven models that document it.
-  Die-cut and round labels done (#35), except on the four V6 models with an unresolved die-cut
-  margin (BR-C07). Two-colour and multi-page framing are not started.)*
+  Die-cut and round labels done (#35) on all 12 models. Two-colour and multi-page framing are not started.)*
 - Cut, feed, multi-page and multi-copy jobs.
 - Status packet decoding and error translation.
 - Byte-level protocol tests with fixtures derived from the manufacturer documentation.

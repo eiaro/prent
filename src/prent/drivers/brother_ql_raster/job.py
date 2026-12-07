@@ -66,20 +66,21 @@ die-cut page (raster-protocol.md §2, §9; models-and-media.md §6.3, §6.4):
 - ``ESC i z`` carries media type ``0Bh``, the width and length in millimetres and the media
   type, width and length validity flags (``0Eh``, with ``80h`` when ``printer_recovery`` is
   set), as V6's 29 x 90 mm example does. Round labels are "round die-cut" media whose width and
-  length are both the diameter, as the status packet reports them [D]. Where a family's
-  reference gives the printer's own value instead of the nominal one, that value is sent: width
-  104 for 103 mm media (QL1100), length 153 for ``102x152`` on V6-1296 (BR-C17) and 87 for
-  ``60x86`` on R100-1296 (BR-C18) (P35-LEN, provisional).
+  length are both the diameter, as the status packet reports them [D]. Width and length are
+  the nominal millimetres, as the official drivers send them, also for ``102x152`` (152) and
+  ``60x86`` (86) where a status table differs (D35-LEN, BR-C17, BR-C18). Only 103 mm media
+  send width 104 (QL1100's ``ESC i z`` example).
 - The raster line count is exactly the label's printable length (the catalogued geometry,
   D29-OEM where it applies): the prepared image's length, never padded to the continuous
   minimum (D27-NOPAD) and never with the length offsets added. Rows of any other length are
   rejected.
 - ``ESC i d`` is the model's documented die-cut value, 0: the label's length offset is the
-  physical blank (D4-FEED). ``margin_dots`` must be ``None`` or that value; any other value is
+  physical blank (D4-FEED; on QL-550, QL-570, QL-580N and QL-700 from the official drivers'
+  output, D35-FEED). ``margin_dots`` must be ``None`` or that value; any other value is
   rejected, never clamped or ignored (D27-NOFEED).
 - The cutter and compression commands are those of continuous jobs.
-- The four V6 models whose die-cut margin is unresolved (QL-550, QL-570, QL-580N, QL-700:
-  BR-C07, to be resolved by BR-HW10) are rejected; the value is not guessed (D4-FEED, D4-CONF).
+- A model whose die-cut margin is :class:`Unresolved` would be rejected; no catalogued model
+  has one since D35-FEED.
 
 **Feed is non-destructive.** The continuous feed margin is only the ``ESC i d`` value: it never
 adds, removes or changes a raster line, and the line count in ``ESC i z`` is the prepared
@@ -95,8 +96,6 @@ the BR-HW01 diagnostics.
 
 Limits of this release, each rejected before any byte is produced:
 
-- **No die-cut job where the die-cut margin is unresolved.** QL-550, QL-570, QL-580N and
-  QL-700 (BR-C07, BR-HW10). Continuous jobs on these models are encoded.
 - **One page, one copy, 300 x 300 dpi, black only.** No two-colour output, high resolution
   or multi-page sequencing.
 - **Compression only where documented.** ``REQUIRED`` compression on a model whose support is
@@ -266,9 +265,9 @@ def encode_raster_job(
         ConfigurationError: if an argument has the wrong type, the geometry is inconsistent or
             no orientation is given for a model without a catalogued rule.
         UnsupportedCapabilityError: for die-cut or round media on a model whose die-cut
-            margin is unresolved (BR-C07), non-black media (not encoded in this release), a
-            cutter setting the model's commands cannot carry, or required compression on a
-            model whose compression support is not established.
+            margin is unresolved (none since D35-FEED), non-black media (not encoded in this
+            release), a cutter setting the model's commands cannot carry, or required
+            compression on a model whose compression support is not established.
         InvalidPrintOptionsError: if the margin is outside the model's documented range, or
             is not the documented die-cut value on die-cut and round media.
         ImageValidationError: if the rows do not have the prepared geometry.
@@ -431,7 +430,7 @@ def _orientation(
 
 def _margin(combination: ResolvedCombination, settings: RasterJobSettings) -> int:
     """The ``ESC i d`` value: the explicit margin, or the model's documented value for the
-    media (D4-FEED). _check_job has rejected an unresolved die-cut value (BR-C07)."""
+    media (D4-FEED). _check_job has rejected an unresolved die-cut value."""
     if settings.margin_dots is not None:
         return settings.margin_dots
     model = combination.model
@@ -478,12 +477,9 @@ def _control_codes(
     if media.form.has_fixed_length:
         # Die-cut and round labels: type 0Bh, width and length, all three flagged valid, as in
         # V6's 29 x 90 mm example (raster-protocol.md §2). Round labels give the diameter for
-        # both [D]. The family's own length value where it differs (P35-LEN).
-        information_length = geometry.print_information_length_mm
+        # both [D]. The nominal length, as the official drivers send it (D35-LEN).
         nominal_length = media.length_mm
-        if information_length is not None:
-            length = information_length
-        elif nominal_length is not None and nominal_length.denominator == 1:
+        if nominal_length is not None and nominal_length.denominator == 1:
             length = int(nominal_length)
         else:
             raise ConfigurationError(

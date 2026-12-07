@@ -412,8 +412,8 @@ Still open:
 | `test_no_driver_puts_the_left_margin_at_bit_zero` | The 311 / 51 / 27 placement split across all 389 documented baseline observations, against the documented pin tables |
 | `test_documented_tables_match_the_prent_catalogue` | The review's documented values are those of Prent's catalogue for the 208 combinations with documented geometry; the other 25 differ from the documentation (D29-OEM) |
 | `test_prent_reproduces_observed_geometry` (389 cases) | Every applicable baseline observation. Prent prepares and packs a probe image that the test generates itself, under all eight hypotheses. Exactly the expected ones reproduce the first bit, last bit, height and column-0 position: `H-RLM` alone on asymmetric layouts, `H-LLM` and `H-RLM` on symmetric ones |
-| `test_production_encoder_reproduces_observed_geometry` (345 cases) | The same, through `encode_prepared_image`, under each consistent hypothesis and under the default, the model's catalogued rule: continuous media on all 12 models (234, since #31), die-cut and round media on the 8 models with a documented die-cut margin (111, since #35) |
-| `test_encoder_cases_are_the_reviewed_ones`, `test_die_cut_encoder_rejects_exactly_the_unresolved_margins` | The 234 + 111 split, and that the models left out of die-cut encoding (`DIE_CUT_ENCODER_REJECTS`) are exactly those whose die-cut margin is `Unresolved` (BR-C07) |
+| `test_production_encoder_reproduces_observed_geometry` (389 cases) | The same, through `encode_prepared_image`, under each consistent hypothesis and under the default, the model's catalogued rule: continuous media on all 12 models (234, since #31), die-cut and round media on all 12 models (155, since #35) |
+| `test_encoder_cases_are_the_reviewed_ones`, `test_die_cut_encoder_rejects_exactly_the_unresolved_margins` | The 234 + 155 split, and that no model is left out of die-cut encoding (`DIE_CUT_ENCODER_REJECTS` is empty, as no catalogued die-cut margin is `Unresolved`, D35-FEED) |
 | `test_implementation_rule_reproduces_the_drivers` (389 cases) | D27-ORI on all 12 models: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
 | `test_catalogued_orientation_reproduces_the_drivers` (389 cases) | Each model's catalogued `raster_orientation` is `H-RLM` and reproduces its driver's output |
 | `test_option_changes_control_codes_only` (60 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
@@ -440,8 +440,7 @@ hardware support claim (D19-IDS).
 | QL-1100NWB | none | none | Not in the dataset | No | None |
 
 Every supported combination has applicable [B] observations from the model's own driver. Die-cut
-and round media are prepared, packed and, since issue #35, encoded, except on QL-550, QL-570,
-QL-580N and QL-700, whose die-cut margin is unresolved (BR-C07, §16).
+and round media are prepared, packed and, since issue #35, encoded on all 12 models (§16).
 
 Not in the dataset: `18`, `39x90`, `62red` and the two-colour profile (no driver page), and
 600 dpi output.
@@ -544,7 +543,7 @@ and `A-GEOMETRY-OEM`, issue #29); none of the 118 deferred observations concerns
 encoding (`D-UNDOCUMENTED` 10, `D-NO-IDENTIFIER` 18, `D-QUALITY` 36, `D-MULTIPAGE` 54).
 
 What changes is the depth of the check. `test_production_encoder_reproduces_observed_geometry`
-now runs 111 die-cut and round observations through the production encoder, as it did the
+now runs all 155 die-cut and round observations through the production encoder, as it did the
 continuous ones: Prent encodes an independent probe image of the label's printable size into a
 complete job and reproduces the observed first and last active bit, height and column-0
 position under `H-RLM`. The height equals the `ESC i z` line count: the job holds exactly the
@@ -552,12 +551,25 @@ printable length, with no padding.
 
 | Models | Die-cut and round pages | Observations |
 |---|---|---|
-| QL-650TD | 11 | 11 |
+| QL-550, QL-570, QL-580N, QL-650TD, QL-700 | 11 each | 55 |
 | QL-1050, QL-1060N | 13 each | 26 |
 | QL-800, QL-810W, QL-820NWB | 14 each | 42 |
 | QL-1100, QL-1110NWB | 16 each | 32 |
-| QL-550, QL-570, QL-580N, QL-700 | 11 each, applicable for geometry; not encoded (BR-C07) | (44) |
 
-The observations record raster geometry only. They hold no `ESC i z`, `ESC i d` or cutter bytes,
-so the die-cut control codes (P35-DIE, P35-LEN) come from the references, not from the
-drivers, and are byte-tested in `tests/unit/test_brother_ql_raster_die_cut.py`.
+**Control-code evidence (D35-FEED, D35-LEN).** The reviewed fixture records raster geometry only;
+it holds no `ESC i z`, `ESC i d` or cutter bytes. For issue #35 the laboratory inspected the
+existing captures behind it for two control codes, and the maintainer reported the results on
+PR #36:
+
+| Command | Models | Media | Observed [B] | Count |
+|---|---|---|---|---|
+| `ESC i d` | QL-550, QL-570, QL-580N | fixed-length pages | 0 | 12 each |
+| `ESC i d` | QL-700 | fixed-length pages | 0 | 14 |
+| `ESC i z` | QL-1050, QL-1060N | `102x152` | width 102, length 152 | — |
+| `ESC i z` | QL-1100, QL-1110NWB | `60x86` | width 60, length 86 | — |
+
+These observations are not in `observations.json`, which is unchanged (its SHA-256 is still
+checked), and are not regression-tested against a fixture. Prent's values are typed in
+`tests/unit/test_brother_ql_raster_die_cut.py`. No print-information capture of 103 mm media
+was reported: the width 104 rests on QL1100's `ESC i z` example [M] only (findings.md, D35-LEN).
+The other die-cut control codes (P35-DIE) come from the references.

@@ -1,5 +1,5 @@
 """Brother QL single-page raster job framing (issues #23 and #31; TC-PJ-02, TC-PJ-05,
-TC-PJ-07, TC-MD-02; D4-FEED, D4-CMP, D27-ORI, D27-NOFEED, BR-C07, BR-C11).
+TC-PJ-07, TC-MD-02; D4-FEED, D4-CMP, D27-ORI, D27-NOFEED, BR-C11).
 
 Expected framing bytes are typed from docs/protocols/brother/raster-protocol.md §1, §2, §6 and §9
 and the model differences recorded there: QL-700 (V6) sends 200 invalidate bytes and neither
@@ -266,14 +266,6 @@ def test_margin_defaults_to_the_documented_minimum_and_is_range_checked() -> Non
             printer_recovery=True,
             margin_dots=35.0,  # type: ignore[arg-type]
         )
-
-
-def test_ql_700_die_cut_is_rejected_while_br_c07_is_unresolved() -> None:
-    combination = resolve("QL-700", "62x29")
-    rows = [bytes(696)] * 271
-    with pytest.raises(UnsupportedCapabilityError, match=r"BR-C07.*BR-HW10") as caught:
-        encode_raster_job(combination, rows, SETTINGS)
-    assert caught.value.support is Support.UNKNOWN
 
 
 @pytest.mark.parametrize("length", [149, 11812, 0])

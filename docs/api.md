@@ -534,11 +534,11 @@ feed margin of 35 to 1500 dots.
 
 | Model | Family (reference) | Head pins / line bytes | Length, dots | `compression` | `two_color` | Die-cut margin value |
 |---|---|---|---|---|---|---|
-| QL-550 | V6-720 (`BRO-QL-V6`) | 720 / 90 | 295–11811 | unsupported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
-| QL-570 | V6-720 | 720 / 90 | 150–11811 | **unknown** (BR-C13) | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
-| QL-580N | V6-720 | 720 / 90 | 150–11811 | supported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-550 | V6-720 (`BRO-QL-V6`) | 720 / 90 | 295–11811 | unsupported | unsupported | 0 (D35-FEED, driver output [B]) |
+| QL-570 | V6-720 | 720 / 90 | 150–11811 | **unknown** (BR-C13) | unsupported | 0 (D35-FEED, driver output [B]) |
+| QL-580N | V6-720 | 720 / 90 | 150–11811 | supported | unsupported | 0 (D35-FEED, driver output [B]) |
 | QL-650TD | V6-720 | 720 / 90 | 295–11811 | **unknown** (serial only) | unsupported | 0 |
-| QL-700 | V6-720 | 720 / 90 | 150–11811 | unsupported | unsupported | `Unresolved("BR-C07", "BR-HW10")` |
+| QL-700 | V6-720 | 720 / 90 | 150–11811 | unsupported | unsupported | 0 (D35-FEED, driver output [B]) |
 | QL-800 | R101-720 (`BRO-QL800-R101`) | 720 / 90 | 150–11811 | unsupported | **unknown** (BR-Q04) | 0 |
 | QL-810W, QL-820NWB | R101-720 | 720 / 90 | 150–11811 | supported | **unknown** (BR-Q04) | 0 |
 | QL-1050, QL-1060N | V6-1296 (`BRO-QL-V6`) | 1296 / 162 | 295–35433 | supported | unsupported | 0 |
@@ -671,8 +671,7 @@ is derived, because their orientation is unresolved (BR-C03, BR-HW01). That alig
 `prepare_image` does not build a `PreparedJob`: that needs the encoded payload, which belongs
 to the encoder. Driver contract version 1 is unchanged, and no driver is registered.
 
-QL-700 with `62x29` is prepared normally: its unresolved die-cut margin (BR-C07) affects
-encoding and execution only. The encoder rejects that job (issue #35).
+QL-700 with `62x29` is prepared and, since issue #35, encoded like any other die-cut label.
 
 ## Brother QL raster encoding
 
@@ -681,7 +680,7 @@ Status: **implemented, unit-tested; not a driver, not verified on hardware** (is
 [#33](https://github.com/eiaro/prent/issues/33) and [#35](https://github.com/eiaro/prent/issues/35),
 architecture decisions 50 to 54). The encoder turns a `PreparedImage` into the complete bytes
 of one single-page raster job on continuous media for all 12 catalogued models, and on die-cut
-and round media for the 8 whose die-cut margin is documented ([below](#die-cut-and-round-labels-issue-35)),
+and round media for all 12 ([below](#die-cut-and-round-labels-issue-35)),
 uncompressed or, where the model documents it, PackBits-compressed. It performs no I/O and opens no transport. Values come from
 [raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
 listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
@@ -791,7 +790,7 @@ Rejected before any byte is produced:
 
 | Case | Error |
 |---|---|
-| Die-cut or round media on QL-550, QL-570, QL-580N or QL-700 (die-cut margin unresolved, BR-C07, BR-HW10) | `UnsupportedCapabilityError`, `UNKNOWN` |
+| Die-cut or round media on a model whose die-cut margin is `Unresolved` (none is catalogued since D35-FEED) | `UnsupportedCapabilityError`, `UNKNOWN` |
 | Non-black media (two-colour) | `UnsupportedCapabilityError`, `UNKNOWN` |
 | Continuous margin outside the model's documented 35–1500 dots (never clamped) | `InvalidPrintOptionsError` |
 | Die-cut or round margin other than the documented 0 | `InvalidPrintOptionsError` |
@@ -817,19 +816,17 @@ A die-cut or round label is one page of fixed length (architecture decision 54;
 | `ESC i z` media type | `0A` | `0B` (round labels too) |
 | `ESC i z` width, length | width mm, `00` | width mm, length mm; the diameter twice for round labels |
 | `ESC i z` line count | the prepared length (minimum to maximum) | exactly the printable length; never padded, never with the length offsets |
-| `ESC i d` | 35 by default, 35–1500 | 0, the only value accepted; the label's length offset is the blank (D4-FEED) |
+| `ESC i d` | 35 by default, 35–1500 | 0, the only value accepted; the label's length offset is the blank (D4-FEED, D35-FEED) |
 | Cutter, `M`, raster lines | as above | the same |
 
-Width and length are the nominal millimetres, except where the family's reference gives the
-printer's own value: width 104 for `103x164` (QL1100), length 153 for `102x152` on QL-1050 and
-QL-1060N (V6 status table, BR-C17) and 87 for `60x86` on QL-1100 and QL-1110NWB (QL1100 status
-table, BR-C18). The last two are provisional [D] (P35-LEN), carried as
-`MediaGeometry.print_information_length_mm`.
+Width and length are the nominal millimetres, as the official drivers send them (D35-LEN):
+`102x152` is 102 × 152 and `60x86` is 60 × 86 on every model, whatever the status tables report
+(BR-C17, BR-C18). The only exception is width 104 for 103 mm media, from QL1100's `ESC i z`
+example [M]; no driver capture [B] of it was reviewed.
 
-Encoded on QL-650TD, QL-1050, QL-1060N, QL-800, QL-810W, QL-820NWB, QL-1100 and QL-1110NWB, for
-every die-cut and round media the catalogue supports on them (111 combinations). Rejected on
-QL-550, QL-570, QL-580N and QL-700 (44 combinations), whose V6 die-cut margin exception is
-unresolved (BR-C07); their continuous jobs are unaffected. The image must already be the
+Encoded on all 12 catalogued models, for every die-cut and round media the catalogue supports
+(155 combinations). QL-550, QL-570, QL-580N and QL-700 send `ESC i d` 0 as their drivers do
+(D35-FEED). The image must already be the
 label's printable width and length: nothing is scaled, cropped, padded or masked, and round
 labels are encoded as the square printable area the catalogue gives.
 
@@ -962,9 +959,9 @@ PrentError                        .submission is always NOT_STARTED for the clas
   prints are integration tests. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
-- **Raster encoding scope.** One page, one copy, 300 × 300 dpi, black only. Die-cut and round
-  jobs are rejected on QL-550, QL-570, QL-580N and QL-700 (BR-C07). The die-cut `ESC i z`
-  lengths of P35-LEN are provisional, and no die-cut job is verified on hardware (BR-HW10). No two-colour, high-resolution or multi-page
+- **Raster encoding scope.** One page, one copy, 300 × 300 dpi, black only. No die-cut job is
+  verified on hardware (BR-HW10, an integration test). The 103 mm `ESC i z` width has no driver
+  capture [B] behind it, only QL1100's example. No two-colour, high-resolution or multi-page
   encoding. PackBits compression only on the seven models that document it, and not verified on
   hardware (BR-HW11). The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device
@@ -1014,8 +1011,7 @@ PrentError                        .submission is always NOT_STARTED for the clas
   on the same connection make a later zero-transfer failure count as `INTERRUPTED`
   (decision 35).
 - **No effective feed information.** The Brother catalogue exposes the documented feed-margin
-  range and the die-cut margin value per model, unresolved on QL-550, QL-570, QL-580N and QL-700
-  (BR-C07). No prepared job
+  range and the die-cut margin value per model (0 on all 12; D35-FEED). No prepared job
   reports the effective feed yet; TC-MD-02 stays open (decision 21).
 
 ## Requirement traceability
@@ -1057,7 +1053,7 @@ with a printer or the `usblp` driver.
 | TC-CN-14 | `DEFAULT_TCP_PORT` = 9100, configurable per identifier, documented as a compatibility default; used by `TcpTransport` | Implemented and tested | — |
 | TC-PK-06 | `prent.transports.mock` with a documented test pattern | Implemented and tested | Tusj adoption |
 | TC-MD-01 | `Media`, `PrintableArea`, `Color`; `PrintTarget`, `Printer.printable_area`; Brother media definitions and `MediaGeometry` for 25 media on four head families | Types implemented; contract tested; Brother values tested | Brother driver; other media |
-| TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on eight models, unresolved on QL-550, QL-570, QL-580N and QL-700, BR-C07) and the die-cut length offset. The #23 encoder sends a continuous margin of 35 dots by default (`RasterJobSettings.margin_dots`); die-cut and round jobs send 0 and accept no other value (#35). Decision 21: no universal field | Brother values tested; margin command byte-tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
+| TC-MD-02 | Partly: the Brother catalogue exposes the documented continuous margin range (35 to 1500 dots), the die-cut margin value (0 on all 12 models; D35-FEED for the four BR-C07 models) and the die-cut length offset. The #23 encoder sends a continuous margin of 35 dots by default (`RasterJobSettings.margin_dots`); die-cut and round jobs send 0 and accept no other value (#35). Decision 21: no universal field | Brother values tested; margin command byte-tested | Effective feed per job in the Brother driver (D4-FEED); BR-HW10 |
 | TC-MD-03 | `Resolution`, `ModelCapabilities.resolution`, conversions; 300 × 300 dpi for the 12 implemented Brother models | Implemented and tested | Brother driver |
 | TC-MD-04 | `ModelCapabilities.min_length_dots`, `max_length_dots`; `PreparedJob` enforces them on continuous media; Brother limits per model (for example 150 and 11811 dots for QL-700 and QL-820NWB) | Implemented and tested | Brother driver |
 | TC-MD-05 | `Rounding`, exact `mm_to_dots`, `PrintableArea` in documented dots; Brother dot tables taken as documented, never recomputed from millimetres | Implemented and tested | — for the implemented media; other media when implemented |

@@ -18,7 +18,6 @@ from prent import (
 from prent.drivers.brother_ql_raster import (
     MEDIA_IDENTIFIERS,
     MediaDocumentation,
-    Unresolved,
     get_model,
     media_support,
     resolve,
@@ -201,11 +200,11 @@ def test_media_the_reference_does_not_identify_is_rejected_with_reason() -> None
     assert any("does not list" in note for note in caught.value.__notes__)
 
 
-def test_ql_700_die_cut_combination_keeps_feed_unresolved() -> None:
-    """The documented geometry of QL-700 + 62x29 is available; its feed value is not (BR-C07)."""
+def test_ql_700_die_cut_combination_has_geometry_and_feed() -> None:
+    """The documented geometry of QL-700 + 62x29, and its die-cut feed value 0 (D35-FEED)."""
     combination = resolve("QL-700", "62x29")
     assert combination.printable_area.length_dots == 271
-    assert isinstance(combination.model.die_cut_margin_dots, Unresolved)
+    assert combination.model.die_cut_margin_dots == 0
 
 
 def test_resolution_order_model_before_media() -> None:

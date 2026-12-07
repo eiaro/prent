@@ -21,8 +21,8 @@ What is tested:
    ``raster_orientation``, reproduces the OEM drivers' raster output on every implemented
    layout of all 12 models; ``H-LLM`` only on the symmetric ones, where the two are
    byte-identical.
-   Since issue #35 the production encoder covers die-cut and round observations too, except on
-   the four V6 models whose die-cut margin is unresolved (BR-C07).
+   Since issue #35 the production encoder covers the die-cut and round observations of all 12
+   models too (D35-FEED).
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
    raster line, as the drivers' "no-cut" and "feed-10mm" profiles do, on every model that has
    the observation (QL-550 since issue #31).
@@ -531,11 +531,11 @@ ENCODER_CASES = [
 
 
 def test_encoder_cases_are_the_reviewed_ones() -> None:
-    # 234 continuous observations on all 12 models (#31) and, since issue #35, 111 die-cut and
-    # round observations on the 8 models whose die-cut margin is documented.
+    # 234 continuous observations on all 12 models (#31) and, since issue #35, 155 die-cut and
+    # round observations, also on all 12 models (D35-FEED).
     continuous = [o for o in ENCODER_CASES if o.media in CONTINUOUS]
     fixed = [o for o in ENCODER_CASES if o.media not in CONTINUOUS]
-    assert (len(continuous), len(fixed)) == (234, 111)
+    assert (len(continuous), len(fixed)) == (234, 155)
     assert {o.model for o in fixed} == IMPLEMENTED_MODELS - DIE_CUT_ENCODER_REJECTS
 
 
@@ -551,7 +551,7 @@ def test_die_cut_encoder_rejects_exactly_the_unresolved_margins() -> None:
 @pytest.mark.parametrize("observation", ENCODER_CASES, ids=ident)
 def test_production_encoder_reproduces_observed_geometry(observation: BaselineObservation) -> None:
     # End to end through the job encoder, on all 12 models (#31) for continuous media and, since
-    # #35, for die-cut and round media wherever the die-cut margin is documented. The die-cut
+    # #35, for die-cut and round media on all 12 models (D35-FEED). The die-cut
     # job's line count is the printable length, which the observation's height confirms.
     prepared = prepared_probe(observation)
     model = prepared.combination.model

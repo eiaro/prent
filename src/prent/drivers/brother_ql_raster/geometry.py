@@ -91,7 +91,6 @@ class MediaGeometry:
     label_length_dots: int | None = None
     length_offset_dots: int | None = None
     print_information_width_mm: int | None = None
-    print_information_length_mm: int | None = None
 
 
 def _continuous(
@@ -119,7 +118,6 @@ def _label(
     length_offset: int,
     *,
     print_information_width_mm: int | None = None,
-    print_information_length_mm: int | None = None,
 ) -> MediaGeometry:
     """A die-cut or round label: label width x length, offsets and pins, in dots."""
     tape_width, label_length = size
@@ -132,7 +130,6 @@ def _label(
         label_length_dots=label_length,
         length_offset_dots=length_offset,
         print_information_width_mm=print_information_width_mm,
-        print_information_length_mm=print_information_length_mm,
     )
 
 
@@ -201,11 +198,7 @@ V6_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "62x29": _label((732, 341), 18, (544, 696, 56), 271, 35),
         "62x100": _label((732, 1179), 18, (544, 696, 56), 1109, 35),
         "102x51": _label((1200, 596), 18, (76, 1164, 56), 526, 35),
-        # V6's status table reports length 153 for 102 x 152 mm (V6 p.16; BR-C17): ESC i z
-        # sends the printer's own media length, as for the 103 mm width (P35-LEN) [D].
-        "102x152": _label(
-            (1200, 1804), 18, (76, 1164, 56), 1660, 72, print_information_length_mm=153
-        ),
+        "102x152": _label((1200, 1804), 18, (76, 1164, 56), 1660, 72),
         "d12": _label((142, 142), 24, (1046, 94, 156), 94, 24),
         "d24": _label((284, 284), 24, (975, 236, 85), 236, 24),
         "d58": _label((688, 688), 35, (584, 618, 94), 618, 35),
@@ -234,7 +227,10 @@ R100_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         # 76 / 1164 / 56.
         "102": _continuous(1200, 18, (76, 1146, 74)),
         # 103 mm: width offset 12 dots (QL1100 p.17-18). ESC i z and the status packet use
-        # width 104 (QL1100 p.29 and the ESC i z example p.37; raster-protocol.md §2).
+        # width 104 (QL1100 p.29 and the ESC i z example p.37; raster-protocol.md §2). The
+        # ESC i z value is documented [M] for 103x164 only, by the example; for continuous 103
+        # it rests on the status table [D]. No OEM ESC i z capture [B] of either is reviewed
+        # (D35-LEN).
         "103": _continuous(1224, 12, (58, 1200, 38), print_information_width_mm=104),
         "17x54": _label((201, 636), 18, (1087, 165, 44), 566, 35),
         "17x87": _label((201, 1026), 18, (1087, 165, 44), 956, 35),
@@ -246,9 +242,8 @@ R100_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         "39x48": _label((461, 565), 18, (821, 425, 50), 495, 35),
         "52x29": _label((614, 341), 18, (674, 578, 44), 271, 35),
         # BR-C23: printable length 944 lines [B]; documented 954. Pins 556 / 672 / 68 as
-        # documented. QL1100's status table reports length 87 (p.29; BR-C18): ESC i z sends
-        # it, as for the 103 mm width (P35-LEN) [D].
-        "60x86": _label((708, 1024), 18, (556, 672, 68), 944, 35, print_information_length_mm=87),
+        # documented.
+        "60x86": _label((708, 1024), 18, (556, 672, 68), 944, 35),
         "62x29": _label((732, 341), 18, (544, 696, 56), 271, 35),
         "62x100": _label((732, 1179), 18, (544, 696, 56), 1109, 35),
         # Length offset 36 dots as QL1100 documents it; 526 + 2 x 36 = 598, not the 596-dot

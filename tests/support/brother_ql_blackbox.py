@@ -298,10 +298,10 @@ ENCODER_REJECTS: frozenset[str] = frozenset()
 """Models for which Prent's job encoder rejects every job. Empty since issue #31: QL-550, which
 has no ``ESC i K``, was rejected until then (issue #23)."""
 
-DIE_CUT_ENCODER_REJECTS: frozenset[str] = frozenset({"QL-550", "QL-570", "QL-580N", "QL-700"})
-"""Models for which Prent's job encoder rejects die-cut and round jobs (issue #35): their V6
-die-cut margin exception is unresolved (BR-C07, BR-HW10; D4-FEED). Their die-cut geometry is
-still applicable; only end-to-end encoding is not tested on them."""
+DIE_CUT_ENCODER_REJECTS: frozenset[str] = frozenset()
+"""Models for which Prent's job encoder rejects die-cut and round jobs. Empty since D35-FEED
+(issue #35): the official drivers of QL-550, QL-570, QL-580N and QL-700 send ``ESC i d`` 0 on
+fixed-length media [B], which resolved BR-C07 for implementation."""
 
 
 def implemented(model: str, media: str) -> bool:
