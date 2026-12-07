@@ -31,10 +31,9 @@ output [B] (D35-FEED).
   patterns. Local output belongs in `tests/hardware/output/`, which is git-ignored.
 - Captures promoted to committed test fixtures must meet the fixture rules in
   [provenance.md](provenance.md#3-captured-protocol-traffic-as-test-fixtures).
-- How hardware tests are enabled (environment variables, command-line options) will be
-  defined together with the first driver: no transport issue (TCP, device file, USB) added a
-  hardware test. The mock transport (issue #11) is
-  simulation only: tests that use it are *tested in simulation*, never physical verification.
+- Hardware tests are enabled with `-m hardware -s` and environment variables naming the
+  printer ([Hardware test suite](#hardware-test-suite-issue-25)). The mock transport (issue #11)
+  is simulation only: tests that use it are *tested in simulation*, never physical verification.
 
 ## Support levels
 
@@ -318,6 +317,111 @@ operating system, the raw 32-byte packets and their order (the driver keeps them
 - Cooling pauses on a long job: whether `completion_timeout` (30 s) is enough, and that the USB
   transport's zero-length reads are handled.
 - **BR-HW08** (optional): whether `ESC i S` returns anything over TCP port 9100.
+
+## Hardware test suite (issue #25)
+
+Prepared on branch `test/brother-ql-hardware`. **Nothing in it has been run on a printer yet**;
+the harness was exercised only against scripted mock transports. It is in
+`tests/hardware/test_brother_ql_hardware.py` (tests), `tests/hardware/conftest.py` (recording and
+operator prompts) and `tests/hardware/br_hw_report.py` (report).
+
+Each test prints through the public `Printer` API with the production `brother_ql_raster` driver
+and transports. The only addition is a recording transport factory passed to the driver through
+a private `DriverRegistry`: it logs every open, write, read and close with a monotonic timestamp,
+the raw bytes of every status packet read (with their decoding), and job data by size and
+SHA-256 only. Each print calls `Printer.print` once, after the operator types the test
+identifier; nothing is retried. A print whose `print-intent` has no `print-result` in the log is
+shown as a warning before the next print. Records are appended to
+`tests/hardware/output/br-hw-log.jsonl` with label previews in `output/previews/` (git-ignored).
+
+Each test records three kinds of check, reported separately: **automated** (from the
+`PrintResult` and the recorded packets), **physical** (the operator answers `y`, `n` or `?`) and
+**recorded/measured** (open questions, no pass criterion). A failed automated or physical check
+fails the test; it is a finding to record, not by itself a driver defect.
+
+### Prerequisites
+
+- Python 3.11+, the repository checked out at the branch, and `uv sync` (the development group
+  provides Pillow, PyUSB and pytest).
+- **QL-700 over USB.** Editor Lite off (lamp dark), so the printer enumerates as
+  `usb://0x04f9:0x2042` (`0x2049` is Editor Lite mode). PyUSB needs a libusb 1.0 backend:
+  on Windows `libusb-1.0.dll` on the `PATH` (or next to `python.exe`) and a WinUSB or libusbK
+  driver bound to the printer (for example with Zadig; this replaces the Brother printer driver
+  for that device until it is reinstalled); on Linux `libusb-1.0` and permission on the device
+  (the transport detaches `usblp` itself); on macOS `brew install libusb`. None of this is
+  verified yet (see [USB transport](#usb-transport)).
+- **QL-820NWB over TCP.** The printer's IP address and raw port 9100 reachable. Prent reads no
+  status over TCP (BR-HW08), so BR-HW03 and BR-HW06 run on QL-820NWB only if it is also
+  connected over USB (`usb://0x04f9:0x209d`); otherwise they skip.
+- Load 62 mm continuous tape unless a test says otherwise. Die-cut tests run when a die-cut
+  media identifier is configured and loaded.
+
+### Running a test
+
+Name the printer explicitly (PowerShell shown; use `export NAME=value` in a POSIX shell). Only
+the first three are required; the rest are copied into the record.
+
+```powershell
+$env:PRENT_HW_MODEL = "QL-700"                     # or QL-820NWB
+$env:PRENT_HW_CONNECTION = "usb://0x04f9:0x2042"   # or tcp://<printer-ip>:9100
+$env:PRENT_HW_MEDIA = "62"                         # the loaded roll's Prent media identifier
+$env:PRENT_HW_ROLL = "DK-22205"                    # product code on the box
+$env:PRENT_HW_PRINTER_SERIAL = "..."; $env:PRENT_HW_FIRMWARE = "..."; $env:PRENT_HW_TESTER = "..."
+uv run pytest -m hardware -s "tests/hardware/test_brother_ql_hardware.py::test_br_hw03_idle"
+uv run python tests/hardware/br_hw_report.py       # writes tests/hardware/output/br-hw-report.md
+```
+
+Run one test per command (select it by node id or `-k`). `-s` is required: the tests prompt on
+the terminal. An ordinary `pytest` run deselects all of them.
+
+| Test (node id `test_…`) | Identifier | Connection | Prints | Approx. media |
+|---|---|---|---|---|
+| `br_hw03_idle` | BR-HW03-IDLE | USB | no | none |
+| `br_hw03_power_on` | BR-HW03-POWERON | USB | no | none |
+| `br_hw03_cover_open` | BR-HW03-COVER | USB | no | none |
+| `br_hw03_no_media` | BR-HW03-NOMEDIA | USB | no | none |
+| `br_hw03_wrong_media` | BR-HW03-WRONGMEDIA | USB | job for other media | 0-20 mm |
+| `br_hw06_single_page` | BR-HW06-SINGLE | USB | 1 label | 20 mm |
+| `br_hw06_copies` | BR-HW06-COPIES | USB | 1 label × 2 | 40 mm |
+| `br_hw06_multi_page` | BR-HW06-MULTI | USB | 2 labels | 40 mm |
+| `br_hw06_error_last_page` | BR-HW06-ERROR | USB, continuous | 2 labels, cover opened | up to 130 mm |
+| `br_hw05_cut[each]`, `[end]`, `[interval]` | BR-HW05-EACH, -END, -INTERVAL | any | 2, 2, 3 labels | 40-60 mm each |
+| `br_hw05_no_cut` | BR-HW05-NONE | any | 1 label | 20 mm |
+| `br_hw10_feed_margin` | BR-HW10-MARGIN | any, continuous | 1 label | 20 mm |
+| `br_hw10_min_length_padding` | BR-HW10-PADDING | any, continuous | 1 label | 20 mm |
+| `br_hw10_die_cut` | BR-HW10-DIECUT | any, die-cut | 2 labels | 2 labels |
+| `br_hw01_orientation` | BR-HW01-INTEG | any | 1 label | 20 mm |
+| `br_hw11_compression` | BR-HW11-TIFF | any, QL-820NWB | 2 labels | 55 mm |
+| `br_hw08_tcp_status_probe` | BR-HW08-PROBE | TCP | no (`ESC i S` only) | none |
+
+Suggested order: QL-700 `br_hw03_idle`, the rest of BR-HW03, then BR-HW06; QL-820NWB
+`br_hw08_tcp_status_probe`, then `br_hw01_orientation`, BR-HW05, BR-HW10 and BR-HW11. Results
+become verification records only when transcribed into the table above. No result adds a model
+to `COMPLETION_VERIFIED_MODELS` without a maintainer decision.
+
+### Standalone bundle (printer on a Raspberry Pi)
+
+For a printer attached to a Linux machine without the repository (the QL-700 is on a Raspberry
+Pi), package the suite as one archive on the development machine (needs git and uv):
+
+```sh
+uv run python tests/hardware/bundle/build_bundle.py    # writes dist/hardware/prent-hw-<commit>.tar.gz
+```
+
+It packages the committed revision `HEAD` (`git archive`; uncommitted changes are excluded and
+reported): the Prent wheel built from it, `constraints.txt` with the `uv.lock` versions, the
+tests, `check.py` (Python version, architecture, libusb, USB permission, printer present; reads
+descriptors only), `setup.sh`, `run.sh` and `BUILD_INFO.json` (commit, Prent version, wheel
+SHA-256). `--worktree` packages uncommitted changes for trying the packaging; that bundle is
+named `-dirty` and every record from it says `uncommitted_changes: true`. On the Pi, `setup.sh`
+creates `.venv` in the bundle folder and installs the wheel and Pillow, PyUSB and pytest from
+PyPI; it needs Python 3.11+, `python3-venv`, `libusb-1.0-0` and internet access, but no git, uv
+or checkout, and changes no system packages, services, permissions or drivers. Every record and
+report carries the Prent version, commit and wheel SHA-256. Results stay in the bundle's
+`results/` folder, which is copied back as is and reported on with
+`uv run python tests/hardware/br_hw_report.py --results <folder>`. The commands and the
+prerequisites are in [`tests/hardware/bundle/README.md`](../tests/hardware/bundle/README.md),
+which is the bundle's README.
 
 ## Planned for v0.1.0
 
