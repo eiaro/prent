@@ -293,6 +293,7 @@ connection and no mutable state, so it can be shared between threads (TC-CN-10).
 | `print_image(image, options=None)` | yes | `prepare` then `print` |
 | `test_connection()` | yes | Check reachability without printing; raises on failure |
 | `status()` | yes | Read the printer's status without printing; returns a `PrinterStatus` |
+| `status_capabilities()` | no | Effective status support of this model, driver and connection: a `StatusCapabilities` (TC-ST-08, issue #43) |
 
 Module functions for enumeration, none of which touch hardware:
 
@@ -377,6 +378,45 @@ some labels.
 carry status (TC-ST-08). `PrinterStatus(errors=())` holds the printer's error conditions;
 `has_errors` is true when there is at least one.
 
+### Status types (issue #43)
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `PrinterStatus(errors=(), *, state, media, notices, raw)` | frozen | A status reading. `errors` stays the only positional field; the keyword-only fields default to `UNKNOWN`, `None`, `()` and `b""`, so earlier construction is unchanged |
+| `PrinterState` | `StrEnum` | `IDLE` (waiting for data), `PRINTING`, `UNKNOWN` (not reported or not recognised). Independent of `errors` |
+| `ReportedMedia(*, form, width_mm, length_mm)` | frozen | The loaded media as the printer reports it: `MediaForm` or `None` if not recognised, whole millimetres, `0` where none is reported. Not mapped to media identifiers |
+| `PrinterCondition(code, description)` | frozen | One error or notice: a stable machine-readable `code` and a human-readable `description` |
+| `StatusCapabilities(*, query, job_errors, completion, description)` | frozen | Effective support, three-state, each `UNKNOWN` by default |
+
+**Model capability versus effective support.** `capabilities.status_reporting` says whether the
+printer **model** can report status. `Printer.status_capabilities()` says what Prent can do with
+this model, driver **and connection**: `query` (`status()` works), `job_errors` (a job can be
+`FAILED` on the printer's evidence) and `completion` (a job can be `PRINTED`). Each is
+`SUPPORTED` only where all three establish it. It does not contact the printer. A driver states
+it through the optional member `status_capabilities(target, connection)`; for a driver without
+it every value is `UNKNOWN` (or `UNSUPPORTED` when the model's `status_reporting` is), and a
+driver claiming support its model lacks raises `DriverContractError`. Driver contract version 1
+is unchanged.
+
+```python
+from prent import Printer, PrintOutcome, PrinterError
+
+printer = Printer(
+    driver="brother_ql_raster", model="QL-700", media="62", connection="usb://0x04f9:0x2042"
+)
+effective = printer.status_capabilities()  # no I/O
+status = printer.status()  # ESC i S over USB
+if status.has_errors:
+    print([error.code for error in status.errors])  # e.g. ["no_media"]
+try:
+    result = printer.print_image(image)
+except PrinterError as error:  # a problem before the job: nothing was sent
+    print([condition.code for condition in error.conditions])
+else:
+    if result.outcome is PrintOutcome.FAILED:  # the printer reported an error after the job
+        print(result.error)
+```
+
 ## Driver contract
 
 `Driver` is a structural `typing.Protocol`; a driver need not inherit from it. The full contract
@@ -389,7 +429,8 @@ and the rules for driver authors are in [driver-development.md](driver-developme
 | `PrintTarget(driver, model, media, printable_area)` | frozen | A validated driver, model and media combination. Equal by value |
 | `JobGeometry(width_dots, length_dots)` | frozen | Effective raster size of one label |
 | `PreparedJob(*, target, options, geometry, image, payload)` | frozen, identity equality | A prepared, encoded job. `payload` must be exactly `bytes` |
-| `PrinterStatus(errors=())` | frozen | Result of a status query |
+| `PrinterStatus(errors=(), *, state, media, notices, raw)` | frozen | Result of a status query |
+| `StatusCapabilities` | frozen | Returned by the optional driver member `status_capabilities(target, connection)` |
 
 A driver identifier names a command-language implementation, not a manufacturer: a model may
 appear in several drivers, and a driver may serve several manufacturers' models (decision 31).
@@ -579,11 +620,11 @@ Every job also uses the catalogued raster orientation (`H-RLM`, D27-ORI) and set
 **Transports and outcomes.** The driver parses the connection and opens one transport per
 operation through `default_transport_factory` (or an injected factory):
 
-| Connection | Transport | Reading (transport) | Status read by the driver | Outcome when every byte is sent |
+| Connection | Transport | Reading (transport) | Status read by the driver (issue #43) | Outcome when every byte is sent |
 |---|---|---|---|---|
-| `tcp://host[:port]` | `TcpTransport` | `SUPPORTED` | No | `SENT` |
-| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | No | `SENT` |
-| `file:///dev/usb/lpN` | `DeviceFileTransport` (Linux) | `UNSUPPORTED` | No | `SENT` |
+| `tcp://host[:port]` | `TcpTransport` | `SUPPORTED` | No: no documented channel (BR-HW08). Effective support `UNKNOWN` | `SENT` |
+| `usb://0xVVVV:0xPPPP[/SERIAL]` | `UsbTransport` (`prent[usb]`) | `UNKNOWN` until opened | Yes, when the opened interface is bidirectional. `query` and `job_errors` `SUPPORTED`, `completion` `UNKNOWN` | `SENT`; `FAILED` on a reported printer error; `UNKNOWN` if the status channel fails |
+| `file:///dev/usb/lpN` | `DeviceFileTransport` (Linux) | `UNSUPPORTED` | No (D4-DEV). Effective support `UNSUPPORTED` | `SENT` |
 
 | Failure | Result |
 |---|---|
@@ -593,8 +634,29 @@ operation through `default_transport_factory` (or an injected factory):
 | Everything written, then closing failed | `PrintResult(UNKNOWN, COMPLETED, error)` |
 
 A job is transmitted once; the driver never retries, reconnects or resends. `test_connection()`
-opens and closes the transport and sends nothing. `status()` raises `UnsupportedCapabilityError`
-(`UNSUPPORTED`): status is not decoded in this release.
+opens and closes the transport and sends nothing.
+
+**Status over USB (issue #43, architecture decision 58).** `status()` sends `ESC i S` and
+decodes the 32-byte reply; packets queued before the reply are discarded. A print is one
+connection in three steps:
+
+| Step | What happens | Result |
+|---|---|---|
+| Before the job | `ESC i S`, then packets are read until its reply, within the `read` timeout | A reply with an error, or showing the printer printing, raises `PrinterError` (`NOT_STARTED`, `conditions`): nothing of the job is sent. No reply: the job is sent without status and is `SENT`. A malformed or truncated reply, or a failed request, raises `ProtocolError` or `TransportError` (`NOT_STARTED`) |
+| The job | The payload, unchanged and once | As before |
+| After the job | Packets are read until they settle the job's evidence, or `completion_timeout` (default 30 s) expires | A printer error: `FAILED` with `COMPLETED` and a `PrinterError` (pages may have printed). Completion of every page: `PRINTED` only for a model whose evidence rule is verified on hardware, none yet (D4-PRT, BR-HW06), so `SENT`. Silence until the deadline: `SENT`. Lost connection, malformed or truncated packets: `UNKNOWN` with `COMPLETED` |
+
+Error conditions (`PrinterCondition.code`), per the model's reference: `no_media`,
+`end_of_media`, `cutter_jam`, `printer_in_use`, `printer_turned_off`, `fan_error`,
+`replace_media`, `expansion_buffer_full`, `communication_error`, `cover_open`, `feed_error`,
+`system_error`, `unspecified_error` (an error status without a bit), `printer_busy` (printing
+before the job), and `unknown_error_<byte>_bit_<bit>` for a set bit the reference does not
+define. Notices: `cooling`, `cooling_finished`, `unknown_notification_<hex>`. The decoder,
+packet reader and evidence collector are in `prent.drivers.brother_ql_raster.status`.
+
+Because the status request crosses the USB connection first, a later failure of the job's first
+write cannot establish that nothing of the job arrived: it is `UNKNOWN` with `INTERRUPTED`, where
+before #43 a confirmed zero-transfer failure raised `NOT_STARTED`.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -1141,11 +1203,15 @@ PrentError                        .submission is always NOT_STARTED for the clas
 
 ## Known limitations
 
-- **No status in the Brother driver.** The `brother_ql_raster` driver reads and decodes no
-  printer status, over any transport: a completed job is `sent`, never `printed`; printer
-  errors (no media, cover open) are not reported; `Printer.status()` raises
-  `UnsupportedCapabilityError` (TC-ST-03, TC-ST-06). `capabilities.status_reporting` describes
-  the model, not the driver.
+- **Brother status: USB only, unverified, no `printed`.** Status is read over USB only;
+  over TCP (no documented channel, BR-HW08) and the device file (D4-DEV) jobs are `sent` and
+  `status()` is rejected. Status decoding is verified in simulation only (BR-HW03). No model's
+  completion evidence is verified on hardware (BR-HW06), so no job is `printed`; "printing
+  completed" can precede physical completion and a later cutter jam (R-18). Errors after the
+  job's evidence is settled, and after `completion_timeout`, are not seen. A reply to a status
+  request read by another host, or left from an earlier connection, could be taken for the
+  current reply; packets are assumed in order. Bytes 3 and 4 are not compared with the
+  configured model (BR-Q16), nor the reported media with the configured media.
 - **Six documented Brother models are not implemented.** `QL-500`, `QL-560`, `QL-600`,
   `QL-710W`, `QL-720NW` and `QL-1115NWB` raise `UnsupportedModelError`; `QL-1100NWB` is
   unresolved (TC-ID-07).
@@ -1275,15 +1341,15 @@ with a printer or the `usblp` driver.
 | TC-PJ-04, TC-PJ-08 | `CompressionMode`, `resolve_compression` | Implemented and tested | PackBits encoder (the #23 encoder is uncompressed only) |
 | TC-ST-01 | `PrintOutcome.SENT` with `COMPLETED`; passed through by `Printer.print`; `Transmission` reports `COMPLETED` only when every byte was accepted | Contract tested; simulated | Concrete transports |
 | TC-ST-02 | `PRINTED` only with `COMPLETED`, no error, and a model with `status_reporting` (decision 29) | Invariants and contract tested | Evidence rule (BR-HW06) |
-| TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Status decoding |
+| TC-ST-03 | `PrinterError.conditions`, `PrinterCondition`; kept in `FAILED` results | Implemented; contract tested | Brother decoding implemented in #43 (simulation); hardware BR-HW03 |
 | TC-ST-04 | `SubmissionState`; post-submission failures returned as `UNKNOWN` or `FAILED`; never resubmitted; connection-scoped transport errors and job-level `Transmission` classification, including the first-write rule; `TcpTransport` reports `NOT_STARTED` only before the first `send()` call (decision 41); `DeviceFileTransport` keeps the connection's state across `EAGAIN` and reports any other `os.write()` failure as `INTERRUPTED` (decision 42); `UsbTransport` reports `INTERRUPTED` from the first bulk OUT transfer, because a failed PyUSB transfer reports no count (decision 44) | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Brother driver |
 | TC-ST-05 | Pre-submission errors are `NOT_STARTED` and raised before `submit` | Contract tested | Brother driver raises them before sending |
 | TC-ST-07 | `PrentError` base, chaining | Implemented and tested | — (holds for all later code) |
-| TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown; `TransportCapabilities.reading`, `require_readable`; TCP reports `reading=SUPPORTED`, the device file `UNSUPPORTED`; USB `UNKNOWN` until `open()` succeeds, then `SUPPORTED` for a bidirectional printer interface and `UNSUPPORTED` for a unidirectional one (decision 43) | Contract tested; transports tested | Brother driver; USB status on hardware (TC-ST-06) |
+| TC-ST-08 | `ModelCapabilities.status_reporting`; `Printer.status()` rejects unsupported and unknown; `TransportCapabilities.reading`, `require_readable`; TCP reports `reading=SUPPORTED`, the device file `UNSUPPORTED`; USB `UNKNOWN` until `open()` succeeds, then `SUPPORTED` for a bidirectional printer interface and `UNSUPPORTED` for a unidirectional one (decision 43) | Contract tested; transports tested. `Printer.status_capabilities()` and `StatusCapabilities` (#43) | USB status on hardware (TC-ST-06, BR-HW03) |
 | TC-ST-09 | `DeviceFileTransport` is write-only (`reading=UNSUPPORTED`, no `read`), so device-file status is not read (D4-DEV) | Implemented and tested | Brother driver reports `SENT` over it; BR-HW09 stays a future improvement |
 | TC-CN-09 | `Printer.print` calls `submit` once and never retries; single-use transports; `Transmission` never resumes after a failed write; `TcpTransport`, `DeviceFileTransport` and `UsbTransport` never reconnect, reopen, reset or repeat a write | Contract tested; simulated; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Brother driver |
 | TC-CN-10 | Immutable `Printer`, thread-safe registry, stateless driver contract | Contract tested (threads) | Thread-safe transports and drivers |
 | TC-CN-11 | `Printer.test_connection()`, `Driver.test_connection`; a TCP connection test is `TcpTransport.open()` then `close()`; a device-file test (presence and write access) is `DeviceFileTransport.open()` then `close()`; a USB test (selection, interface and claim, serial included) is `UsbTransport.open()` then `close()` | Contract tested; TCP loopback-tested; device file FIFO-tested; USB fake-PyUSB-tested | Driver implementation |
 | TC-IM-10 | `PreparedJobError` for double preparation; `print` takes only prepared jobs; immutable `bytes` payload is the only input to submission; preview is a new object (decision 32); `PreparedImage` keeps its own pixels | Contract tested; `PreparedImage` tested | Brother driver |
-| TC-ST-10 | `Printer.status()`, `PrinterStatus` | Contract tested | Status decoding and transports |
+| TC-ST-10 | `Printer.status()`, `PrinterStatus` | Contract tested; Brother over USB in simulation (#43) | Network status query (BR-HW08); hardware |
 | TC-PK-05 | Core imports only the standard library; transports import PyUSB only lazily | Tested | — |

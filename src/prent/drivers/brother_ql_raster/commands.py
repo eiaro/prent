@@ -38,6 +38,7 @@ __all__ = [
     "raster_graphics",
     "select_no_compression",
     "select_tiff_compression",
+    "status_information_request",
     "switch_to_raster_mode",
     "various_mode",
     "zero_raster_graphics",
@@ -82,6 +83,15 @@ def initialize() -> bytes:
 def switch_to_raster_mode() -> bytes:
     """``ESC i a 01``: select raster command mode, where the model defines it (§1.3)."""
     return bytes((0x1B, 0x69, 0x61, _RASTER_MODE))
+
+
+def status_information_request() -> bytes:
+    """``ESC i S``: request one 32-byte status packet (§1.2; status-and-transports.md §1).
+
+    Not part of a raster job: the driver sends it on its own before a job, never while the
+    printer is printing (§9), and to read the status without printing (issue #43).
+    """
+    return b"iS"
 
 
 def automatic_status_notification(*, enabled: bool) -> bytes:

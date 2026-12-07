@@ -18,6 +18,8 @@ STANDARD_LIBRARY = {
     "dataclasses",
     "enum",
     "hashlib",
+    "math",  # the driver's completion_timeout check (issue #43)
+    "time",  # the driver's monotonic status deadlines (issue #43)
     "types",
     "typing",
 }

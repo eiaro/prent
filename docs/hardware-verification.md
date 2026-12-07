@@ -299,6 +299,26 @@ the transport selected (interface, alternate setting, endpoints):
   unresponsive device;
 - whether closing right after the last transfer can lose data.
 
+## Brother QL status (issue #43)
+
+Status decoding and print-outcome verification (architecture decision 58) are tested in
+simulation only, with mock transports and status packets built from the documented layout. No
+status packet has been read from a printer. To verify over USB, recording model, firmware,
+operating system, the raw 32-byte packets and their order (the driver keeps them in
+`PrinterStatus.raw`):
+
+- **BR-HW03**: the reply to `ESC i S` on an idle printer, with no media, with the cover open and
+  with mismatched media: identification bytes, media type values (`0Ah` vs `4Ah`), width and
+  length, and the error bits (including V6 error 2 bit 0, BR-C15). Whether the printer answers
+  `ESC i S` right after power-on, before any job set raster mode (P43-REQ).
+- **BR-HW06**: the packets of single- and multi-page jobs, with copies, and with a forced error
+  on the last page (open the cover, run out of media); whether an error can follow the last
+  "printing completed". Only a recorded result adds a model to `COMPLETION_VERIFIED_MODELS`,
+  which makes its completed jobs `printed` (D4-PRT).
+- Cooling pauses on a long job: whether `completion_timeout` (30 s) is enough, and that the USB
+  transport's zero-length reads are handled.
+- **BR-HW08** (optional): whether `ESC i S` returns anything over TCP port 9100.
+
 ## Planned for v0.1.0
 
 From [eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14), if hardware is available:

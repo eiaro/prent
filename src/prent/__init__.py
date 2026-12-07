@@ -62,7 +62,13 @@ from prent.core.media import Color, Media, MediaForm, require_media_compatible
 from prent.core.outcomes import PrintOutcome, SubmissionState
 from prent.core.printer import Printer, list_drivers, list_media, list_models
 from prent.core.registry import ENTRY_POINT_GROUP, DriverRegistry, default_registry
-from prent.core.status import PrinterCondition, PrinterStatus
+from prent.core.status import (
+    PrinterCondition,
+    PrinterState,
+    PrinterStatus,
+    ReportedMedia,
+    StatusCapabilities,
+)
 from prent.core.support import Support
 
 __all__ = [
@@ -102,10 +108,13 @@ __all__ = [
     "PrinterCondition",
     "PrinterConfig",
     "PrinterError",
+    "PrinterState",
     "PrinterStatus",
     "ProtocolError",
+    "ReportedMedia",
     "Resolution",
     "Rounding",
+    "StatusCapabilities",
     "SubmissionState",
     "Support",
     "Threshold",

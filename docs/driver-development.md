@@ -312,6 +312,35 @@ may report `reading` as `UNKNOWN` until it is open and refine it once when `open
 (the USB transport does; decision 43). Before sending job data, check readability the same way
 if the submission needs to read.
 
+`PrinterStatus` also takes keyword-only `state` (`PrinterState`), `media` (`ReportedMedia`),
+`notices` (conditions that are not errors) and `raw` (the undecoded message, for diagnostics);
+fill what your protocol reports. Report every error the printer sets, including ones your
+reference does not define, as a condition: never drop one silently.
+
+### Effective status support (optional member)
+
+A driver may also provide `status_capabilities(target, connection) -> StatusCapabilities`
+(issue #43). It is **not** part of the `Driver` protocol, so contract version 1 is unchanged and
+drivers without it stay valid; `Printer.status_capabilities()` then reports every value as
+`UNKNOWN` (`UNSUPPORTED` if the model's `status_reporting` is). If you provide it:
+
+- Decide without I/O, from the target and the connection string (its scheme), and raise
+  `ConfigurationError` for an invalid connection string.
+- Mark `query`, `job_errors` and `completion` `SUPPORTED` only where the model, your
+  implementation **and** the transport establish them; the facade raises
+  `DriverContractError` for support the model's `status_reporting` lacks. A capability of the
+  printer hardware alone is not enough (for example a status packet that no documented channel
+  carries over TCP).
+- Keep `submit` and `query_status` consistent with it: report `PRINTED` only where
+  `completion` is `SUPPORTED`, and reject `query_status` where `query` is not.
+- Put a short, user-facing explanation in `description`, for example why results are `sent`.
+
+Reading status after a job: read through the job's `Transmission`, so read errors carry the
+job's submission state, and bound the whole wait with your own monotonic deadline: a read
+timeout bounds one read only. Never attribute status that arrived before your job to it. The
+Brother driver sends a status request before the job and discards everything queued before
+the reply (architecture decision 58).
+
 ## Registering a driver
 
 ### As an installed plugin
