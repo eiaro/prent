@@ -190,8 +190,8 @@ class BrotherModel:
     - ``commands``: the documented raster job framing (:class:`RasterCommandSet`).
     - ``raster_orientation``: the implementation rule for mapping logical columns to raster
       data (D27-ORI): ``H-RLM`` for every model whose official driver output was observed
-      [B]; ``None`` where no rule is established. The encoder still takes the orientation
-      explicitly (:class:`~prent.drivers.brother_ql_raster.job.RasterJobSettings`).
+      [B]; ``None`` where no rule is established. The encoder applies it unless
+      :class:`~prent.drivers.brother_ql_raster.job.RasterJobSettings` names a hypothesis.
     """
 
     profile: ModelProfile
@@ -350,8 +350,9 @@ QL_550 = BrotherModel(
         # ESC i a is defined only for QL-580N/650TD/1050/1060N (V6 p.19).
         command_mode_switch=False,
         status_notification=False,
-        # Auto cut only: no cut every n and no cut at end on QL-550 (V6 p.5, p.20-21). Without
-        # ESC i K, the encoder cannot make the cut-at-end setting explicit and rejects jobs.
+        # Auto cut only: no cut every n and no cut at end on QL-550 (V6 p.5, p.20-21). The
+        # encoder sends neither command: auto cut after every label is encodable, any other
+        # interval or a cut at end without auto cut is rejected (issue #31).
         cut_every=False,
         expanded_mode=False,
         select_compression=False,
@@ -437,8 +438,9 @@ QL_650TD = BrotherModel(
         invalidate_bytes=200,
         command_mode_switch=True,  # V6 p.19
         status_notification=False,
-        # Auto cut and cut at end, but no cut every n (V6 p.5, p.20-21). Cut at end is not
-        # available on early firmware (raster-protocol.md §6).
+        # Auto cut and cut at end, but no cut every n (V6 p.5, p.20-21): auto cut is encoded
+        # without ESC i A, after every label (issue #31). Cut at end is not available on early
+        # firmware (raster-protocol.md §6).
         cut_every=False,
         expanded_mode=True,
         # M is documented for QL-650TD only with the serial interface (V6 p.5, p.23).

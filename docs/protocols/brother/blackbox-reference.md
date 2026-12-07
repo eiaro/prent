@@ -153,7 +153,7 @@ deferred, or conflicting where the documentation contradicts them.
 | `C-LENGTH` | conflicting (before D29-OEM) | Die-cut printable length differs from the documented one |
 | `C-PINS-XREF` | conflicting (before D29-OEM) | Page not documented for the model. Its pins contradict the layout that the other reference with the same head width documents for the media |
 | `C-LENGTH-XREF` | conflicting (before D29-OEM) | As `C-PINS-XREF`, for the printable length |
-| `D-NOT-IMPLEMENTED` | deferred | Documented and consistent; model, media or job encoding not implemented (after #29: functional profiles on QL-550, whose jobs the encoder rejects) |
+| `D-NOT-IMPLEMENTED` | deferred | Documented and consistent; model, media or job encoding not implemented (after #29: functional profiles on QL-550, whose jobs the encoder rejected; none after #31) |
 | `D-NO-IDENTIFIER` | deferred | Page with no compatibility identifier yet (`90X1`, `38x90`); no documented pin layout to compare with |
 | `D-UNDOCUMENTED` | deferred | Page not documented for the model: its reference does not identify the media, whatever its geometry (D29-OEM, D27-NOINFER). Until #29 such a page was conflicting where it contradicted the other same-width reference (`-XREF`) |
 | `D-COMPRESSION` | deferred | TIFF compression: Prent never compresses (P25-CMP, D4-CMP) |
@@ -409,10 +409,10 @@ Still open:
 | `test_no_driver_puts_the_left_margin_at_bit_zero` | The 311 / 51 / 27 placement split across all 389 documented baseline observations, against the documented pin tables |
 | `test_documented_tables_match_the_prent_catalogue` | The review's documented values are those of Prent's catalogue for the 208 combinations with documented geometry; the other 25 differ from the documentation (D29-OEM) |
 | `test_prent_reproduces_observed_geometry` (389 cases) | Every applicable baseline observation. Prent prepares and packs a probe image that the test generates itself, under all eight hypotheses. Exactly the expected ones reproduce the first bit, last bit, height and column-0 position: `H-RLM` alone on asymmetric layouts, `H-LLM` and `H-RLM` on symmetric ones |
-| `test_production_encoder_reproduces_observed_geometry` (216 cases) | The same, through `encode_prepared_image` (continuous media; not QL-550, whose jobs the encoder rejects) |
+| `test_production_encoder_reproduces_observed_geometry` (234 cases) | The same, through `encode_prepared_image` (continuous media, all 12 models since #31), under each consistent hypothesis and under the default, the model's catalogued rule |
 | `test_implementation_rule_reproduces_the_drivers` (389 cases) | D27-ORI on all 12 models: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
 | `test_catalogued_orientation_reproduces_the_drivers` (389 cases) | Each model's catalogued `raster_orientation` is `H-RLM` and reproduces its driver's output |
-| `test_option_changes_control_codes_only` (57 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
+| `test_option_changes_control_codes_only` (60 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
 | `test_catalogue_implements_exactly_the_dataset_models`, `test_supported_exactly_where_the_review_finds_it_implemented` (12), `test_driver_geometry_is_used_only_where_the_documentation_differs`, `test_pages_the_reference_does_not_identify_stay_unknown` (6), `test_every_supported_combination_is_observed` (12) | The catalogue and the review agree (§13): supported exactly when the model's reference identifies the media; driver geometry used exactly for the documented media that differ; pages the reference does not identify stay unknown; every supported combination covered by the model's own driver output |
 
 The tests encode Prent's own input images; they never compare a fixture value with itself.
@@ -426,7 +426,7 @@ hardware support claim (D19-IDS).
 
 | Model | Reference [M] | Documented media | [B] pages observed | Supported in Prent | Hardware [H] |
 |---|---|---|---|---|---|
-| QL-550, QL-570, QL-580N, QL-650TD | V6 | 17 | 18 each (17 documented + `38x90`) | 17 media each; QL-550 jobs rejected by the encoder (no `ESC i K`) | None |
+| QL-550, QL-570, QL-580N, QL-650TD | V6 | 17 | 18 each (17 documented + `38x90`) | 17 media each | None |
 | QL-700 | V6 | 17 | 20 (17 + `38x90`, `29x42`, `60x86`) | 17 media | None |
 | QL-1050, QL-1060N | V6 | 20 | 24 each (20 + `38x90`, `90X1`, `103X1`, `103x164`) | 20 media each | None |
 | QL-800, QL-810W | QL800 | 20 | 21 each (20 + `38x90`) | 20 media each | None |
@@ -480,3 +480,27 @@ still checked by `test_discrepancies_are_the_reviewed_ones`. No value is carried
 another model's driver: the V-6 byte-identical driver sets support only their own models'
 combinations. The driver geometry is evidence about driver output, not of a physical hardware
 limit.
+
+## 14. Model-specific command generation (issue #31)
+
+*2026-12-07.* The encoder frames continuous single-page jobs for all 12 models (architecture
+decision 52). The dataset is unchanged and keeps `review_required: true`; `ENCODER_REJECTS` is
+now empty.
+
+Newly applicable observations (3):
+
+| From | To | Model | Profile | Count |
+|---|---|---|---|---|
+| `D-NOT-IMPLEMENTED` (functional) | `A-RASTER-INVARIANT` | QL-550 | `no-cut` (×3) | 3 |
+
+Totals: 449 applicable, 0 conflicting, 139 deferred, 36 excluded. The end-to-end encoder test
+now covers the 18 QL-550 continuous baseline observations too (234 cases, up from 216), and
+also encodes each one with the default orientation, the model's catalogued `H-RLM`.
+
+The functional tests now use one cutter setting, `CUT_EACH_LABEL`, on every model: the encoder
+leaves out `ESC i A` on QL-550 and QL-650TD and `ESC i K` on QL-550. The observations record
+only the raster, so they confirm that the cutter and margin settings leave every raster line
+unchanged; they say nothing about the control codes the drivers send, and Prent does not copy
+them (D27-NOREDUNDANT). `feed-10mm` is not observed on QL-550/570/580N/650TD; Prent sends
+`ESC i d` there as V6 documents it, and a missing driver option is not evidence either way
+(D27-NOINFER). The `compressed`, `quality` and multi-page observations stay deferred.

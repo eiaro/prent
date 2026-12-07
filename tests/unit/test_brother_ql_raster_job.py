@@ -1,5 +1,5 @@
-"""Brother QL single-page raster job framing (issue #23; TC-PJ-02, TC-PJ-05, TC-PJ-07,
-TC-MD-02; D4-FEED, D4-CMP, BR-C07, BR-C11).
+"""Brother QL single-page raster job framing (issues #23 and #31; TC-PJ-02, TC-PJ-05,
+TC-PJ-07, TC-MD-02; D4-FEED, D4-CMP, D27-ORI, D27-NOFEED, BR-C07, BR-C11).
 
 Expected framing bytes are typed from docs/protocols/brother/raster-protocol.md §1, §2, §6 and §9
 and the model differences recorded there: QL-700 (V6) sends 200 invalidate bytes and neither
@@ -7,10 +7,14 @@ ESC i a nor ESC i ! nor M; QL-820NWB (QL800) sends 400 invalidate bytes, ESC i a
 and, after the margin, M 00 (no compression, P25-CMP).
 The raster data inside the lines is arithmetic under a named orientation hypothesis, never
 verified physical orientation (BR-HW01). The printer recovery flag is an explicit test input,
-not an established value (BR-C11). Nothing here touches hardware.
+not an established value (BR-C11). The per-model cutter commands are typed from
+raster-protocol.md §6 (V6 p.5, p.20-21): QL-550 has neither ESC i A nor ESC i K, QL-650TD has
+no ESC i A, every other model has both. Nothing here touches hardware.
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pytest
 from PIL import Image
@@ -30,6 +34,7 @@ from prent.drivers.brother_ql_raster import (
     encode_prepared_image,
     encode_raster_job,
     get_model,
+    list_models,
     orientation_hypothesis,
     prepare_image,
     resolve,
@@ -209,15 +214,35 @@ def test_printer_recovery_flag_is_explicit() -> None:
         )
 
 
-def test_orientation_is_required() -> None:
-    with pytest.raises(TypeError):
-        RasterJobSettings(cutter=CUT_EACH_LABEL, printer_recovery=True)  # type: ignore[call-arg]
-    with pytest.raises(ConfigurationError, match="BR-HW01"):
+def test_orientation_defaults_to_the_catalogued_rule() -> None:
+    """D27-ORI: without a hypothesis the model's H-RLM rule is applied; one given overrides it."""
+    rlm = orientation_hypothesis("H-RLM")
+    combination = resolve("QL-820NWB", "29")  # asymmetric: H-RLM and H-LFM differ
+    rows = [b"\x01" + bytes(305)] * 150
+    default = RasterJobSettings(cutter=CUT_EACH_LABEL, printer_recovery=True)
+    explicit = RasterJobSettings(orientation=rlm, cutter=CUT_EACH_LABEL, printer_recovery=True)
+    assert default.orientation is None
+    assert encode_raster_job(combination, rows, default) == encode_raster_job(
+        combination, rows, explicit
+    )
+    assert encode_raster_job(combination, rows, default) != encode_raster_job(
+        combination, rows, SETTINGS
+    )
+    with pytest.raises(ConfigurationError, match="RasterOrientation"):
         RasterJobSettings(
             orientation="H-LFM",  # type: ignore[arg-type]
             cutter=CUT_EACH_LABEL,
             printer_recovery=True,
         )
+
+
+def test_a_model_without_an_orientation_rule_needs_an_explicit_one() -> None:
+    combination = resolve("QL-700", "62")
+    unruled = replace(combination, model=replace(combination.model, raster_orientation=None))
+    default = RasterJobSettings(cutter=CUT_EACH_LABEL, printer_recovery=True)
+    with pytest.raises(ConfigurationError, match="BR-HW01"):
+        encode_raster_job(unruled, blank_rows(), default)
+    assert encode_raster_job(unruled, blank_rows(), SETTINGS)
 
 
 def test_margin_defaults_to_the_documented_minimum_and_is_range_checked() -> None:
@@ -327,6 +352,7 @@ def test_ql_1100_103_mm_by_hand() -> None:
 @pytest.mark.parametrize(
     ("model", "invalidate", "mode", "compression"),
     [
+        ("QL-550", 200, False, False),
         ("QL-570", 200, False, False),
         ("QL-580N", 200, True, True),
         ("QL-650TD", 200, True, False),
@@ -342,10 +368,7 @@ def test_documented_framing_of_the_added_models(
 ) -> None:
     """raster-protocol.md §1.1, §1.2, §4.3: invalidate count, ESC i a and M per model."""
     combination = resolve(model, "12")
-    cutter = (
-        CUT_EACH_LABEL if model != "QL-650TD" else CutterSettings(auto_cut=False, cut_at_end=True)
-    )
-    settings = RasterJobSettings(orientation=LFM, cutter=cutter, printer_recovery=True)
+    settings = RasterJobSettings(orientation=LFM, cutter=CUT_EACH_LABEL, printer_recovery=True)
     rows = blank_rows("12", combination.model.capabilities.min_length_dots, model)
     data = encode_raster_job(combination, rows, settings)
     head = data[invalidate:]
@@ -360,18 +383,186 @@ def test_documented_framing_of_the_added_models(
     assert controls.endswith(MARGIN_35) is not compression
 
 
-def test_ql_550_jobs_are_rejected_without_expanded_mode() -> None:
-    """V6 defines no ESC i K for QL-550: the cut-at-end setting cannot be made explicit."""
-    rows = blank_rows(length=295, model="QL-550")
-    for cutter in (NO_CUT, CutterSettings(auto_cut=False, cut_at_end=True)):
-        settings = RasterJobSettings(orientation=LFM, cutter=cutter, printer_recovery=True)
-        with pytest.raises(UnsupportedCapabilityError, match="ESC i K"):
-            encode_raster_job(resolve("QL-550", "62"), rows, settings)
+# ---------------------------------------------------------------------------------------------
+# Issue #31: every catalogued model, cutter commands per model, non-destructive feed
+# ---------------------------------------------------------------------------------------------
+
+ALL_MODELS = [model.identifier for model in list_models()]
+
+# The cutter commands each model's reference defines (raster-protocol.md §6), typed by hand.
+NO_ESC_I_A = {"QL-550", "QL-650TD"}
+NO_ESC_I_K = {"QL-550"}
 
 
-def test_ql_650td_rejects_cut_every() -> None:
-    """V6 defines no ESC i A for QL-650TD (raster-protocol.md §6)."""
-    with pytest.raises(UnsupportedCapabilityError, match="ESC i A"):
-        encode_raster_job(
-            resolve("QL-650TD", "62"), blank_rows(length=295, model="QL-650TD"), SETTINGS
+def cutter_codes(data: bytes) -> bytes:
+    """The bytes between ESC i z (13 bytes) and ESC i d: ESC i M, A and K."""
+    start = data.index(bytes.fromhex("1b 69 7a")) + 13
+    return data[start : data.index(bytes.fromhex("1b 69 64"), start)]
+
+
+def expected_cutter_codes(model: str, cutter: CutterSettings) -> bytes:
+    codes = bytes.fromhex("1b 69 4d") + bytes([0x40 if cutter.auto_cut else 0x00])
+    if cutter.auto_cut and model not in NO_ESC_I_A:
+        assert cutter.cut_every is not None
+        codes += bytes.fromhex("1b 69 41") + bytes([cutter.cut_every])
+    if model not in NO_ESC_I_K:
+        codes += bytes.fromhex("1b 69 4b") + bytes([0x08 if cutter.cut_at_end else 0x00])
+    return codes
+
+
+def min_rows(model: str, media: str = "62") -> list[bytes]:
+    return blank_rows(media, get_model(model).capabilities.min_length_dots, model)
+
+
+def test_every_catalogued_model_is_covered() -> None:
+    assert len(ALL_MODELS) == 12
+    assert {m for m in ALL_MODELS if not get_model(m).commands.cut_every} == NO_ESC_I_A
+    assert {m for m in ALL_MODELS if not get_model(m).commands.expanded_mode} == NO_ESC_I_K
+
+
+@pytest.mark.parametrize("model", ALL_MODELS)
+def test_every_model_encodes_a_basic_continuous_job(model: str) -> None:
+    """Acceptance (#31): one page of 62 mm continuous tape on each of the 12 models, with the
+    catalogued orientation, cut after the label and the default margin."""
+    combination = resolve(model, "62")
+    width = combination.printable_area.width_dots
+    length = combination.model.capabilities.min_length_dots
+    image = Image.new("1", (width, length), 1)
+    image.paste(0, (0, 0, 40, 24))
+    prepared = prepare_image(image, combination)
+    settings = RasterJobSettings(cutter=CUT_EACH_LABEL, printer_recovery=True)
+    data = encode_prepared_image(prepared, settings)
+    commands = combination.model.commands
+    assert data[: commands.invalidate_bytes] == bytes(commands.invalidate_bytes)
+    assert data[commands.invalidate_bytes :].startswith(bytes.fromhex("1b 40"))
+    count_at = data.index(bytes.fromhex("1b 69 7a")) + 7
+    assert int.from_bytes(data[count_at : count_at + 4], "little") == length
+    assert cutter_codes(data) == expected_cutter_codes(model, CUT_EACH_LABEL)
+    line = bytes((0x67, 0x00, combination.model.family.raster_line_bytes))
+    assert data.count(line) >= length
+    assert data.endswith(b"\x1a")
+
+
+@pytest.mark.parametrize("model", ALL_MODELS)
+@pytest.mark.parametrize(
+    "cutter",
+    [
+        CUT_EACH_LABEL,
+        NO_CUT,
+        CutterSettings(auto_cut=True, cut_every=1, cut_at_end=False),
+    ],
+    ids=["cut-each-label", "no-cut", "auto-each-no-end"],
+)
+def test_cutter_commands_follow_the_model(model: str, cutter: CutterSettings) -> None:
+    """ESC i M on every model; ESC i A and ESC i K only where the reference defines them."""
+    data = encode_raster_job(resolve(model, "62"), min_rows(model), settings_with(cutter))
+    assert cutter_codes(data) == expected_cutter_codes(model, cutter)
+
+
+def settings_with(cutter: CutterSettings) -> RasterJobSettings:
+    return RasterJobSettings(orientation=LFM, cutter=cutter, printer_recovery=True)
+
+
+def test_ql_550_framing_by_hand() -> None:
+    """QL-550: 200 invalidate bytes, ESC @, no ESC i a, auto cut without ESC i A or ESC i K."""
+    data = encode_raster_job(resolve("QL-550", "62"), min_rows("QL-550"), SETTINGS)
+    expected = (
+        QL700_HEAD
+        # flags 86, continuous, 62 mm, 295 lines (0x0127), first page
+        + bytes.fromhex("1b 69 7a 86 0a 3e 00 27 01 00 00 00 00")
+        + bytes.fromhex("1b 69 4d 40")
+        + MARGIN_35
+        + (bytes.fromhex("67 00 5a") + bytes(90)) * 295
+        + b"\x1a"
+    )
+    assert data == expected
+
+
+def test_ql_650td_framing_by_hand() -> None:
+    """QL-650TD: ESC i a 01, auto cut without ESC i A, cut at end with ESC i K, no M."""
+    data = encode_raster_job(resolve("QL-650TD", "62"), min_rows("QL-650TD"), SETTINGS)
+    expected = (
+        QL700_HEAD
+        + bytes.fromhex("1b 69 61 01")
+        + bytes.fromhex("1b 69 7a 86 0a 3e 00 27 01 00 00 00 00")
+        + bytes.fromhex("1b 69 4d 40 1b 69 4b 08")
+        + MARGIN_35
+        + (bytes.fromhex("67 00 5a") + bytes(90)) * 295
+        + b"\x1a"
+    )
+    assert data == expected
+
+
+@pytest.mark.parametrize("model", sorted(NO_ESC_I_A))
+@pytest.mark.parametrize("every", [2, 255])
+def test_cut_intervals_need_esc_i_a(model: str, every: int) -> None:
+    cutter = CutterSettings(auto_cut=True, cut_every=every, cut_at_end=True)
+    with pytest.raises(UnsupportedCapabilityError, match="ESC i A") as caught:
+        encode_raster_job(resolve(model, "62"), min_rows(model), settings_with(cutter))
+    assert caught.value.support is Support.UNSUPPORTED
+    assert caught.value.capability == "cut every n labels"
+
+
+@pytest.mark.parametrize("model", sorted(set(ALL_MODELS) - NO_ESC_I_A))
+@pytest.mark.parametrize("every", [1, 2, 255])
+def test_cut_intervals_are_encoded_where_documented(model: str, every: int) -> None:
+    cutter = CutterSettings(auto_cut=True, cut_every=every, cut_at_end=False)
+    data = encode_raster_job(resolve(model, "62"), min_rows(model), settings_with(cutter))
+    assert cutter_codes(data) == bytes.fromhex("1b 69 4d 40 1b 69 41") + bytes(
+        [every]
+    ) + bytes.fromhex("1b 69 4b 00")
+
+
+def test_ql_550_cut_at_end_without_auto_cut_is_rejected() -> None:
+    """QL-550 has no ESC i K; only auto cut after every label cuts a single page's end."""
+    cutter = CutterSettings(auto_cut=False, cut_at_end=True)
+    with pytest.raises(UnsupportedCapabilityError, match="ESC i K") as caught:
+        encode_raster_job(resolve("QL-550", "62"), min_rows("QL-550"), settings_with(cutter))
+    assert caught.value.support is Support.UNSUPPORTED
+    assert caught.value.capability == "cut at end"
+
+
+@pytest.mark.parametrize("model", sorted(set(ALL_MODELS) - NO_ESC_I_K))
+def test_cut_at_end_only_is_encoded_where_documented(model: str) -> None:
+    cutter = CutterSettings(auto_cut=False, cut_at_end=True)
+    data = encode_raster_job(resolve(model, "62"), min_rows(model), settings_with(cutter))
+    assert cutter_codes(data) == bytes.fromhex("1b 69 4d 00 1b 69 4b 08")
+
+
+def test_rejections_happen_before_any_pixel_is_read() -> None:
+    cutter = CutterSettings(auto_cut=True, cut_every=3, cut_at_end=False)
+    with pytest.raises(UnsupportedCapabilityError):
+        encode_raster_job(resolve("QL-650TD", "62"), [b"bad"], settings_with(cutter))
+
+
+@pytest.mark.parametrize("model", ALL_MODELS)
+def test_feed_margin_changes_only_esc_i_d(model: str) -> None:
+    """D27-NOFEED: the margin is the ESC i d value only. It adds, removes and changes no raster
+    line, and the ESC i z line count stays the prepared length."""
+    combination = resolve(model, "62")
+    rows = [bytes([(x + y) % 3 == 0 for x in range(696)]) for y in range(len(min_rows(model)))]
+    jobs = {
+        margin: encode_raster_job(
+            combination,
+            rows,
+            RasterJobSettings(cutter=CUT_EACH_LABEL, printer_recovery=True, margin_dots=margin),
         )
+        for margin in (None, 35, 118, 1500)
+    }
+    assert jobs[None] == jobs[35]
+    for margin, data in jobs.items():
+        value = 35 if margin is None else margin
+        encoded = bytes.fromhex("1b 69 64") + value.to_bytes(2, "little")
+        assert data.count(encoded) == 1
+        assert data.replace(encoded, MARGIN_35) == jobs[35]
+        assert len(data) == len(jobs[35])
+
+
+@pytest.mark.parametrize("model", ALL_MODELS)
+@pytest.mark.parametrize("margin", [0, 34, 1501, 65535])
+def test_feed_margin_outside_the_documented_range_is_rejected_not_clamped(
+    model: str, margin: int
+) -> None:
+    settings = RasterJobSettings(cutter=NO_CUT, printer_recovery=True, margin_dots=margin)
+    with pytest.raises(InvalidPrintOptionsError, match="35 to 1500"):
+        encode_raster_job(resolve(model, "62"), min_rows(model), settings)

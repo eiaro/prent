@@ -255,7 +255,7 @@ COMPRESSION_DOCUMENTED: frozenset[str] = frozenset(
 (raster-protocol.md §4.3). QL-650TD (serial only) and QL-570 (BR-C13) are not in it."""
 
 # ---------------------------------------------------------------------------------------------
-# Prent's implementation scope (catalogue, issues #19 and #29; encoder, issue #23)
+# Prent's implementation scope (catalogue, issues #19 and #29; encoder, issues #23 and #31)
 # ---------------------------------------------------------------------------------------------
 
 IMPLEMENTED_MODELS = frozenset(FAMILIES)
@@ -293,9 +293,9 @@ OBSERVED_GEOMETRY: Mapping[str, Mapping[str, str]] = MappingProxyType(
 instead of the conflicting documentation (D29-OEM), per family, with the finding that records
 the documented value (blackbox-reference.md §13)."""
 
-ENCODER_REJECTS: frozenset[str] = frozenset({"QL-550"})
-"""Models for which Prent's job encoder rejects every job: V6 defines no ``ESC i K`` for
-QL-550, so the cut-at-end setting cannot be made explicit (issue #23)."""
+ENCODER_REJECTS: frozenset[str] = frozenset()
+"""Models for which Prent's job encoder rejects every job. Empty since issue #31: QL-550, which
+has no ``ESC i K``, was rejected until then (issue #23)."""
 
 
 def implemented(model: str, media: str) -> bool:

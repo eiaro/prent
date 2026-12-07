@@ -676,10 +676,10 @@ encoding and execution only.
 
 ## Brother QL raster encoding
 
-Status: **implemented, unit-tested; not a driver, raster orientation not established, not
-verified on hardware** (issue [#23](https://github.com/eiaro/prent/issues/23), architecture
-decision 50). The encoder turns a `PreparedImage` into the complete bytes of one uncompressed,
-single-page raster job. It performs no I/O and opens no transport. Values come from
+Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues
+[#23](https://github.com/eiaro/prent/issues/23) and [#31](https://github.com/eiaro/prent/issues/31),
+architecture decisions 50 to 52). The encoder turns a `PreparedImage` into the complete bytes of
+one uncompressed, single-page raster job on continuous media, for all 12 catalogued models. It performs no I/O and opens no transport. Values come from
 [raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
 listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
 (issue #23 provisional choices).
@@ -698,21 +698,24 @@ from prent.drivers.brother_ql_raster import (
 
 prepared = prepare_image(Image.new("1", (696, 300), 1), resolve("QL-820NWB", "62"))
 settings = RasterJobSettings(
-    orientation=orientation_hypothesis("H-LFM"),  # a hypothesis, not established (BR-HW01)
-    cutter=CUT_EACH_LABEL,
+    cutter=CUT_EACH_LABEL,  # the encoder sends the cutter commands the model defines
     printer_recovery=True,  # explicit provisional choice (BR-C11)
-)
+)  # orientation=None: the model's catalogued rule, H-RLM (D27-ORI)
 data = encode_prepared_image(prepared, settings)  # bytes; nothing is sent
+
+# Diagnostics name a hypothesis explicitly (BR-HW01):
+diagnostic = RasterJobSettings(
+    orientation=orientation_hypothesis("H-LFM"), cutter=CUT_EACH_LABEL, printer_recovery=True
+)
 ```
 
 ### Orientation hypotheses (`raster`)
 
-How a logical image column reaches a head pin is unresolved (BR-C03, BR-C12) and is settled
-only by hardware test patterns (D4-ORI, BR-HW01). The encoder therefore never chooses an
-orientation: every packing function and `RasterJobSettings` require a `RasterOrientation`, and
-there is no default. The maintainer has decided the orientation rule `H-RLM` (D27-ORI): the
-official drivers' raster output is the reference, and the 62 mm QL-820NWB prints are consistent
-with it. No code applies the rule yet; the driver will.
+The maintainer has decided the orientation rule `H-RLM` (D27-ORI): the official drivers' raster
+output is the reference, and the 62 mm QL-820NWB prints are consistent with it. Each catalogued
+model carries it as `BrotherModel.raster_orientation`, and the job encoder applies it when
+`RasterJobSettings.orientation` is `None` (issue #31). The packing functions below still take
+an explicit `RasterOrientation`, and the diagnostics name every hypothesis they encode.
 
 | Name | Kind | Purpose |
 |---|---|---|
@@ -732,8 +735,8 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 |---|---|---|
 | `encode_prepared_image(prepared, settings)` | function | The complete job for a `PreparedImage` |
 | `encode_raster_job(combination, rows, settings)` | function | The same for logical rows that already have the prepared geometry; the diagnostics use it. It never pads |
-| `RasterJobSettings` | frozen dataclass | `orientation`, `cutter`, `printer_recovery` (all required, no default) and `margin_dots` (`None`: the model's documented minimum, 35) |
-| `CutterSettings` | frozen dataclass | `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end` |
+| `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31) and `margin_dots` (`None`: the model's documented minimum, 35) |
+| `CutterSettings` | frozen dataclass | The requested cutter behaviour: `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end`. The encoder sends only the commands the model defines (below) |
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
 | `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode`, `select_compression` |
 
@@ -749,6 +752,27 @@ The job, per model ([raster-protocol.md §1, §9](protocols/brother/raster-proto
 | Various mode | `1B 69 4D 40` (auto cut) or `00` | same |
 | Cut every *n* | `1B 69 41 n`, only with auto cut | same |
 | Expanded mode | `1B 69 4B 08` (cut at end) or `00` | same |
+
+The other ten models follow their own reference in the same order: invalidate count (200, 350 for
+QL-1050 and the QL-1100 family, 400 for the QL-800 family), `ESC i a 01` where defined
+(QL-580N, QL-650TD, QL-1050, QL-1060N and every QL-800/QL-1100 model), `ESC i ! 00` on the
+QL-800 and QL-1100 families, and `M 00` where `M` is defined (QL-580N, QL-810W, QL-820NWB,
+QL-1050, QL-1060N, QL-1100, QL-1110NWB).
+
+Cutter commands per model (raster-protocol.md §6; issue #31):
+
+| Model | `ESC i M` | `ESC i A` | `ESC i K` | Cutter settings that encode |
+|---|---|---|---|---|
+| QL-550 | sent | not defined, not sent | not defined, not sent | `NO_CUT`; auto cut after every label (`cut_every=1`, with or without `cut_at_end`) |
+| QL-650TD | sent | not defined, not sent | sent | `NO_CUT`, `CUT_EACH_LABEL`, cut at end only; auto cut only with `cut_every=1` |
+| the other 10 | sent | sent with auto cut | sent | every valid `CutterSettings` |
+
+Auto cut after every label needs no `ESC i A` (1 is its documented default) and, on a single
+page, gives the cut at the end, so it needs no `ESC i K` either [D]. Physical cutter behaviour
+is BR-HW05; QL-650TD cut at end is not available on early firmware.
+
+The feed margin is only the `ESC i d` value: it never adds, removes or changes a raster line
+or the `ESC i z` line count (D27-NOFEED), and is tested on all 12 models.
 | Margin | `1B 69 64` + dots (16-bit LE), 35 by default | same |
 | Compression | `M` not defined for QL-700, not sent | `4D 00` (no compression, P25-CMP) |
 | Raster lines | `67 00 5A` + 90 bytes, one per row; blank lines too (no `Z`) | same |
@@ -767,9 +791,12 @@ Rejected before any byte is produced:
 | Die-cut media on QL-700 (die-cut margin unresolved, BR-C07, BR-HW10) | `UnsupportedCapabilityError`, `UNKNOWN` |
 | Die-cut media on QL-820NWB (outside issue #23) | `UnsupportedCapabilityError`, `UNKNOWN` |
 | Non-black media (two-colour) | `UnsupportedCapabilityError`, `UNKNOWN` |
-| Margin outside the model's documented 35–1500 dots | `InvalidPrintOptionsError` |
+| Margin outside the model's documented 35–1500 dots (never clamped) | `InvalidPrintOptionsError` |
+| `cut_every` other than 1 on QL-550 or QL-650TD (no `ESC i A`) | `UnsupportedCapabilityError` (`cut every n labels`), `UNSUPPORTED` |
+| Cut at end without auto cut after every label on QL-550 (no `ESC i K`) | `UnsupportedCapabilityError` (`cut at end`), `UNSUPPORTED` |
+| No orientation given for a model with no catalogued rule | `ConfigurationError` |
 | Rows not of the printable width, or fewer than the minimum / more than the maximum length | `ImageValidationError` (the encoder never pads) |
-| Missing or mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
+| Missing cutter or recovery choice, or a mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
 
 Not implemented, and not offered as options: PackBits compression, two-colour output, 600 dpi
 mode, multi-page jobs and copies, die-cut framing. Encoding is deterministic: identical inputs
@@ -984,7 +1011,7 @@ with a printer or the `usblp` driver.
 | TC-IM-12 | `Threshold.from_luminance(180)`: *L* ≤ 179 black, *L* ≥ 180 white | Implemented; tested on every grey level, a 696-dot gradient and colours | Tusj passes it |
 | TC-PK-03 | `prent[image]` requires `pillow>=10.4.0`; CI runs the image tests against the wheel with Pillow 10.4.0 | Implemented and tested | — |
 | TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |
-| TC-PJ-02 | `CutMode.EACH_LABEL`; Brother `CUT_EACH_LABEL` encodes auto cut, cut every 1 and cut at end (#23) | Option implemented; Brother cutter commands encoded and byte-tested for one page | Mapping `CutMode` in the driver; multi-copy jobs; hardware (BR-HW05) |
+| TC-PJ-02 | `CutMode.EACH_LABEL`; Brother `CUT_EACH_LABEL` encodes auto cut, cut every 1 and cut at end where each command is defined (#23, #31) | Option implemented; Brother cutter commands encoded and byte-tested for one page on all 12 models | Mapping `CutMode` in the driver; multi-copy jobs; hardware (BR-HW05) |
 | TC-PJ-05 | Brother `commands`, `raster` and `job` encode an uncompressed single-page job from the documented commands; tests use hand-derived bytes | Implemented and byte-tested under named orientation hypotheses only | BR-HW01 (orientation); compression, multi-page; Brother driver |
 | TC-PJ-07 | Brother `NO_CUT` and explicit `CutterSettings` (#23) | Encoded and byte-tested | BR-Q10 / BR-HW05; driver options |
 | TC-IM-13 | Brother `pack_raster_line` places the printable-width image between the documented pin margins, under an explicit `RasterOrientation` hypothesis; diagnostics for BR-HW01 (#23) | Implemented and tested as arithmetic; **orientation not established** | BR-HW01 hardware result and a maintainer decision on the production orientation |

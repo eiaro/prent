@@ -553,9 +553,9 @@ geometry, has been printed.
 ### 9.6 Limitations
 
 - Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).
-- QL-550 jobs are rejected by the encoder: V6 defines no `ESC i K` for it, so the cut-at-end
-  setting cannot be made explicit. QL-650TD has no `ESC i A`; only cut at end can be requested.
-  Both are recorded for subsequent encoder work
-  ([findings.md §7.2](findings.md#72-individual-model-or-media-implementation-blockers)).
+- ~~QL-550 jobs are rejected by the encoder; QL-650TD auto cut cannot be requested.~~
+  Resolved in issue #31 (architecture decision 52): neither model receives a cutter command its
+  reference does not define; auto cut after every label is encoded on both, and only settings
+  that would need the missing command are rejected.
 - QL-570 and QL-650TD compression is *unknown* (BR-C13; serial only), never sent.
 - 600 dpi mode, two-colour output and multi-page jobs are out of scope.
