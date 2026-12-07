@@ -585,8 +585,11 @@ def completion_support(model: BrotherModel) -> Support:
     return Support.UNKNOWN
 
 
-def job_result(evidence: JobEvidence) -> PrintResult:
-    """The outcome of a completely transmitted job, from the status evidence that followed it.
+def job_result(
+    evidence: JobEvidence, *, submission: SubmissionState = SubmissionState.COMPLETED
+) -> PrintResult:
+    """The outcome of a job from the status evidence that followed the start of its
+    transmission.
 
     - A printer error: ``FAILED``, with a :class:`~prent.core.exceptions.PrinterError`
       carrying the conditions. Pages already reported completed may have printed.
@@ -594,18 +597,40 @@ def job_result(evidence: JobEvidence) -> PrintResult:
       the model, otherwise ``SENT``.
     - Anything else (no evidence yet, or inconsistent evidence): ``SENT``.
 
+    *submission* is ``COMPLETED`` (the default) for a completely transmitted job, or
+    ``INTERRUPTED`` for a job whose transmission was stopped by a printer error reported while
+    it was being sent (issue #47): only an error result is possible then.
+
     A failure of the status communication itself is the driver's concern (``UNKNOWN``).
+
+    Raises:
+        ValueError: if *submission* is ``INTERRUPTED`` without an error in *evidence*, or is
+            ``NOT_STARTED``.
     """
     completed = SubmissionState.COMPLETED
+    if submission is not completed and (
+        submission is not SubmissionState.INTERRUPTED or not evidence.errors
+    ):
+        raise ValueError(
+            f"a job result from status evidence needs submission COMPLETED, or INTERRUPTED with "
+            f"a printer error; got {submission!r}"
+        )
     if evidence.errors:
         listed = "; ".join(condition.description for condition in evidence.errors)
+        when, after = "after receiving the job", ""
+        if submission is not completed:
+            when = "while the job was being sent, so the rest of the job was not sent"
+            after = (
+                ". What the printer kept of the job is not known; check its status before "
+                "printing again"
+            )
         error = PrinterError(
-            f"the printer reported an error after receiving the job ({evidence.pages_completed} "
-            f"of {evidence.pages} pages reported completed before it): {listed}",
-            submission=completed,
+            f"the printer reported an error {when} ({evidence.pages_completed} of "
+            f"{evidence.pages} pages reported completed before it): {listed}{after}",
+            submission=submission,
             conditions=evidence.errors,
         )
-        return PrintResult(PrintOutcome.FAILED, completed, error)
+        return PrintResult(PrintOutcome.FAILED, submission, error)
     if evidence.complete and completion_support(evidence.model) is Support.SUPPORTED:
         return PrintResult(PrintOutcome.PRINTED, completed)
     return PrintResult(PrintOutcome.SENT, completed)

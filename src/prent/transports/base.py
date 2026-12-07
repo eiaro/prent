@@ -24,7 +24,9 @@ Writing
 Reading
     Only transports whose ``capabilities.reading`` is ``SUPPORTED`` may be read, through
     :class:`ReadableTransport`. :meth:`ReadableTransport.read` returns from 1 up to
-    ``max_bytes`` bytes, or raises.
+    ``max_bytes`` bytes, or raises. A readable transport may also implement
+    :class:`PollableTransport`, whose :meth:`~PollableTransport.poll` waits a caller-given time
+    and returns ``b""`` when nothing arrived (decision 59).
 
 Errors
     Operational failures raise :class:`~prent.core.exceptions.TransportError` subclasses with
@@ -60,6 +62,7 @@ __all__ = [
     "DEFAULT_CONNECT_TIMEOUT",
     "DEFAULT_READ_TIMEOUT",
     "DEFAULT_WRITE_TIMEOUT",
+    "PollableTransport",
     "ReadableTransport",
     "Transport",
     "TransportCapabilities",
@@ -167,6 +170,13 @@ def is_count(value: object, minimum: int, maximum: int | None = None) -> bool:
     if isinstance(value, bool) or not isinstance(value, int):
         return False
     return value >= minimum and (maximum is None or value <= maximum)
+
+
+def is_wait(value: object) -> bool:
+    """``True`` if *value* is a finite, positive ``int`` or ``float`` (not ``bool``)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) and value > 0
 
 
 def _seconds(value: object, *, name: str) -> float:
@@ -285,6 +295,33 @@ class ReadableTransport(Transport, Protocol):
                 :meth:`Transport.write`.
             ValueError: if *max_bytes* is less than 1.
             RuntimeError: if the transport is not open.
+        """
+        ...
+
+
+@runtime_checkable
+class PollableTransport(ReadableTransport, Protocol):
+    """A readable transport that can also check for received bytes with a short, caller-given
+    wait (decision 59).
+
+    Optional. A driver uses it to read the printer's messages *between* the writes of a job
+    without stalling the job for a whole ``read`` timeout when nothing has arrived. A transport
+    that does not implement it is read only with :meth:`ReadableTransport.read`.
+    """
+
+    def poll(self, max_bytes: int, timeout: float) -> bytes:
+        """Receive from 1 up to *max_bytes* bytes if any arrive within *timeout* seconds.
+
+        Like :meth:`ReadableTransport.read`, except that the wait is *timeout*, not the
+        ``read`` timeout, and that **no data in time returns** ``b""`` instead of raising: a
+        poll that finds nothing is not a failure. Polling never transmits job data.
+
+        Raises:
+            TransportConnectionError: if the connection was closed by the printer or lost.
+            TransportError: for other failures, with the connection's submission state.
+            ValueError: if *max_bytes* is less than 1, or *timeout* is not a finite, positive
+                number of seconds.
+            RuntimeError: if the transport is not open, or cannot be read.
         """
         ...
 

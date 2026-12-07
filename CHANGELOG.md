@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Brother QL status during USB job transmission (issue #47, architecture decision 59). A
+  physical three-page QL-700 job printed correctly but received only one of its three
+  "printing completed" packets, because status was read only after the whole job was written
+  while the printer reports pages as it prints them. Over USB, a job larger than 16 KiB is now
+  written in consecutive parts, and the status packets that arrived meanwhile are read between
+  them (at most 10 ms per read), in order. A printer error read between parts stops the job:
+  the rest is not sent, and the result is `FAILED` with `INTERRUPTED` submission. A broken
+  status channel between parts stops only the reading (`UNKNOWN`, `COMPLETED`). Evidence
+  rules, payloads, TCP and device-file behaviour are unchanged; incomplete evidence stays
+  `sent`, and no model reports `printed`. New optional transport protocol `PollableTransport`
+  (`poll(max_bytes, timeout)`), implemented by `UsbTransport` and `MockTransport`, with
+  `Transmission.poll` and `Transmission.can_poll`; `job_result` accepts a `submission`
+  keyword. Verified in simulation only: whether the printer drops unread packets, and whether
+  this receives them all, awaits a physical retest.
 - Brother QL status handling after physical QL-700 USB testing (issue #46). An "error occurred"
   packet answering `ESC i S` without a reply (the cover open) is now the status answer instead
   of being discarded until a timeout: `Printer.status()` returns the error and a print raises

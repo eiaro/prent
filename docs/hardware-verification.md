@@ -385,6 +385,91 @@ arrival times relative to the read:
 - BR-HW03-IDLE and one BR-HW06 print with 62 mm media loaded: unchanged behaviour (no
   condition, the job is printed and `SENT`).
 
+
+### Incomplete completion evidence on QL-700 (issue #47)
+
+Reported by the maintainer from the physical QL-700 USB run of the hardware suite (issue #25),
+same setup as the [issue #46 observations](#ql-700-status-observations-issue-46) (Prent commit
+`47f9eb85eada`).
+
+| Test | Job | Observed |
+|---|---|---|
+| BR-HW05-INTERVAL | 62 mm continuous; one label, 3 copies (3 pages); `CutMode.INTERVAL`, `cut_interval=2` | All three labels produced and cut correctly (operator). Transmission 1.8888 s; whole print call 34.5666 s. Only **one** "printing completed" packet received; the first packet read after transmission was a phase change to receiving (idle). No printer error. Outcome `SENT`, evidence incomplete |
+| BR-HW06-SINGLE, -COPIES, -MULTI; BR-HW05-EACH, -END; BR-HW10-DIE (29x90 die-cut, transmission over 4 s) | 1 or 2 pages | Complete evidence (every page's completion, then the return to receiving) |
+
+The raw packets and arrival times of these runs are in the suite's run logs, not in this
+repository. The 34.6 s call is the 30 s `completion_timeout` after transmission plus up to one
+5 s `read` timeout: the driver waited for completions that never came.
+
+**Analysis (simulation and documentation only; the hardware cause is not established).**
+
+- At `47f9eb85eada` the driver wrote the whole payload, then read status. Over USB the host must
+  request IN data, so packets produced during transmission stay in the device until read. The
+  QL-700 supports only USB *sequential* printing (status-and-transports.md §3.4): it prints
+  while it receives, so the first pages of a job end, and report, while later pages are still
+  being sent.
+- **H1 (leading hypothesis):** the QL-700 keeps only a limited number of unread status packets
+  and drops some when more are produced. Pages 1 and 2 would then lose their completions while
+  page 3 was still being sent. A simulated printer that keeps only the newest packets
+  reproduces the three-page signature (`DroppingPrinter` in
+  `tests/integration/test_brother_ql_status_during_transmission.py` models it). H1 is
+  consistent with the observation; it is not proven by it.
+- Transmission time alone does not explain the difference: the two-page die-cut job
+  transmitted for longer and was complete. What differs is the number of pages, and so the
+  number of packets produced during transmission (each page boundary is a completion, a phase
+  change to receiving and a phase change to printing, §1.5). The two-page results also limit
+  H1: if page 1 completed during their transmission, the device kept at least that page's
+  packets. Whether it did is in the run logs' timings.
+- **H2:** the printer does not report one completion per page when pages are not separated by
+  a cut (the interval job's pages 1 and 2). Not supported by the references (§2 describes a
+  completion per page), and it would predict two completions, not one. Kept open, and
+  distinguishable on hardware by reading status during transmission.
+- **H3:** a libusb transfer cancelled at its timeout just as a packet arrives may lose that
+  packet (PyUSB returns no data with a timeout). Before #47 only one 5 s read was pending at a
+  time after transmission, so H3 is an unlikely explanation for two lost completions. It is
+  more relevant now that polls are frequent (see transport-development.md, USB limitations).
+- No evidence of a raster or cutting defect: the labels and cuts were correct, so neither was
+  changed.
+
+**Change (decision 59, simulation only).** Over USB, a job of more than one 16 KiB part is now
+written in parts, and status is read between them (each read waits at most 10 ms), so packets
+are consumed as they are produced, in order. A printer error read between parts stops the job
+(`FAILED`, `INTERRUPTED`). Evidence rules are unchanged: an intermediate return to receiving
+does not complete a job, receiving alone is never completion, incomplete evidence is `SENT`.
+Under H1 this receives every packet only if the printer keeps the packets produced during one
+part (about 15 mm of 62 mm tape without compression). If it keeps fewer, packets are still
+lost, and the job is still `SENT`, never `PRINTED` (also simulated).
+
+**Targeted retests**, recording the raw packets, their order and their arrival times relative
+to each job write (the hardware suite records them):
+
+1. **Prerequisite (issue #48, not part of #47's change):** the suite's `RecordingTransport`
+   (branch `test/brother-ql-hardware`, `tests/hardware/conftest.py`) must forward
+   `poll(max_bytes, timeout)` to the USB transport and record it like `read`. Without it the
+   driver sees a transport that cannot poll and reads only after the job, exactly as before
+   #47, and the retest would test nothing new.
+2. BR-HW05-INTERVAL unchanged (3 pages, `cut_interval=2`): expect three completions, each
+   followed by a return to receiving, the last after transmission; the evidence settles at
+   once and the call returns well before `completion_timeout`. Record which packets were read
+   between parts.
+3. A longer job, for example 5 to 10 pages with `CutMode.EACH_LABEL` and with
+   `CutMode.INTERVAL`: page accounting across every intermediate return to receiving.
+4. BR-HW10-DIE and BR-HW06-MULTI unchanged: still complete (no regression).
+5. An error during transmission: open the cover while page 2 of a long job prints. Expect
+   `FAILED`, `INTERRUPTED`, `cover_open`, and no further writes after the error. Record what
+   the printer does with the data already received, which is not established: whether it
+   prints anything when the cover is closed, whether `Printer.status()` still reports an error,
+   and whether the next job prints correctly (the driver does not assume the printer cleared
+   its buffer).
+6. Print quality of multi-part jobs (banding or pauses at part boundaries), since the job now
+   pauses up to 10 ms per part.
+7. If completions are still missing with reading between parts: record the arrival times, then
+   try a smaller part size (for example 4 KiB) to tell H1 with a small device queue from H2.
+   That would justify a concurrent reader or a different part size, as a new decision.
+
+Until these are recorded, the cause of the incomplete evidence is not established, and no
+model is added to `COMPLETION_VERIFIED_MODELS`.
+
 ## Planned for v0.1.0
 
 From [eiaro/tusj#14](https://github.com/eiaro/tusj/issues/14), if hardware is available:

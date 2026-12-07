@@ -695,6 +695,44 @@ def test_a_printer_error_fails_the_job() -> None:
     assert result.may_have_printed
 
 
+def test_a_printer_error_during_transmission_fails_an_interrupted_job() -> None:
+    """Issue #47: an error read while the job was being sent ends it with INTERRUPTED."""
+    evidence = evidence_after(
+        V6,
+        3,
+        *page_sequence(),
+        packet(status_type=PHASE_CHANGE, phase=PRINTING),
+        packet(status_type=ERROR_OCCURRED, error_2=0x10),
+    )
+    result = job_result(evidence, submission=SubmissionState.INTERRUPTED)
+    assert result.outcome is PrintOutcome.FAILED
+    assert result.submission is SubmissionState.INTERRUPTED
+    assert isinstance(result.error, PrinterError)
+    assert result.error.submission is SubmissionState.INTERRUPTED
+    assert [condition.code for condition in result.error.conditions] == ["cover_open"]
+    assert "while the job was being sent" in str(result.error)
+    assert "1 of 3 pages" in str(result.error)
+    assert result.may_have_printed
+
+
+@pytest.mark.parametrize(
+    ("submission", "with_error"),
+    [
+        (SubmissionState.INTERRUPTED, False),
+        (SubmissionState.NOT_STARTED, False),
+        (SubmissionState.NOT_STARTED, True),
+    ],
+)
+def test_a_result_from_evidence_needs_a_sent_or_stopped_job(
+    submission: SubmissionState, with_error: bool
+) -> None:
+    """Only a printer error can stop a transmission; nothing sent is not a status result."""
+    raw = [packet(status_type=ERROR_OCCURRED, error_2=0x10)] if with_error else []
+    evidence = evidence_after(V6, 1, *raw)
+    with pytest.raises(ValueError, match="submission"):
+        job_result(evidence, submission=submission)
+
+
 def test_completion_is_sent_while_no_model_is_verified() -> None:
     """D4-PRT, BR-HW06: completion evidence is not yet proof of printing for any model."""
     assert frozenset() == COMPLETION_VERIFIED_MODELS

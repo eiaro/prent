@@ -437,6 +437,120 @@ def test_invalid_read_sizes_are_rejected(max_bytes: object) -> None:
         transmission.read(max_bytes)  # type: ignore[arg-type]
 
 
+# --- Polling between parts of a job (decision 59, issue #47) -----------------------------------
+
+SILENCE = MockFailure(error=TransportTimeoutError)
+
+
+def test_polls_between_parts_return_data_or_nothing_and_keep_the_state() -> None:
+    transport = opened(MockTransport(reads=[b"ab", SILENCE]))
+    transmission = Transmission(transport, PAYLOAD)
+    assert transmission.can_poll
+    transmission.send(4)
+    assert transmission.poll(4, 0.01) == b"ab"
+    assert transmission.poll(4, 0.01) == b""  # nothing arrived: not a failure
+    assert transmission.state is INTERRUPTED
+    transmission.send()
+    assert transmission.poll(4, 0.01) == b""
+    assert transmission.state is COMPLETED
+    assert transport.calls == ["open", "write", "poll", "poll", "write", "poll"]
+
+
+@pytest.mark.parametrize(
+    ("sent", "state"), [(0, NOT_STARTED), (3, INTERRUPTED), (len(PAYLOAD), COMPLETED)]
+)
+def test_a_poll_failure_carries_the_job_state(sent: int, state: SubmissionState) -> None:
+    transport = opened(MockTransport(reads=[MockFailure(error=TransportConnectionError)]))
+    transmission = Transmission(transport, PAYLOAD)
+    if sent:
+        transmission.send(sent)
+    with pytest.raises(TransportConnectionError) as info:
+        transmission.poll(4, 0.01)
+    assert info.value.submission is state
+    assert transmission.state is state
+
+
+class Readable:
+    """A readable transport without ``poll``."""
+
+    def __init__(self, reading: Support = Support.SUPPORTED) -> None:
+        self.inner = opened(MockTransport(reading=reading))
+
+    @property
+    def capabilities(self) -> TransportCapabilities:
+        return self.inner.capabilities
+
+    def open(self) -> None:
+        self.inner.open()
+
+    def write(self, data: bytes | memoryview) -> int:
+        return self.inner.write(data)
+
+    def read(self, max_bytes: int) -> bytes:
+        return self.inner.read(max_bytes)
+
+    def close(self) -> None:
+        self.inner.close()
+
+    def __enter__(self) -> "Readable":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+def test_a_transport_without_poll_cannot_be_polled() -> None:
+    transmission = Transmission(Readable(), PAYLOAD)
+    assert not transmission.can_poll
+    with pytest.raises(TypeError, match="no poll"):
+        transmission.poll(4, 0.01)
+
+
+@pytest.mark.parametrize("reading", [Support.UNSUPPORTED, Support.UNKNOWN])
+def test_an_unreadable_transport_cannot_be_polled(reading: Support) -> None:
+    transmission = Transmission(opened(MockTransport(reading=reading)), PAYLOAD)
+    assert not transmission.can_poll
+    with pytest.raises(UnsupportedCapabilityError):
+        transmission.poll(4, 0.01)
+    transmission.send(3)
+    with pytest.raises(DriverContractError) as info:
+        transmission.poll(4, 0.01)
+    assert info.value.submission is INTERRUPTED
+
+
+class BadPoller(MockTransport):
+    def __init__(self, result: object) -> None:
+        super().__init__()
+        self.result = result
+
+    def poll(self, max_bytes: int, timeout: float) -> bytes:
+        return self.result  # type: ignore[return-value]
+
+
+@pytest.mark.parametrize("result", [b"toolong", "text", bytearray(b"ab"), None])
+def test_invalid_poll_results_are_transport_errors(result: object) -> None:
+    transmission = Transmission(opened(BadPoller(result)), PAYLOAD)
+    transmission.send(2)
+    with pytest.raises(TransportContractError, match="contract violation") as info:
+        transmission.poll(4, 0.01)
+    assert info.value.submission is INTERRUPTED
+
+
+@pytest.mark.parametrize(
+    ("max_bytes", "timeout"),
+    [(0, 0.01), (True, 0.01), (4, 0), (4, -1), (4, float("inf")), (4, float("nan")), (4, True)],
+)
+def test_invalid_poll_arguments_are_rejected(max_bytes: object, timeout: object) -> None:
+    transmission = Transmission(opened(MockTransport()), PAYLOAD)
+    with pytest.raises(ValueError, match=r"max_bytes|timeout"):
+        transmission.poll(max_bytes, timeout)  # type: ignore[arg-type]
+
+
 # --- Classifying errors from outside send and read --------------------------------------------
 
 

@@ -15,7 +15,7 @@ from prent import (
     TransportError,
     TransportTimeoutError,
 )
-from prent.transports import TransportTimeouts, parse_connection
+from prent.transports import PollableTransport, TransportTimeouts, parse_connection
 from prent.transports.mock import MockFailure, MockTransport, MockTransportFactory, TransportRequest
 
 NOT_STARTED = SubmissionState.NOT_STARTED
@@ -212,6 +212,44 @@ def test_scripted_reads_and_partial_reads() -> None:
         assert transport.read(1) == b"g"
         assert transport.read(10) == b"h"
     assert transport.unused_reads == 0
+
+
+def test_polling_shares_the_read_script_and_returns_nothing_on_silence() -> None:
+    silence = MockFailure(error=TransportTimeoutError)
+    transport = MockTransport(reads=[b"abcd", silence, b"ef"])
+    transport.open()
+    assert isinstance(transport, PollableTransport)
+    assert transport.poll(3, 0.01) == b"abc"  # partial, like read
+    assert transport.poll(3, 0.01) == b"d"
+    assert transport.poll(3, 0.01) == b""  # the scripted silence is consumed
+    assert transport.read(3) == b"ef"
+    assert transport.poll(3, 0.01) == b""  # the script is used up
+    assert transport.unused_reads == 0
+    assert transport.calls == ["open", "poll", "poll", "poll", "read", "poll"]
+
+
+def test_polling_raises_other_scripted_failures() -> None:
+    transport = MockTransport(reads=[MockFailure(error=TransportConnectionError)])
+    transport.open()
+    with pytest.raises(TransportConnectionError) as info:
+        transport.poll(4, 0.01)
+    assert info.value.submission is SubmissionState.NOT_STARTED
+
+
+@pytest.mark.parametrize(("max_bytes", "timeout"), [(0, 0.01), (4, 0), (4, float("nan"))])
+def test_invalid_poll_arguments_are_rejected(max_bytes: int, timeout: float) -> None:
+    transport = MockTransport()
+    transport.open()
+    with pytest.raises(ValueError, match=r"max_bytes|timeout"):
+        transport.poll(max_bytes, timeout)
+
+
+@pytest.mark.parametrize("reading", [Support.UNSUPPORTED, Support.UNKNOWN])
+def test_write_only_mock_cannot_be_polled(reading: Support) -> None:
+    transport = MockTransport(reading=reading)
+    transport.open()
+    with pytest.raises(RuntimeError, match="before polling"):
+        transport.poll(4, 0.01)
 
 
 def test_reading_past_the_script_times_out() -> None:

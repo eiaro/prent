@@ -288,6 +288,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 57 | Production Brother QL driver (below): `BrotherQLRasterDriver` registered as the `prent.drivers` entry point `brother_ql_raster`; composes catalogue, preparation, encoder and transports without new protocol logic; `PrintOptions` gains `priority`, `cut_interval`, `feed_margin_dots` and the cut modes `INTERVAL` and `END_OF_JOB`, all additive; one image or a sequence of images per job; one transmission, `SENT` on completion, no status read; `default_transport_factory` in `prent.transports` | Introduced in issue #41; subject to maintainer review of its pull request |
 | 58 | Brother QL status and outcome verification (below): status read over USB only; `ESC i S` before each USB job, with everything queued before its reply discarded; printer errors before the job raised `NOT_STARTED`, after it `FAILED`; completion evidence per page counted from the payload, `PRINTED` only for models verified by BR-HW06 (none); bounded waits; a broken status channel `UNKNOWN`. Core: additive `PrinterStatus` fields, `StatusCapabilities`, `Printer.status_capabilities()` through an optional driver member; driver contract version 1 unchanged | Introduced in issue #43; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
+| 59 | Status during job transmission (below): an optional `PollableTransport` protocol (`poll(max_bytes, timeout)`, `b""` when nothing arrived) implemented by the USB and mock transports, with `Transmission.poll` and `can_poll`; over USB the Brother driver writes a monitored job in consecutive parts of at most 16 KiB and reads status between them, in order; a printer error read between parts stops the transmission (`FAILED`, `INTERRUPTED`); a broken status channel stops only the reading (`UNKNOWN`, `COMPLETED`). Single-threaded; no retry; payload, TCP and device-file behaviour and driver contract version 1 unchanged | Introduced in issue #47; subject to maintainer review of its pull request and to physical retesting |
 
 ### Print execution contract (decision 20)
 
@@ -1073,6 +1074,73 @@ Introduced in issue #43; subject to maintainer review of its pull request.
   `completion_timeout` plus one `read` timeout (about 35 s by default).
 - **Not changed.** Driver contract version 1, the payload of every job, the black-box dataset,
   the transports' connection-scoped `submission`.
+
+### Status during job transmission (decision 59)
+
+Introduced in issue #47; subject to maintainer review of its pull request. Verified in
+simulation only.
+
+- **Problem.** Physical QL-700 testing (issue #25, BR-HW05-INTERVAL) produced a three-page
+  interval-cut job whose three labels were all printed and cut correctly, while only one
+  "printing completed" packet was received; the first packet read after transmission was a phase
+  change to receiving, and the job ended `SENT` with incomplete evidence after the completion
+  deadline. Two-page jobs, including die-cut jobs whose transmission took over four seconds,
+  received complete evidence. Until #47 the driver read nothing until the whole payload was
+  written. Over USB the host must request IN data: packets the printer produces while it is
+  receiving stay in the device until read. The QL-700 prints while it receives (USB sequential
+  printing, status-and-transports.md §3.4), so the first pages of a job report completion while
+  later pages are still being sent. If the device keeps only a limited number of unread
+  packets, earlier ones are lost. This is the leading hypothesis (H1); it is **not established**
+  (see [hardware-verification.md](hardware-verification.md#incomplete-completion-evidence-on-ql-700-issue-47)).
+- **Interleaved, not concurrent.** Status is read between the parts of the job on the same
+  thread. A concurrent reader would keep an IN transfer pending all the time, but it would need
+  threads around a transport documented as single-threaded (decision 34) and a concurrent
+  `Transmission`; that is not justified while H1 is unconfirmed. Interleaving is the smaller
+  change, and it is enough if the printer keeps the packets it produces during one part. If
+  physical retesting shows it is not, a concurrent reader (or smaller parts) is the next
+  candidate, and needs its own decision.
+- **Transport contract.** `PollableTransport` adds `poll(max_bytes, timeout)` to
+  `ReadableTransport`: the caller's wait instead of the `read` timeout, and `b""` instead of
+  `TransportTimeoutError` when nothing arrived. Optional and additive: `ReadableTransport` is
+  unchanged, so transports outside Prent stay valid, and a driver falls back to reading after
+  the job. `Transmission.poll` keeps the job's submission state (decision 36) and
+  `Transmission.can_poll` says whether polling is possible. The USB transport shares its bounded
+  bulk-IN loop between `read` and `poll`; `read` is unchanged. TCP and the device file do not
+  implement it.
+- **Driver.** Only a monitored USB job (decision 58: a reply to the status request was received)
+  is sent in parts. Parts are consecutive slices of the unchanged payload, at most 16 KiB (the
+  USB transport's largest transfer); after each part except the last, status is polled with a
+  10 ms wait until a poll finds nothing, the evidence is settled, or 8 reads were made (so a
+  stream of packets cannot hold the job back). Packets read between parts are observed by the
+  same `JobEvidence`, in the order received, after the packets that followed the reply. A job of
+  one part (most single labels) is written as before. The part size, wait and read bound are
+  provisional constants of the driver, not printer specifications.
+- **Errors between parts.** A printer error ends the transmission before the next part. The
+  result is `FAILED` with `INTERRUPTED` and a `PrinterError`; pages may have printed. Nothing
+  is resent. Stopping does **not** assume that the printer has cleared its buffer: the
+  references' error flow charts show the printer discarding received data and the host
+  resending from a page (status-and-transports.md §2, V6 §6.2-6.3), but only for the
+  examples they give (cutter jam, end of tape), not for every error or model, and it is not
+  observed on hardware. Sending the rest after a reported error has no documented meaning,
+  so the driver stops. **Open:** what the printer holds afterwards (part of a page, the rest
+  of the job, nothing), whether it resumes printing by itself once the error is cleared (for
+  example when the cover is closed), and what recovery it needs (operator action, a new job,
+  power cycle). The next job begins with the invalidate run and `ESC @`, and its status
+  request raises any error still reported; whether that is enough is to be observed
+  (hardware-verification.md, retest 5). A failure of the status channel
+  (a transport error, or bytes that are not a status packet) ends only the reading: the job is
+  sent completely, and is `UNKNOWN` with `COMPLETED`, as for the same failure after the job. A
+  later write failure is `UNKNOWN` with `INTERRUPTED`, with the status failure as a note.
+- **Evidence rules unchanged.** Intermediate phase changes to receiving do not complete a job;
+  completion still needs one "printing completed" per page, then the return to receiving.
+  Receiving alone is never completion. Incomplete evidence is `SENT`, never `PRINTED`, and
+  `COMPLETION_VERIFIED_MODELS` stays empty (D4-PRT).
+- **Cost.** At most 10 ms per part while the printer is silent, plus the reads of the packets
+  that arrive. Whether such gaps affect print quality in sequential printing is to be checked
+  on hardware.
+- **Not changed.** Driver contract version 1, every payload, raster encoding and cutting
+  commands, the status request before the job, the wait after it, TCP and device-file
+  behaviour, no automatic retry.
 
 ## Open questions
 
