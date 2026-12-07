@@ -15,8 +15,9 @@ with 233 supported model/media combinations (§9). The §3 dispositions of all 2
 identifiers are implemented for every catalogued model. QL-500, QL-560, QL-600, QL-710W,
 QL-720NW, QL-1115NWB and QL-1100NWB, and the media `18`, `39x90` and `62red`, are
 documentation only. The catalogue feeds image preparation and the
-uncompressed continuous-media encoder (#21, #23); no driver is registered, and only the 62 mm
-QL-820NWB orientation labels have been printed on hardware (D25-ORI).
+raster encoder (#21 to #39) and the `brother_ql_raster` driver (#41), which accepts exactly the
+233 supported combinations; only the 62 mm QL-820NWB orientation labels have been printed on
+hardware (D25-ORI).
 
 ## 1. Reference families
 

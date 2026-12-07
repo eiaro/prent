@@ -34,6 +34,10 @@ dependencies = []
 image = ["pillow>=10.4.0"]
 usb = ["pyusb>=1.2.1"]
 
+# Built-in drivers are registered like third-party plugins (AGENTS.md §7, decision 24).
+[project.entry-points."prent.drivers"]
+brother_ql_raster = "prent.drivers.brother_ql_raster:BrotherQLRasterDriver"
+
 [project.urls]
 Homepage = "https://github.com/eiaro/prent"
 Repository = "https://github.com/eiaro/prent"

@@ -163,6 +163,44 @@ def test_print_option_defaults() -> None:
     assert options.cut is CutMode.NONE
     assert options.compression is CompressionMode.PREFERRED
     assert options.threshold == Threshold(Fraction(1, 2))
+    assert options.priority is PrintPriority.SPEED
+    assert options.cut_interval is None
+    assert options.feed_margin_dots is None
+
+
+def test_options_added_in_issue_41_keep_existing_calls_unchanged() -> None:
+    """Issue #41: priority, cut interval and feed margin are additive, with defaults that keep
+    every existing PrintOptions call valid and equal to before."""
+    assert PrintOptions(copies=2, cut=CutMode.EACH_LABEL) == PrintOptions(
+        copies=2,
+        cut=CutMode.EACH_LABEL,
+        priority=PrintPriority.SPEED,
+        cut_interval=None,
+        feed_margin_dots=None,
+    )
+
+
+def test_cut_modes() -> None:
+    assert {m.value for m in CutMode} == {"none", "each_label", "interval", "end_of_job"}
+
+
+def test_interval_cut_needs_an_interval() -> None:
+    options = PrintOptions(cut=CutMode.INTERVAL, cut_interval=3)
+    assert options.cut_interval == 3
+    with pytest.raises(InvalidPrintOptionsError, match="requires cut_interval"):
+        PrintOptions(cut=CutMode.INTERVAL)
+
+
+@pytest.mark.parametrize("cut", [CutMode.NONE, CutMode.EACH_LABEL, CutMode.END_OF_JOB])
+def test_cut_interval_is_rejected_without_interval_mode(cut: CutMode) -> None:
+    with pytest.raises(InvalidPrintOptionsError, match="only used with cut mode 'interval'"):
+        PrintOptions(cut=cut, cut_interval=2)
+
+
+def test_quality_priority_and_feed_margin_are_expressible() -> None:
+    options = PrintOptions(priority=PrintPriority.QUALITY, feed_margin_dots=0)
+    assert options.priority is PrintPriority.QUALITY
+    assert options.feed_margin_dots == 0
 
 
 def test_tusj_style_options_are_expressible() -> None:
@@ -190,6 +228,14 @@ def test_tusj_style_options_are_expressible() -> None:
         {"compression": "preferred"},
         {"threshold": 0.7},
         {"threshold": Fraction(7, 10)},
+        {"priority": "quality"},
+        {"priority": None},
+        {"cut": CutMode.INTERVAL, "cut_interval": 0},
+        {"cut": CutMode.INTERVAL, "cut_interval": 2.0},
+        {"cut": CutMode.INTERVAL, "cut_interval": True},
+        {"feed_margin_dots": -1},
+        {"feed_margin_dots": 35.0},
+        {"feed_margin_dots": True},
     ],
 )
 def test_invalid_print_options_are_rejected(kwargs: dict[str, object]) -> None:

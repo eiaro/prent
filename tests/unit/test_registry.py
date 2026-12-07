@@ -359,12 +359,14 @@ def test_default_registry_is_created_once(monkeypatch: pytest.MonkeyPatch) -> No
     assert first.identifiers() == ()
 
 
-def test_prent_ships_no_driver() -> None:
-    """Issue #9 adds no real driver: Prent itself registers no prent.drivers entry point."""
-    own = [ep for ep in metadata.entry_points(group=ENTRY_POINT_GROUP) if ep.module == "prent"]
-    own += [
-        ep
+def test_prent_ships_exactly_the_brother_ql_raster_driver() -> None:
+    """Issue #41: Prent's own entry points are exactly the built-in Brother QL raster driver."""
+    own = [
+        (ep.name, ep.value)
         for ep in metadata.entry_points(group=ENTRY_POINT_GROUP)
-        if ep.module.startswith("prent.")
+        if ep.module == "prent" or ep.module.startswith("prent.")
     ]
-    assert own == []
+    assert own == [
+        ("brother_ql_raster", "prent.drivers.brother_ql_raster:BrotherQLRasterDriver"),
+    ]
+    assert prent.DriverRegistry.from_installed().identifiers() == ("brother_ql_raster",)

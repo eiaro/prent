@@ -1,6 +1,6 @@
-"""Brother QL raster package boundaries: catalogue, image preparation and raster encoding
-only, no transports or hardware, Pillow only when an image is prepared, no registered driver
-(AGENTS.md §5, §16; TC-PK-05)."""
+"""Brother QL raster package boundaries: transports only in the driver module, no hardware or
+optional dependency on import, Pillow only when an image is prepared, and the driver registered
+under ``brother_ql_raster`` (AGENTS.md §5, §7, §16; TC-PK-05; issue #41)."""
 
 import ast
 import json
@@ -50,8 +50,9 @@ def _imports(source: str) -> tuple[set[str], set[str]]:
 
 
 def test_package_imports_only_the_standard_library_core_imaging_and_itself() -> None:
-    """No transports and no PyUSB; Pillow only for type checking (it is loaded lazily by
-    prent.imaging when an image is prepared). The encoder and diagnostics never send."""
+    """No PyUSB; Pillow only for type checking (it is loaded lazily by prent.imaging when an
+    image is prepared). Only the driver module uses transports: the catalogue, preparation,
+    encoder and diagnostics never send."""
     modules = [
         entry
         for entry in resources.files("prent.drivers.brother_ql_raster").iterdir()
@@ -63,9 +64,14 @@ def test_package_imports_only_the_standard_library_core_imaging_and_itself() -> 
         for name in runtime:
             top = name.split(".")[0]
             if top == "prent":
-                assert name.startswith(
-                    ("prent.core", "prent.drivers.brother_ql_raster", "prent.imaging")
-                ), (module.name, name)
+                allowed: tuple[str, ...] = (
+                    "prent.core",
+                    "prent.drivers.brother_ql_raster",
+                    "prent.imaging",
+                )
+                if module.name == "driver.py":
+                    allowed += ("prent.transports",)
+                assert name.startswith(allowed), (module.name, name)
             else:
                 assert top in STANDARD_LIBRARY, (module.name, name)
         assert all(
@@ -113,8 +119,7 @@ def test_catalogue_works_and_preparation_fails_clearly_without_pillow() -> None:
 def test_importing_the_package_loads_no_optional_or_hardware_modules() -> None:
     code = (
         "import json, sys; import prent.drivers.brother_ql_raster; "
-        "print(json.dumps(sorted(m for m in ('usb', 'PIL', 'serial', "
-        "'prent.transports') if m in sys.modules)))"
+        "print(json.dumps(sorted(m for m in ('usb', 'PIL', 'serial') if m in sys.modules)))"
     )
     result = subprocess.run(  # noqa: S603 - fixed interpreter and argument list
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
@@ -130,8 +135,15 @@ def test_importing_prent_does_not_import_drivers() -> None:
     assert json.loads(result.stdout) is False
 
 
-def test_no_driver_is_implemented_or_registered() -> None:
-    """No incomplete driver claims printing support (issues #19, #21 and #23 scope)."""
-    assert not any(isinstance(value, Driver) for value in vars(package).values())
-    names = {entry.name for entry in metadata.entry_points(group=ENTRY_POINT_GROUP)}
-    assert package.DRIVER_IDENTIFIER not in names
+def test_the_driver_is_registered_as_an_entry_point() -> None:
+    """Issue #41: the built-in driver is registered like a plugin, under its identifier, and
+    refers to the driver class (AGENTS.md §7)."""
+    entries = [
+        entry
+        for entry in metadata.entry_points(group=ENTRY_POINT_GROUP)
+        if entry.name == package.DRIVER_IDENTIFIER
+    ]
+    assert [entry.value for entry in entries] == [
+        "prent.drivers.brother_ql_raster:BrotherQLRasterDriver"
+    ]
+    assert isinstance(entries[0].load()(), Driver)

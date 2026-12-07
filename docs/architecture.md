@@ -15,10 +15,10 @@ decisions 45 to 47). Monochrome image preparation (`prent.imaging`, optional Pil
 geometry validation and padding are implemented (issue
 [#21](https://github.com/eiaro/prent/issues/21), decisions 48 and 49). Uncompressed Brother QL
 raster encoding with explicit orientation hypotheses and BR-HW01 diagnostics is implemented
-(issue [#23](https://github.com/eiaro/prent/issues/23), decision 50, proposed). Drivers are still
-**proposed**: no driver exists, the raster orientation is not established, and each remaining
-part (production orientation, compression, status, execution) will be decided in its own issue
-with tests.
+(issue [#23](https://github.com/eiaro/prent/issues/23), decision 50, proposed). The production
+`brother_ql_raster` driver composes these parts and is registered as an entry point (issue
+[#41](https://github.com/eiaro/prent/issues/41), decision 57); it is tested in simulation and
+does not yet decode printer status.
 
 ## Goals
 
@@ -92,11 +92,11 @@ standard library; `registry` uses `importlib.metadata` for entry points.
   conversion to dots takes the printer's resolution and an explicit rounding rule.
 - **Model/media compatibility** — supported combinations are accepted; unsupported and unknown
   combinations are rejected (BR-Q05 decision, below).
-- **Job options** — copies, cut behaviour, threshold and compression preference are
-  implemented. Rotation, quality, dithering, colour mode and cut-at-end are deferred to their
-  own issues (decision 18); the Brother encoder already takes a speed or quality priority
-  (decision 56), not yet a `PrintOptions` field. Drivers reject what the model cannot do;
-  nothing is silently ignored.
+- **Job options** — copies, cut behaviour (each label, every *n* labels, end of job),
+  threshold, compression preference, speed or quality priority and a requested feed margin are
+  implemented (the last four in #41, decision 57). Rotation, dithering and colour mode are
+  deferred to their own issues (decision 18). Drivers reject what the model cannot do; nothing
+  is silently ignored.
 - **Outcomes** — `sent`, `printed`, `failed`, `unknown`, with preserved error context and an
   explicit submission state (`not_started`, `interrupted`, `completed`) that tells whether the
   job may have reached the printer.
@@ -285,6 +285,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 54 | Die-cut and round label encoding (below): a fixed-length page with `ESC i z` type `0Bh`, width, length and their validity flags, exactly the printable length in lines, and `ESC i d` 0, the only margin accepted; `ESC i z` sizes as the official drivers send them (D35-LEN); all 12 catalogued models (D35-FEED), with a rejection kept for any `Unresolved` die-cut margin; continuous output byte-identical | Introduced in issue #35; subject to maintainer review of its pull request |
 | 55 | Multi-page jobs and copies (below): `encode_prepared_images` and `encode_raster_labels` encode *L* labels with *c* copies as *L* × *c* pages of one job; initialisation once, every page with its own control codes (`ESC i z` n9 0 then 1), `0C` between pages and `1A` at the end; copies are repeated raster data in label-major order (`AABBCC`), each label packed once (D27-COPY); one model and media per job; the cut interval counts expanded pages; single-page output byte-identical | Introduced in issue #37; subject to maintainer review of its pull request |
 | 56 | Speed and quality priority (below): a protocol-independent `PrintPriority` (`SPEED`, `QUALITY`) and a three-state `ModelCapabilities.quality_priority` in the core; `RasterJobSettings.priority`, `SPEED` by default, sets bit 6 (`40h`) of `ESC i z` n1 on every page for `QUALITY` and changes nothing else; quality rejected before any byte where the capability is not `SUPPORTED`; all 12 catalogued models supported; independent of resolution | Introduced in issue #39; subject to maintainer review of its pull request |
+| 57 | Production Brother QL driver (below): `BrotherQLRasterDriver` registered as the `prent.drivers` entry point `brother_ql_raster`; composes catalogue, preparation, encoder and transports without new protocol logic; `PrintOptions` gains `priority`, `cut_interval`, `feed_margin_dots` and the cut modes `INTERVAL` and `END_OF_JOB`, all additive; one image or a sequence of images per job; one transmission, `SENT` on completion, no status read; `default_transport_factory` in `prent.transports` | Introduced in issue #41; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -934,6 +935,7 @@ Introduced in issue #39; subject to maintainer review of its pull request.
   the others (AGENTS.md §9). Both are additive: no existing field, default or signature
   changes. `PrintOptions` does not carry a priority yet: mapping options onto driver settings
   is production-driver work, and an option no driver reads would be silently accepted.
+  *(Issue #41 added `PrintOptions.priority`, with the driver that maps it: decision 57.)*
 - **Encoding.** `RasterJobSettings.priority` defaults to `SPEED`, which leaves bit 6 of `ESC i z`
   n1 clear: default output is byte-identical to before. `QUALITY` ORs `40h` into the flags the
   page already has (`86h` → `C6h` on continuous tape with printer recovery, `8Eh` → `CEh` on
@@ -951,13 +953,61 @@ Introduced in issue #39; subject to maintainer review of its pull request.
   are already rejected before encoding; whichever issue adds two-colour output must reject
   quality priority there.
 
+### Production Brother QL driver (decision 57)
+
+Introduced in issue #41; subject to maintainer review of its pull request.
+
+- **Composition only.** `prent.drivers.brother_ql_raster.driver.BrotherQLRasterDriver`
+  implements driver contract version 1 with the existing parts: `catalog.resolve` for targets,
+  `prepare_image` for every label, `encode_prepared_images` for the payload, and
+  `Transmission` over a transport for submission. It adds no command, raster, geometry or
+  orientation logic. It is the only module of the Brother package that imports
+  `prent.transports`.
+- **Registration.** Built-in, but registered like a plugin, through the `prent.drivers` entry
+  point `brother_ql_raster` in Prent's own metadata (decision 24). It is constructed with no
+  arguments and imports neither Pillow nor PyUSB; `import prent` still imports no driver.
+  Tests and applications register a configured object explicitly (decision 37).
+- **Options.** Every encoder feature is reachable through `PrintOptions`, without exposing a
+  Brother detail. New fields are additive and default to the previous behaviour:
+  `priority` (`SPEED`), `cut_interval` (`None`, required with the new `CutMode.INTERVAL`) and
+  `feed_margin_dots` (`None`, the driver's documented default). `CutMode` gains `INTERVAL`
+  (auto cut every *n* labels and at the end) and `END_OF_JOB` (cut at the end only). Labels
+  are counted as printed, copies included, as the encoder counts pages. Auto cut every *n*
+  labels *without* a cut at the end is not offered: it would leave the job's last labels
+  attached without a request to do so. `feed_margin_dots` is an option, not a media or model
+  property, so decision 21 holds: the driver gives it meaning and rejects values it cannot
+  honour, never clamping. The driver does not repeat the encoder's checks; the encoder rejects
+  what a model cannot carry.
+- **Fixed choices.** Every job uses the catalogued orientation (`H-RLM`, D27-ORI) and sets the
+  `printer recovery` flag (P23-REC, as the official drivers send it and as the BR-HW01 prints
+  used); BR-C11 stays open.
+- **Images.** One Pillow image, or a non-empty list or tuple of them for a job of several
+  labels (issue #37's multi-label encoding). The preview has the input's shape, as new mode
+  `"1"` images; `PreparedJob.geometry` is the longest label's, because contract version 1
+  has one geometry per job. Every label is validated and the whole job
+  encoded before `prepare` returns, so an invalid label rejects the whole job and nothing can
+  be transmitted.
+- **Execution.** `submit` parses the connection, creates one transport through the injected
+  factory (default `prent.transports.default_transport_factory`, which dispatches on the
+  scheme), writes the payload once through `Transmission` and closes it. A completed
+  transmission is `SENT`; a failure that may have reached the printer is `UNKNOWN` with the
+  job's submission state; a failure that did not is raised. The driver reads nothing, on any
+  transport, so it never reports `PRINTED` (D4-SENT, D4-PRT) and `query_status` raises
+  `UnsupportedCapabilityError` (`UNSUPPORTED`). The model profiles keep
+  `status_reporting=SUPPORTED`, a fact about the model's status packet (decision 29 uses it);
+  status decoding is a separate, open piece of work (TC-ST-03, TC-ST-06).
+- **Not changed.** Driver contract version 1, the core facade, the catalogue data, the encoder
+  and the black-box dataset.
+
 ## Open questions
 
 - How Tusj's preview geometry maps onto the media model: the required media properties are
   recorded in [tusj-compatibility.md](tusj-compatibility.md) (§5, TC-MD-01 to TC-MD-06). Their
   values still depend on issue #4.
 - How TC-MD-02 (feed before and after an endless label) is exposed: per decision 21 it must not
-  be a universal field. The Brother catalogue now exposes the documented margin range and
+  be a universal field. Since #41 a feed margin can be requested per job
+  (`PrintOptions.feed_margin_dots`); the effective value is not reported back. The Brother
+  catalogue exposes the documented margin range and
   die-cut margin value (decision 47); the effective feed of a job may become driver-specific
   information on the target or the prepared job when the Brother driver needs it.
 - Per-printer or per-call timeouts through `Printer` (TC-CN-08). Not introduced in #11

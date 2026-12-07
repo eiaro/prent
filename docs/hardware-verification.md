@@ -6,8 +6,8 @@ verification (automated tests with mock transports and fixtures) from physical v
 
 ## Status
 
-**No model, media or feature is verified on hardware yet.** Prent `0.1.0.dev0` has no driver to
-verify. The Brother QL model and media catalogue (issue #19) is unit-tested against the
+**No model, media or feature is verified on hardware yet.** The `brother_ql_raster` driver
+(issue #41) prints through `Printer` in simulation only; no job from it has been printed. The Brother QL model and media catalogue (issue #19) is unit-tested against the
 documented values only. The uncompressed raster encoder (issue #23) is byte-tested under named
 orientation hypotheses only. BR-HW01 diagnostics have started on a QL-820NWB with 62 mm
 continuous tape (issue #25, records below). From them, and from the shared DK mechanical geometry
@@ -15,8 +15,8 @@ continuous tape (issue #25, records below). From them, and from the shared DK me
 was superseded by D27-ORI (issue #27): `H-RLM` is the implementation rule, with the official
 drivers' raster output [B] as the reference. The physical orientation of the head is irrelevant
 to that decision. The 62 mm prints below are consistent with it, and further prints are
-ordinary integration tests, not an approval gate. No record below changes. The encoder still
-requires an explicit orientation; no driver applies the rule yet. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed) remain open as
+ordinary integration tests, not an approval gate. No record below changes. Since issue #31 the
+encoder applies `H-RLM` by default, and since issue #41 the driver uses it for every job. Nothing is printed on QL-700. BR-HW01 (raster orientation), BR-HW05 (cutting) and BR-HW10 (feed) remain open as
 integration tests; the QL-700 die-cut margin (BR-C07) is resolved for implementation from driver
 output [B] (D35-FEED).
 
@@ -262,7 +262,7 @@ tests. A print that disagreed with the OEM output would be recorded as a new fin
 
 The QL-820NWB prints are not evidence for QL-700 or any other model (AGENTS.md §13). The rule
 rests, per model, on that model's OEM driver output (the 12 models of the dataset). The encoder
-is unchanged: it still has no default orientation, and no driver applies `H-RLM` yet.
+applies `H-RLM` by default since issue #31, and the driver (issue #41) uses it.
 
 ## Device-file transport
 

@@ -1,8 +1,8 @@
-"""Brother QL raster: catalogue (#19, #29), image preparation (#21), raster encoding (#23-#37).
+"""Brother QL raster: the ``brother_ql_raster`` driver (#41) and its parts (#19 to #39).
 
-This package holds the factual model and media data, the image preparation and the raster job
-encoding that the future ``brother_ql_raster`` driver will use, kept apart from execution,
-which does not exist yet:
+:class:`BrotherQLRasterDriver` is the production driver, registered under the
+``prent.drivers`` entry point ``brother_ql_raster`` and used through :class:`prent.Printer`. It
+composes the parts below and adds no protocol logic of its own:
 
 - :mod:`~prent.drivers.brother_ql_raster.identifiers`: the compatibility identifier inventory
   and its documentation status;
@@ -22,15 +22,16 @@ which does not exist yet:
 - :mod:`~prent.drivers.brother_ql_raster.job`: model-specific framing of single-page and
   multi-page jobs with copies (issue #37) on continuous, die-cut and round media, uncompressed
   or compressed where documented, for all 12 catalogued models;
+- :mod:`~prent.drivers.brother_ql_raster.driver`: the driver: option mapping, preparation,
+  encoding and transmission (issue #41); the only module that uses ``prent.transports``;
 - :mod:`~prent.drivers.brother_ql_raster.diagnostics`: asymmetric test patterns and
   identified diagnostic payloads for BR-HW01 (not re-exported here).
 
-**This is not a driver.** Nothing here decodes status, opens a transport or prints, no
-``PreparedJob`` is built and no driver is
-registered under ``brother_ql_raster``. Values come from Brother's raster references as
-summarised in ``docs/protocols/brother/``, checked against the official drivers' raster output
-[B] where the black-box dataset covers them; only the 62 mm QL-820NWB orientation labels have
-been printed on hardware (D25-ORI). Importing this package does not import Pillow.
+The driver does not decode printer status in this release: a completed transmission is
+``sent``, never ``printed``. Values come from Brother's raster references as summarised in
+``docs/protocols/brother/``, checked against the official drivers' raster output [B] where the
+black-box dataset covers them; only the 62 mm QL-820NWB orientation labels have been printed on
+hardware (D25-ORI). Importing this package does not import Pillow or PyUSB.
 """
 
 from __future__ import annotations
@@ -46,6 +47,11 @@ from prent.drivers.brother_ql_raster.catalog import (
     media_support,
     model_identifier,
     resolve,
+)
+from prent.drivers.brother_ql_raster.driver import (
+    PRINTER_RECOVERY,
+    BrotherQLRasterDriver,
+    job_settings,
 )
 from prent.drivers.brother_ql_raster.evidence import Unresolved
 from prent.drivers.brother_ql_raster.geometry import MediaGeometry, PinLayout
@@ -88,8 +94,10 @@ __all__ = [
     "MODEL_IDENTIFIERS",
     "NO_CUT",
     "ORIENTATION_HYPOTHESES",
+    "PRINTER_RECOVERY",
     "BitOrder",
     "BrotherModel",
+    "BrotherQLRasterDriver",
     "CompatibilityIdentifier",
     "CutterSettings",
     "HeadFamily",
@@ -111,6 +119,7 @@ __all__ = [
     "encode_raster_labels",
     "get_media",
     "get_model",
+    "job_settings",
     "list_media",
     "list_models",
     "media_identifier",

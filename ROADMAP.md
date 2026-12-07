@@ -100,8 +100,8 @@ raster encoding for continuous media, with explicit orientation hypotheses and B
 diagnostic payloads, is implemented (issue #23), and covers all 12 catalogued models with
 model-specific cutter commands and the catalogued `H-RLM` orientation (issue #31), with
 PackBits compression where the model documents it (issue #33), and die-cut and round labels on
-all 12 models (issue #35). No driver is
-registered yet.
+all 12 models (issue #35). The production `brother_ql_raster` driver is registered and prints
+through `Printer` in simulation (issue #41).
 
 - Model profiles and media tables for the models confirmed in M1. *(Initial scope done, #19:
   two models, seven monochrome media, a status for all 47 compatibility identifiers and
@@ -124,14 +124,18 @@ registered yet.
   framing is not started.)*
 - Cut, feed, multi-page and multi-copy jobs.
   *(Encoding done: cutter and feed (#31), multi-page jobs and copies (#37). Driver mapping of
-  `PrintOptions` and hardware verification (BR-HW05, BR-HW06) are open.)*
-- Status packet decoding and error translation.
+  `PrintOptions` done (#41). Hardware verification (BR-HW05, BR-HW06) is open.)*
+- Driver registration, option mapping, job execution and outcome reporting. *(Done, #41:
+  `SENT` and `UNKNOWN` only, no status read.)*
+- Status packet decoding and error translation. *(Not started; TC-ST-03 and TC-ST-06 are the
+  two mandatory Tusj requirements still missing, tusj-compatibility.md §13.)*
 - Byte-level protocol tests with fixtures derived from the manufacturer documentation.
   *(Started, #23: hand-derived bytes for commands, framing and lines under named hypotheses.)*
 
 ### M5 — Integration and hardware verification
 
-- End-to-end tests through mock transports and local test servers.
+- End-to-end tests through mock transports and local test servers. *(Done for the Brother
+  driver, #41: every supported combination through `Printer`, and a loopback TCP job.)*
 - BR-HW01 orientation labels on QL-700 and QL-820NWB with the #23 payloads, then a maintainer
   decision on the production orientation. *(Started, #25: QL-820NWB 62 mm continuous done,
   `H-LLM` approved for it, margin side derived from the shared DK mechanics; QL-700 open;
