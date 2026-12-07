@@ -756,7 +756,8 @@ Approved by the maintainer before implementation as normative requirements (2026
 
 ### Brother raster encoding and orientation diagnostics (decision 50)
 
-Adopted (maintainer decision, 2026-12-05). Amended by decision 51 (`M 00`).
+Adopted (maintainer decision, 2026-12-05). Amended by decision 51 (`M 00`) and decision 52
+(model-specific cutter commands, orientation default).
 
 - **Layering.** `commands` returns the bytes of single commands and knows no model; `raster`
   packs one logical row into one full-head line; `job` decides which commands a model's job
@@ -802,6 +803,33 @@ Adopted in issue #25, before the first physical print.
   (V6 job data). Where it does, `M 00` follows `ESC i d`, the reference's control-code order.
 - **Not changed.** Compression is still never selected; QL-700 jobs are byte-identical to
   before.
+
+### Model-specific command generation (decision 52)
+
+Introduced in issue #31; subject to maintainer review of its pull request.
+
+- **Commands per model.** `job` sends a command only where the model's reference defines it,
+  as recorded in `RasterCommandSet`; nothing is sent just to match an official driver's bytes
+  (D27-NOREDUNDANT). `ESC i M` goes to every model. `ESC i A` is not defined for QL-550 and
+  QL-650TD, and `ESC i K` is not defined for QL-550 (V6 p.5, p.20-21).
+- **Settings, not commands, are validated.** `CutterSettings` states the requested behaviour.
+  A missing command is left out when the behaviour does not need it: auto cut after every label
+  needs no `ESC i A` (1 is its documented default), and on a single page it also gives the cut
+  at the end, so it needs no `ESC i K` [D]. A setting that would need a missing command (any
+  other interval, or a cut at end without auto cut on QL-550) raises
+  `UnsupportedCapabilityError` with `UNSUPPORTED`. Nothing requested is dropped. Physical
+  behaviour stays BR-HW05; QL-650TD cut at end is not available on early firmware, which the
+  encoder cannot detect.
+- **Orientation default.** `RasterJobSettings.orientation` may be `None`, which applies
+  `BrotherModel.raster_orientation`: `H-RLM` on every implemented model (D27-ORI). Callers such
+  as Tusj need not know it. An explicit hypothesis overrides it for the BR-HW01 diagnostics. A
+  model without a catalogued rule needs an explicit one. This amends decision 50's "no
+  default"; the packing functions in `raster` still take an explicit orientation.
+- **Non-destructive feed.** The continuous margin is only the `ESC i d` value. It never adds,
+  removes or changes raster lines or the `ESC i z` line count, and values outside the model's
+  documented range are rejected, not clamped (D27-NOFEED, D27-NOPAD).
+- **Compatibility.** Existing calls keep working: every job that encoded before encodes to the
+  same bytes. QL-550 jobs and QL-650TD auto cut are new.
 
 ## Open questions
 

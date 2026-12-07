@@ -22,7 +22,8 @@ What is tested:
    layout of all 12 models; ``H-LLM`` only on the symmetric ones, where the two are
    byte-identical.
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
-   raster line, as the drivers' "no-cut" and "feed-10mm" profiles do.
+   raster line, as the drivers' "no-cut" and "feed-10mm" profiles do, on every model that has
+   the observation (QL-550 since issue #31).
 6. The catalogue and the review agree: a combination is supported exactly when the model's
    reference identifies the media; its raster geometry is the documented one, or the drivers'
    consistent output where the two differ (D29-OEM), and the documented discrepancies stay on
@@ -103,10 +104,11 @@ DATASET = load()
 EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
 # Issue #29 activated 396 observations: 314 baseline D-NOT-IMPLEMENTED and 37 conflicting
 # baseline observations (D29-OEM), and 45 functional ones. The 10 cross-reference conflicts
-# are deferred: the model's reference does not identify those media.
+# are deferred: the model's reference does not identify those media. Issue #31 activated the
+# 3 QL-550 no-cut observations: the encoder no longer rejects QL-550 jobs.
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 446,
-    Disposition.DEFERRED: 142,
+    Disposition.APPLICABLE: 449,
+    Disposition.DEFERRED: 139,
     Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
@@ -114,10 +116,8 @@ EXPECTED_REASONS = {
     ("baseline", Reason.A_GEOMETRY_OEM): 37,
     ("baseline", Reason.D_UNDOCUMENTED): 10,
     ("baseline", Reason.D_NO_IDENTIFIER): 18,
-    ("functional", Reason.A_RASTER_INVARIANT): 57,
+    ("functional", Reason.A_RASTER_INVARIANT): 60,
     ("functional", Reason.D_COMPRESSION): 21,
-    # QL-550: the encoder rejects its jobs (no ESC i K).
-    ("functional", Reason.D_NOT_IMPLEMENTED): 3,
     ("functional", Reason.D_QUALITY): 36,
     ("functional", Reason.X_MIRROR): 36,
     ("multipage", Reason.D_MULTIPAGE): 54,
@@ -479,11 +479,9 @@ def job_raster_lines(job: bytes, count: int, model: BrotherModel) -> list[bytes]
 
 
 def cutting(model: BrotherModel) -> CutterSettings:
-    """The model's documented cut-after-each-label setting: auto cut every label where
-    ``ESC i A`` is documented, otherwise cut at end only (QL-650TD)."""
-    if model.commands.cut_every:
-        return CUT_EACH_LABEL
-    return CutterSettings(auto_cut=False, cut_at_end=True)
+    """Cut after each label: one setting for every model since issue #31. The encoder omits
+    ``ESC i A`` on QL-550 and QL-650TD and ``ESC i K`` on QL-550, where they are not defined."""
+    return CUT_EACH_LABEL
 
 
 @cache
@@ -521,7 +519,7 @@ ENCODER_CASES = [
 
 @pytest.mark.parametrize("observation", ENCODER_CASES, ids=ident)
 def test_production_encoder_reproduces_observed_geometry(observation: BaselineObservation) -> None:
-    # End to end through the job encoder (continuous media only, as implemented in #23).
+    # End to end through the job encoder (continuous media only), on all 12 models (#31).
     prepared = prepared_probe(observation)
     model = prepared.combination.model
     for name in consistent_hypotheses(observation):
@@ -531,6 +529,11 @@ def test_production_encoder_reproduces_observed_geometry(observation: BaselineOb
         job = encode_prepared_image(prepared, settings)
         lines = job_raster_lines(job, prepared.length_dots, model)
         assert raster_metrics(lines) == observed_metrics(observation)
+    # Without a hypothesis the encoder applies the model's catalogued rule, H-RLM (D27-ORI).
+    default = RasterJobSettings(cutter=cutting(model), printer_recovery=True)
+    job = encode_prepared_image(prepared, default)
+    lines = job_raster_lines(job, prepared.length_dots, model)
+    assert raster_metrics(lines) == observed_metrics(observation)
 
 
 @pytest.mark.parametrize("observation", GEOMETRY_CASES, ids=ident)

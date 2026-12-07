@@ -290,7 +290,7 @@ item is reported as unsupported or unknown (D4-CONF).
 | BR-Q04 | `62red` on QL-800/810W/820NWB | BR-HW04 |
 | BR-Q05 | Disposition rule for undocumented model + media pairs | **Decided (D7-Q05)**. Per-pair dispositions with all 28 media identifiers are implemented for QL-700 and QL-820NWB (#19) and the 10 other black-box models (#29) |
 | BR-C26 | 103 mm on QL-1050/1060N | A Brother document that identifies 103 mm media for the V6-1296 models. BR-C22 to BR-C25 are resolved by D29-OEM ([models-and-media.md §9.4](models-and-media.md#94-raster-geometry-from-the-driver-output)) |
-| Encoder (#23) | Jobs for QL-550 (V6 defines no `ESC i K`, so the cut-at-end setting cannot be made explicit and every job is rejected) and auto cut on QL-650TD (no `ESC i A`; only cut at end can be requested). Recorded in #29 for subsequent encoder work | An encoder decision on how to frame jobs where these commands are undocumented |
+| ~~Encoder (#23)~~ | ~~Jobs for QL-550 (no `ESC i K`) and auto cut on QL-650TD (no `ESC i A`)~~. **Resolved in #31** (architecture decision 52): a command the reference does not define is not sent; auto cut after every label needs neither, other intervals and QL-550 cut-at-end-only are rejected | None. What the cutter physically does stays BR-HW05; QL-650TD cut at end on early firmware is not detectable |
 
 ### 7.3 Hardware verification requirements
 

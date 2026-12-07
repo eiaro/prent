@@ -347,15 +347,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     subsequent encoder work.
   - Documentation: models-and-media.md §9 (catalogue, evidence per property, unresolved
     geometry), blackbox-reference.md §12 and §13.
+- Model-specific Brother QL command generation and cutter control (issue #31, architecture
+  decision 52): single-page, uncompressed continuous-media jobs encode on all 12 catalogued
+  models.
+  - Cutter commands follow each model's reference: `ESC i M` on every model, `ESC i A` and
+    `ESC i K` only where defined. Auto cut after every label is encoded on QL-550 and QL-650TD
+    without `ESC i A`; QL-550 needs no `ESC i K` for it. A requested interval other than 1
+    without `ESC i A`, or a cut at end without auto cut on QL-550, raises
+    `UnsupportedCapabilityError` (`UNSUPPORTED`).
+  - `RasterJobSettings.orientation` is optional: `None` applies the model's catalogued rule,
+    `H-RLM` (D27-ORI). An explicit hypothesis still overrides it.
+  - The feed margin is tested as non-destructive on all 12 models: it changes only `ESC i d`,
+    never a raster line or the `ESC i z` line count, and out-of-range values are rejected,
+    never clamped (D27-NOFEED).
+  - Black-box review: the 3 QL-550 `no-cut` observations are activated (449 applicable,
+    139 deferred, 36 excluded); the end-to-end encoder test covers 234 continuous
+    observations, up from 216, and also checks the default orientation.
 
 ### Changed
 
+- Brother QL job encoding (issue #31): QL-550 jobs are no longer rejected, and QL-650TD
+  accepts `CUT_EACH_LABEL`. Every job that encoded before encodes to the same bytes.
 - Brother QL raster orientation decided (D27-ORI, issue #27): `H-RLM` is the implementation
   rule, with the official drivers' raster output as the reference, on the evidence of 311
   consistent asymmetric black-box observations. It supersedes the margin letter of D25-ORI and
   its mechanical deduction (D25-MECH); the 62 mm QL-820NWB prints are consistent with it.
   Physical prints are ordinary integration tests, not an approval gate. No runtime code
-  changes: the encoder still takes an explicit orientation.
+  changes: the encoder still takes an explicit orientation. *(Issue #31: the encoder applies
+  the catalogued rule when none is given.)*
 - Brother QL raster jobs for QL-820NWB now select no compression explicitly (`M 00`, after
   `ESC i d`), because the reference documents no default compression mode and does not say that
   `ESC @` resets it (P25-CMP, issue #25). `RasterCommandSet` gains

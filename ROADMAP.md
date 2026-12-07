@@ -94,11 +94,12 @@ implemented and tested with a fake PyUSB (issue #17).
 
 The model and media registry is implemented as data for QL-700 and QL-820NWB with the media
 `12`, `29`, `38`, `50`, `54`, `62` and `62x29` (issue #19), and extended to the 12 models of the
-black-box reference dataset with 25 media and 233 supported combinations (issue #29). Encoder
-follow-up: jobs for QL-550 (no `ESC i K`) and auto cut on QL-650TD (no `ESC i A`). Monochrome image preparation and
+black-box reference dataset with 25 media and 233 supported combinations (issue #29). Monochrome image preparation and
 Brother geometry validation and padding are implemented (issue #21). Uncompressed single-page
 raster encoding for continuous media, with explicit orientation hypotheses and BR-HW01
-diagnostic payloads, is implemented (issue #23). No driver is registered yet.
+diagnostic payloads, is implemented (issue #23), and covers all 12 catalogued models with
+model-specific cutter commands and the catalogued `H-RLM` orientation (issue #31). No driver is
+registered yet.
 
 - Model profiles and media tables for the models confirmed in M1. *(Initial scope done, #19:
   two models, seven monochrome media, a status for all 47 compatibility identifiers and

@@ -23,8 +23,9 @@ verified Brother behaviour.
 Decision D27-ORI (issue #27) settles the three questions for the 12 models whose official
 driver output was observed: ``H-RLM`` reproduces that output and is the implementation rule.
 The catalogue records it per model as
-:attr:`~prent.drivers.brother_ql_raster.models.BrotherModel.raster_orientation` (issue #29);
-callers still pass it explicitly.
+:attr:`~prent.drivers.brother_ql_raster.models.BrotherModel.raster_orientation` (issue #29),
+and the job encoder applies it unless a hypothesis is named (issue #31). The packing functions
+here still take one explicitly.
 
 Positions on a line are counted from the first data byte: position *p* is in byte ``p // 8``,
 at bit ``0x80 >> (p % 8)`` (MSB first) or ``1 << (p % 8)`` (LSB first).
