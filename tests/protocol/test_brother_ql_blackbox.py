@@ -35,6 +35,10 @@ What is tested:
    consistent output where the two differ (D29-OEM), and the documented discrepancies stay on
    record; pages the reference does not identify stay unknown; every supported combination of
    every model is covered by an applicable observation of that model's driver.
+8. Multi-page jobs and copies (issue #37): for every multi-page observation of all 12 models,
+   Prent's job for the labels and copies the sequence implies (A4) has exactly the observed page
+   sequence, one page per label requested, ``0C`` between pages, ``1A`` at the end and n9 0 then
+   1, on continuous and die-cut media, uncompressed and, where documented, compressed.
 
 Deferred and excluded observations are only accounted for (2); they test nothing Prent does.
 No test needs CUPS, a driver, a capture or a printer.
@@ -74,6 +78,7 @@ from brother_ql_blackbox import (
     Observation,
     Placement,
     Reason,
+    copy_expansion,
     discrepancies,
     documented_pins,
     fixture_sha256,
@@ -82,6 +87,7 @@ from brother_ql_blackbox import (
     placement,
     review,
 )
+from brother_ql_job_parser import parse_job
 from packbits_decoder import decode_raster_section
 from PIL import Image
 
@@ -97,6 +103,7 @@ from prent.drivers.brother_ql_raster import (
     RasterJobSettings,
     RasterOrientation,
     encode_prepared_image,
+    encode_prepared_images,
     get_model,
     list_models,
     media_support,
@@ -115,10 +122,10 @@ EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
 # baseline observations (D29-OEM), and 45 functional ones. The 10 cross-reference conflicts
 # are deferred: the model's reference does not identify those media. Issue #31 activated the
 # 3 QL-550 no-cut observations: the encoder no longer rejects QL-550 jobs. Issue #33 activated
-# the 21 compressed observations.
+# the 21 compressed observations. Issue #37 activated the 54 multipage observations.
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 470,
-    Disposition.DEFERRED: 118,
+    Disposition.APPLICABLE: 524,
+    Disposition.DEFERRED: 64,
     Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
@@ -130,7 +137,7 @@ EXPECTED_REASONS = {
     ("functional", Reason.A_COMPRESSION): 21,
     ("functional", Reason.D_QUALITY): 36,
     ("functional", Reason.X_MIRROR): 36,
-    ("multipage", Reason.D_MULTIPAGE): 54,
+    ("multipage", Reason.A_MULTIPAGE): 54,
 }
 
 # Every (model, laboratory media) pair whose driver output differs from the documentation, and
@@ -766,3 +773,91 @@ def test_every_supported_combination_is_observed(model: str) -> None:
     }
     supported = {m for m in ALL_MEDIA if media_support(model, m) is Support.SUPPORTED}
     assert supported == applicable
+
+
+# ---------------------------------------------------------------------------------------------
+# 8. Multi-page jobs and copies (issue #37)
+# ---------------------------------------------------------------------------------------------
+
+MULTIPAGE_CASES = [o for o in DATASET.multipage if review(o).reasons == (Reason.A_MULTIPAGE,)]
+
+
+@pytest.mark.parametrize(
+    ("sequence", "expansion"),
+    [
+        ("A", (1, 1)),
+        ("ABC", (3, 1)),
+        ("AAA", (1, 3)),
+        ("AABBCC", (3, 2)),
+        ("ABCABC", None),  # collated: not D27-COPY's order
+        ("AABC", None),  # unequal copies
+        ("ABA", None),  # a label after another has begun
+        ("", None),
+    ],
+)
+def test_copy_expansion_rule(sequence: str, expansion: tuple[int, int] | None) -> None:
+    assert copy_expansion(sequence) == expansion
+
+
+def test_multipage_cases_are_the_reviewed_ones() -> None:
+    # All 54 exported sequences are D27-COPY's label-major order; none is excluded.
+    assert len(MULTIPAGE_CASES) == len(DATASET.multipage) == 54
+    assert {o.model for o in MULTIPAGE_CASES} == IMPLEMENTED_MODELS
+    expansions = Counter(copy_expansion(o.observed_sequence) for o in MULTIPAGE_CASES)
+    assert expansions == {(3, 1): 45, (1, 3): 4, (3, 2): 5}
+
+
+def multipage_label(width: int, length: int, mark: int) -> Image.Image:
+    """An independent input for label *mark*: a black block whose column and length depend on
+    the mark, so that no two labels share a raster line."""
+    image = Image.new("1", (width, length), 1)
+    image.paste(0, (8 * mark, 0, 8 * mark + 40, 12 + 4 * mark))
+    return image
+
+
+def page_sequence(data: bytes, labels: dict[tuple[bytes, ...], str], line_bytes: int) -> str:
+    job = parse_job(data, line_bytes)
+    pages = job.pages
+    assert [page.page_flag for page in pages] == [0] + [1] * (len(pages) - 1)
+    assert all(page.line_count == len(page.lines) for page in pages)
+    return "".join(labels[page.lines] for page in pages)
+
+
+@pytest.mark.parametrize("observation", MULTIPAGE_CASES, ids=ident)
+def test_prent_reproduces_the_observed_page_sequence(observation: Observation) -> None:
+    """The case's input is not exported (A4): the labels and copies are those the sequence
+    implies. The media is not exported either, so continuous 62 mm and die-cut 62x29, which
+    every model supports, are both encoded."""
+    assert not isinstance(observation, (BaselineObservation, FunctionalObservation))
+    sequence = observation.observed_sequence
+    expansion = copy_expansion(sequence)
+    assert expansion is not None
+    count, copies = expansion
+    modes = [CompressionMode.DISABLED]
+    if observation.model in COMPRESSION_DOCUMENTED:
+        modes.append(CompressionMode.REQUIRED)
+    for media in ("62", "62x29"):
+        combination = resolve(observation.model, media)
+        model = combination.model
+        area = combination.printable_area
+        length = area.length_dots or model.capabilities.min_length_dots
+        prepared = [
+            prepare_image(multipage_label(area.width_dots, length, mark), combination)
+            for mark in range(count)
+        ]
+        for mode in modes:
+            settings = RasterJobSettings(
+                cutter=cutting(model), printer_recovery=True, compression=mode
+            )
+            # Each label's own single-page raster identifies it in the multi-page job.
+            labels = {
+                parse_job(encode_prepared_image(image, settings), model.family.raster_line_bytes)
+                .pages[0]
+                .lines: letter
+                for image, letter in zip(prepared, "ABC", strict=False)
+            }
+            assert len(labels) == count
+            data = encode_prepared_images(prepared, settings, copies=copies)
+            observed = page_sequence(data, labels, model.family.raster_line_bytes)
+            assert observed == sequence
+            assert len(observed) == count * copies

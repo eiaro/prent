@@ -159,8 +159,10 @@ deferred, or conflicting where the documentation contradicts them.
 | `D-UNDOCUMENTED` | deferred | Page not documented for the model: its reference does not identify the media, whatever its geometry (D29-OEM, D27-NOINFER). Until #29 such a page was conflicting where it contradicted the other same-width reference (`-XREF`) |
 | ~~`D-COMPRESSION`~~ | ~~deferred~~ | TIFF compression, until issue #33: Prent never compressed (P25-CMP). No observation has it since #33 (§15) |
 | `D-QUALITY` | deferred | Print-quality priority: not implemented |
-| `D-MULTIPAGE` | deferred | Multi-page and copies: Prent encodes single pages only |
+| `A-MULTIPAGE` | applicable | Multi-page and copies (issue #37): Prent's job for the labels and copies the sequence implies has exactly the observed page sequence (§17) |
+| `D-MULTIPAGE` | deferred | Multi-page and copies, until issue #37: Prent encoded single pages only. Kept for a model whose jobs the encoder rejects; no observation has it since #37 |
 | `X-MIRROR` | excluded | Mirror printing: an image transformation, not a printer function (§8) |
+| `X-COPY-EXPANSION` | excluded | A page sequence that is not D27-COPY's label-major expansion (for example a collated `ABCABC`): driver copy expansion is not reproduced. No exported observation has it (§17) |
 
 A deferred or conflicting page that no reference documents for the model is still an
 **unknown** combination (D7-Q05). [B] never makes a combination supported.
@@ -168,8 +170,8 @@ A deferred or conflicting page that no reference documents for the model is stil
 ### 5.1 Totals (all 624)
 
 After issue #29 and D29-OEM (§13). Issue #31 (§14) and issue #33 (§15) moved 3 and 21
-functional observations to applicable: the current totals are 470 applicable, 0 conflicting,
-118 deferred and 36 excluded.
+functional observations to applicable, and issue #37 (§17) the 54 multipage observations: the
+current totals are 524 applicable, 0 conflicting, 64 deferred and 36 excluded.
 
 | Disposition | Baseline | Functional | Multipage | Total |
 |---|---|---|---|---|
@@ -357,10 +359,10 @@ not evidence about the hardware (D27-NOINFER), so BR-C13 stays open.
 | `M05` | `ABC` | all 12 | 12 |
 | `M06` | `AABBCC` | QL-700, QL-1050, QL-1060N, QL-1100, QL-1110NWB | 5 |
 
-All 54 are deferred: Prent encodes single pages only. What each case submits is not exported
-(V-4), and a case that is missing for a driver set may be one of the 27 characterized
-deviations, which are not exported either. The sequences constrain no Prent behaviour until
-multi-page encoding exists. Copies then follow D27-COPY, not the drivers' expansion.
+Until issue #37 all 54 were deferred: Prent encoded single pages only. What each case submits
+is not exported (V-4), and a case that is missing for a driver set may be one of the 27
+characterized deviations, which are not exported either. Since issue #37 all 54 are applicable
+(§17): every exported sequence is D27-COPY's label-major order, which Prent encodes.
 
 ## 9. Design decisions given with issue #27
 
@@ -417,6 +419,7 @@ Still open:
 | `test_implementation_rule_reproduces_the_drivers` (389 cases) | D27-ORI on all 12 models: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
 | `test_catalogued_orientation_reproduces_the_drivers` (389 cases) | Each model's catalogued `raster_orientation` is `H-RLM` and reproduces its driver's output |
 | `test_option_changes_control_codes_only` (60 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
+| `test_copy_expansion_rule` (8), `test_multipage_cases_are_the_reviewed_ones`, `test_prent_reproduces_the_observed_page_sequence` (54 cases) | Since #37: the review rule for page sequences; the 54 multipage observations of all 12 models; Prent's job for the implied labels and copies has the observed page sequence (§17) |
 | `test_catalogue_implements_exactly_the_dataset_models`, `test_supported_exactly_where_the_review_finds_it_implemented` (12), `test_driver_geometry_is_used_only_where_the_documentation_differs`, `test_pages_the_reference_does_not_identify_stay_unknown` (6), `test_every_supported_combination_is_observed` (12) | The catalogue and the review agree (§13): supported exactly when the model's reference identifies the media; driver geometry used exactly for the documented media that differ; pages the reference does not identify stay unknown; every supported combination covered by the model's own driver output |
 
 The tests encode Prent's own input images; they never compare a fixture value with itself.
@@ -577,3 +580,41 @@ checked), and are not regression-tested against a fixture. Prent's values are ty
 QL-1050/1060N captures confirm the protocol value only: V6 does not identify 103 mm media, so
 those combinations stay unknown (BR-C26, unchanged).
 The other die-cut control codes (P35-DIE) come from the references.
+
+## 17. Multi-page jobs and copies (issue #37)
+
+*2026-12-07.* The encoder encodes several labels and copies as one multi-page job (architecture
+decision 55, P37-PAGE). The dataset is unchanged and keeps `review_required: true`.
+
+Newly applicable observations (54):
+
+| From | To | Cases | Sequence | Models | Count |
+|---|---|---|---|---|---|
+| `D-MULTIPAGE` | `A-MULTIPAGE` | `M02`, `M03`, `M04`, `M05` | `ABC` | per §8.2 | 45 |
+| `D-MULTIPAGE` | `A-MULTIPAGE` | `M01` | `AAA` | QL-550, QL-570, QL-580N, QL-650TD | 4 |
+| `D-MULTIPAGE` | `A-MULTIPAGE` | `M06` | `AABBCC` | QL-700, QL-1050, QL-1060N, QL-1100, QL-1110NWB | 5 |
+
+Totals: 524 applicable, 0 conflicting, 64 deferred, 36 excluded. The remaining deferred
+observations are `D-UNDOCUMENTED` 10, `D-NO-IDENTIFIER` 18 and `D-QUALITY` 36.
+
+**What is checked.** The observations record the page sequence only: not the input, page count
+or copy count (V-4), and not the media. The review reads a sequence as labels and copies (A4):
+the distinct letters are the labels and the length of their equal runs the copies, so `ABC` is
+three labels with one copy, `AAA` one label with three copies and `AABBCC` three labels with two
+copies (`copy_expansion()`). A sequence that is not such an expansion would be excluded
+(`X-COPY-EXPANSION`, D27-COPY); none is. `test_prent_reproduces_the_observed_page_sequence`
+prepares independent, distinct label images, encodes them with `encode_prepared_images` and
+the implied copies on 62 mm continuous and `62x29` die-cut media, uncompressed and, on the seven
+models that document it, compressed, splits the job with an independent parser
+(`tests/support/brother_ql_job_parser.py`) and identifies each page by its label's single-page
+raster. The page sequence must equal the observed one, with n9 0 on the first page and 1 on the
+others, `0C` between pages, `1A` at the end and each page's line count equal to its lines.
+
+**What is not checked.** The fixture holds no control codes, so Prent's per-page commands are
+not compared with the drivers'; they follow the references (raster-protocol.md §1, §8, §9).
+The maintainer reported with the issue #37 assignment that the laboratory's multi-page captures
+end intermediate pages with `0C` and the last with `1A`, with n9 0 on the first page and 1 on
+later ones [B], which is the framing Prent sends; that report is not in the fixture and not
+tested against it. Of the 69 multi-page and copy captures, the 15 not exported as conformant
+observations are not used. Copy order follows D27-COPY, which happens to match every exported driver
+sequence; a driver's copy expansion is never the reason for Prent's.

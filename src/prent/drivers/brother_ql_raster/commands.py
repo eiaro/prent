@@ -7,10 +7,10 @@ deterministic, performs no I/O and returns immutable ``bytes``.
 
 Byte values come from Brother's raster references as summarised in
 ``docs/protocols/brother/raster-protocol.md`` §1.2, §2, §3 and §6 (``BRO-QL-V6`` §5 p.19-24;
-``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of a single-colour, single-page job are
-provided: ``M`` selects no compression or TIFF (PackBits, issue #33), and ``Z`` sends a blank
-line in TIFF mode. There is no two-colour (``w``), page-break (``0C``), status-request or
-baud-rate primitive. Nothing here is verified on hardware.
+``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of single-colour jobs are provided:
+``M`` selects no compression or TIFF (PackBits, issue #33), ``Z`` sends a blank line in TIFF
+mode, and ``0C`` ends a page that is not the last (issue #37). There is no two-colour (``w``),
+status-request or baud-rate primitive. Nothing here is verified on hardware.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ __all__ = [
     "invalidate",
     "margin",
     "print_information",
+    "print_page",
     "print_with_feeding",
     "raster_graphics",
     "select_no_compression",
@@ -191,6 +192,11 @@ def zero_raster_graphics() -> bytes:
     TIFF compression mode: send it only after ``M 02``.
     """
     return b"Z"
+
+
+def print_page() -> bytes:
+    """``0C``: print the page and end it; sent after every page except the last (§1, §8)."""
+    return b""
 
 
 def print_with_feeding() -> bytes:

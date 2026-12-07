@@ -628,6 +628,7 @@ class Reason(enum.StrEnum):
     A_GEOMETRY_OEM = "A-GEOMETRY-OEM"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
     A_COMPRESSION = "A-COMPRESSION"
+    A_MULTIPAGE = "A-MULTIPAGE"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
     C_PINS_XREF = "C-PINS-XREF"
@@ -638,6 +639,7 @@ class Reason(enum.StrEnum):
     D_QUALITY = "D-QUALITY"
     D_MULTIPAGE = "D-MULTIPAGE"
     X_MIRROR = "X-MIRROR"
+    X_COPY_EXPANSION = "X-COPY-EXPANSION"
 
 
 _CONFLICT_REASONS = frozenset(
@@ -657,7 +659,7 @@ def review(observation: Observation) -> Review:
         return _review_baseline(observation)
     if isinstance(observation, FunctionalObservation):
         return _review_functional(observation)
-    return Review(Disposition.DEFERRED, (Reason.D_MULTIPAGE,))
+    return _review_multipage(observation)
 
 
 def cross_reference_pins(observation: BaselineObservation) -> Pins | None:
@@ -731,6 +733,35 @@ def _review_functional(observation: FunctionalObservation) -> Review:
     if encodable:
         return Review(Disposition.APPLICABLE, (Reason.A_RASTER_INVARIANT,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))
+
+
+def copy_expansion(sequence: str) -> tuple[int, int] | None:
+    """``(labels, copies)`` if *sequence* is D27-COPY's expansion of distinct labels: each
+    label's copies consecutive, every label the same number of times, no label after another
+    has begun (``AABBCC`` is 3 labels with 2 copies). ``None`` for any other order, such as a
+    collated ``ABCABC``, which Prent does not reproduce (issue #37)."""
+    runs: list[tuple[str, int]] = []
+    for page in sequence:
+        if runs and runs[-1][0] == page:
+            runs[-1] = (page, runs[-1][1] + 1)
+        else:
+            runs.append((page, 1))
+    labels = [label for label, _ in runs]
+    counts = {count for _, count in runs}
+    if not runs or len(set(labels)) != len(labels) or len(counts) != 1:
+        return None
+    return len(runs), counts.pop()
+
+
+def _review_multipage(observation: MultipageObservation) -> Review:
+    # The export records the page sequence only (V-4): what each case submits is inferred from
+    # it (A4). Applicable where Prent encodes jobs for the model and the sequence is the
+    # label-major expansion Prent produces (D27-COPY, issue #37).
+    if observation.model in ENCODER_REJECTS:
+        return Review(Disposition.DEFERRED, (Reason.D_MULTIPAGE,))
+    if copy_expansion(observation.observed_sequence) is None:
+        return Review(Disposition.EXCLUDED, (Reason.X_COPY_EXPANSION,))
+    return Review(Disposition.APPLICABLE, (Reason.A_MULTIPAGE,))
 
 
 def is_conflict(reason: Reason) -> bool:

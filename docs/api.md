@@ -677,11 +677,13 @@ QL-700 with `62x29` is prepared and, since issue #35, encoded like any other die
 
 Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues
 [#23](https://github.com/eiaro/prent/issues/23), [#31](https://github.com/eiaro/prent/issues/31)
-[#33](https://github.com/eiaro/prent/issues/33) and [#35](https://github.com/eiaro/prent/issues/35),
-architecture decisions 50 to 54). The encoder turns a `PreparedImage` into the complete bytes
-of one single-page raster job on continuous media for all 12 catalogued models, and on die-cut
-and round media for all 12 ([below](#die-cut-and-round-labels-issue-35)),
-uncompressed or, where the model documents it, PackBits-compressed. It performs no I/O and opens no transport. Values come from
+[#33](https://github.com/eiaro/prent/issues/33), [#35](https://github.com/eiaro/prent/issues/35)
+and [#37](https://github.com/eiaro/prent/issues/37), architecture decisions 50 to 55). The
+encoder turns a `PreparedImage` into the complete bytes of one single-page raster job on
+continuous media for all 12 catalogued models, and on die-cut and round media for all 12
+([below](#die-cut-and-round-labels-issue-35)), uncompressed or, where the model documents it,
+PackBits-compressed. Several labels and copies encode as one multi-page job
+([below](#multi-page-jobs-and-copies-issue-37)). It performs no I/O and opens no transport. Values come from
 [raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
 listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
 (issue #23 provisional choices).
@@ -737,6 +739,8 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 |---|---|---|
 | `encode_prepared_image(prepared, settings)` | function | The complete job for a `PreparedImage` |
 | `encode_raster_job(combination, rows, settings)` | function | The same for logical rows that already have the prepared geometry; the diagnostics use it. It never pads |
+| `encode_prepared_images(prepared, settings, *, copies=1)` | function | One multi-page job for a sequence of `PreparedImage` of one model and media, `copies` of each (issue #37) |
+| `encode_raster_labels(combination, labels, settings, *, copies=1)` | function | The same for labels given as logical rows (issue #37) |
 | `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31), `margin_dots` (`None`: the model's documented value for the media: 35, the continuous minimum, or 0 on die-cut and round media) and `compression` (a `CompressionMode`, `DISABLED` by default; added in #33) |
 | `CutterSettings` | frozen dataclass | The requested cutter behaviour: `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end`. The encoder sends only the commands the model defines (below) |
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
@@ -800,9 +804,9 @@ Rejected before any byte is produced:
 | Rows not of the printable width, or fewer than the minimum / more than the maximum length; on die-cut and round media, any length other than the printable length | `ImageValidationError` (the encoder never pads or crops) |
 | Missing cutter or recovery choice, or a mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
 
-Not implemented, and not offered as options: two-colour output, 600 dpi mode, multi-page jobs
-and copies. Encoding is deterministic: identical inputs
-give identical bytes. No `PreparedJob` is built and no driver is registered.
+Not implemented, and not offered as options: two-colour output and 600 dpi mode. Encoding is
+deterministic: identical inputs give identical bytes. No `PreparedJob` is built and no driver
+is registered.
 
 ### Die-cut and round labels (issue #35)
 
@@ -829,6 +833,52 @@ Encoded on all 12 catalogued models, for every die-cut and round media the catal
 (D35-FEED). The image must already be the
 label's printable width and length: nothing is scaled, cropped, padded or masked, and round
 labels are encoded as the square printable area the catalogue gives.
+
+### Multi-page jobs and copies (issue #37)
+
+`encode_prepared_images(prepared, settings, *, copies=1)` and
+`encode_raster_labels(combination, labels, settings, *, copies=1)` encode several labels, each
+`copies` times, as one job (architecture decision 55; P37-PAGE;
+[raster-protocol.md §1, §8](protocols/brother/raster-protocol.md#8-multi-page-jobs-and-copies)):
+
+```python
+from prent.drivers.brother_ql_raster import encode_prepared_images
+
+data = encode_prepared_images([label_a, label_b, label_c], settings, copies=2)
+# 6 pages: A A B B C C; nothing is sent
+```
+
+| Part | Sent |
+|---|---|
+| Invalidate, `ESC @` | once per job |
+| Control codes | on every page, the same as a single-page job of the model; `ESC i z` n9 is `00` on the first page and `01` on every later page, with the page's own line count |
+| Raster lines | the label's lines; a copy reuses its label's bytes |
+| End of page | `0C` after every page except the last; `1A` after the last |
+
+- **Order.** Label order, each label's copies consecutive: labels A, B, C with two copies are
+  `AABBCC`, as every multi-page capture of the official drivers shows. The number of pages is
+  always `len(labels) * copies`. No native copy command is sent: no reference defines one.
+- **Reuse.** Each label is rasterized and packed (and compressed) once, whatever `copies` is; a
+  label listed more than once is also packed once.
+- **Media.** Every label must have the same model and media (`ResolvedCombination`); mixed
+  media are rejected. Continuous labels may differ in length; die-cut and round labels must
+  each be the printable length.
+- **Cutter.** The cutter commands go on every page. `ESC i A n` counts the pages of the whole
+  expanded job, copies included. What the model's commands cannot carry is rejected, as for one
+  page. Physical cut behaviour across pages is BR-HW05.
+- **Validation.** Everything is checked, and every line packed, before the bytes are assembled:
+  an invalid label anywhere rejects the whole job.
+- **Compatibility.** One label with one copy gives exactly the bytes of
+  `encode_prepared_image` and `encode_raster_job`.
+
+| Case | Error |
+|---|---|
+| `copies` not an int, or less than 1 | `InvalidPrintOptionsError` |
+| An empty label list, or not a sequence | `ConfigurationError` |
+| Labels of different models or media | `ConfigurationError` |
+| A label of the wrong length or width | `ImageValidationError`, naming the label's index |
+
+Whether a whole multi-page job may be written over USB in one burst is BR-Q11 (BR-HW06).
 
 ### Compression (`compression`, issue #33)
 
@@ -959,9 +1009,9 @@ PrentError                        .submission is always NOT_STARTED for the clas
   prints are integration tests. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
-- **Raster encoding scope.** One page, one copy, 300 × 300 dpi, black only. No die-cut job is
-  verified on hardware (BR-HW10, an integration test). No two-colour, high-resolution or multi-page
-  encoding. PackBits compression only on the seven models that document it, and not verified on
+- **Raster encoding scope.** 300 × 300 dpi, black only, one model and media per job. No
+  die-cut or multi-page job is verified on hardware (BR-HW10, BR-HW05, BR-HW06). No two-colour or
+  high-resolution encoding. PackBits compression only on the seven models that document it, and not verified on
   hardware (BR-HW11). The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device
   file, tested with operating-system doubles and a local named pipe, and USB, tested with a
@@ -1067,9 +1117,9 @@ with a printer or the `usblp` driver.
 | TC-IM-11 | Transparency composited over opaque white with `Image.alpha_composite` | Implemented; tested for all 256 alpha levels and palette, `LA`, `RGBA` and transparency-key inputs | — |
 | TC-IM-12 | `Threshold.from_luminance(180)`: *L* ≤ 179 black, *L* ≥ 180 white | Implemented; tested on every grey level, a 696-dot gradient and colours | Tusj passes it |
 | TC-PK-03 | `prent[image]` requires `pillow>=10.4.0`; CI runs the image tests against the wheel with Pillow 10.4.0 | Implemented and tested | — |
-| TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job | Option implemented; single submission contract tested | One-submission encoding |
-| TC-PJ-02 | `CutMode.EACH_LABEL`; Brother `CUT_EACH_LABEL` encodes auto cut, cut every 1 and cut at end where each command is defined (#23, #31) | Option implemented; Brother cutter commands encoded and byte-tested for one page on all 12 models | Mapping `CutMode` in the driver; multi-copy jobs; hardware (BR-HW05) |
-| TC-PJ-05 | Brother `commands`, `raster` and `job` encode an uncompressed single-page job from the documented commands; tests use hand-derived bytes | Implemented and byte-tested under named orientation hypotheses only | BR-HW01 (orientation); compression, multi-page; Brother driver |
+| TC-PJ-01 | `PrintOptions.copies`; one `submit` call per job; Brother `encode_prepared_images(..., copies=n)` encodes *n* copies as *n* pages of one job (#37) | Option implemented; single submission contract tested; copies encoded and tested on all 233 combinations | Mapping `PrintOptions.copies` in the driver; BR-Q11 (USB pacing) |
+| TC-PJ-02 | `CutMode.EACH_LABEL`; Brother `CUT_EACH_LABEL` encodes auto cut, cut every 1 and cut at end where each command is defined (#23, #31), on every page of a multi-copy job (#37) | Option implemented; Brother cutter commands encoded and byte-tested on all 12 models, for one page and for multi-page jobs | Mapping `CutMode` in the driver; hardware (BR-HW05) |
+| TC-PJ-05 | Brother `commands`, `raster` and `job` encode single-page and multi-page jobs from the documented commands, uncompressed or compressed (#23, #33, #37); tests use hand-derived bytes | Implemented and byte-tested | Brother driver |
 | TC-PJ-07 | Brother `NO_CUT` and explicit `CutterSettings` (#23) | Encoded and byte-tested | BR-Q10 / BR-HW05; driver options |
 | TC-IM-13 | Brother `pack_raster_line` places the printable-width image between the documented pin margins, under an explicit `RasterOrientation` hypothesis; diagnostics for BR-HW01 (#23) | Implemented and tested as arithmetic; **orientation not established** | BR-HW01 hardware result and a maintainer decision on the production orientation |
 | TC-PJ-03 | `ModelCapabilities.automatic_cutting`, `require_supported`; rejection before submission | Building blocks tested; contract tested with a fake driver | Brother driver validation |

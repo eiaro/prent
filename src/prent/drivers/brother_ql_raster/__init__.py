@@ -1,4 +1,4 @@
-"""Brother QL raster: catalogue (#19, #29), image preparation (#21), raster encoding (#23-#33).
+"""Brother QL raster: catalogue (#19, #29), image preparation (#21), raster encoding (#23-#37).
 
 This package holds the factual model and media data, the image preparation and the raster job
 encoding that the future ``brother_ql_raster`` driver will use, kept apart from execution,
@@ -19,8 +19,9 @@ which does not exist yet:
   orientation; ``H-RLM`` is the rule for the catalogued models (D27-ORI);
 - :mod:`~prent.drivers.brother_ql_raster.compression`: PackBits compression of raster lines
   (issue #33);
-- :mod:`~prent.drivers.brother_ql_raster.job`: model-specific framing of one single-page job on
-  continuous media, uncompressed or compressed where documented, for all 12 catalogued models;
+- :mod:`~prent.drivers.brother_ql_raster.job`: model-specific framing of single-page and
+  multi-page jobs with copies (issue #37) on continuous, die-cut and round media, uncompressed
+  or compressed where documented, for all 12 catalogued models;
 - :mod:`~prent.drivers.brother_ql_raster.diagnostics`: asymmetric test patterns and
   identified diagnostic payloads for BR-HW01 (not re-exported here).
 
@@ -60,7 +61,9 @@ from prent.drivers.brother_ql_raster.job import (
     CutterSettings,
     RasterJobSettings,
     encode_prepared_image,
+    encode_prepared_images,
     encode_raster_job,
+    encode_raster_labels,
 )
 from prent.drivers.brother_ql_raster.models import (
     BrotherModel,
@@ -103,7 +106,9 @@ __all__ = [
     "ResolvedCombination",
     "Unresolved",
     "encode_prepared_image",
+    "encode_prepared_images",
     "encode_raster_job",
+    "encode_raster_labels",
     "get_media",
     "get_model",
     "list_media",

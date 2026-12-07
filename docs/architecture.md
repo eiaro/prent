@@ -282,6 +282,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Adopted (maintainer decision, 2026-12-05, #23); amended by decision 51 |
 | 53 | PackBits compression (below): `RasterJobSettings.compression` (`CompressionMode`, `DISABLED` by default) resolved against the model's `compression` capability (D4-CMP); `M 02`, per-line PackBits in `compression.py` and `Z` for blank lines; required compression rejected before any byte where support is not `SUPPORTED` | Introduced in issue #33; subject to maintainer review of its pull request |
 | 54 | Die-cut and round label encoding (below): a fixed-length page with `ESC i z` type `0Bh`, width, length and their validity flags, exactly the printable length in lines, and `ESC i d` 0, the only margin accepted; `ESC i z` sizes as the official drivers send them (D35-LEN); all 12 catalogued models (D35-FEED), with a rejection kept for any `Unresolved` die-cut margin; continuous output byte-identical | Introduced in issue #35; subject to maintainer review of its pull request |
+| 55 | Multi-page jobs and copies (below): `encode_prepared_images` and `encode_raster_labels` encode *L* labels with *c* copies as *L* × *c* pages of one job; initialisation once, every page with its own control codes (`ESC i z` n9 0 then 1), `0C` between pages and `1A` at the end; copies are repeated raster data in label-major order (`AABBCC`), each label packed once (D27-COPY); one model and media per job; the cut interval counts expanded pages; single-page output byte-identical | Introduced in issue #37; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -790,7 +791,8 @@ Adopted (maintainer decision, 2026-12-05). Amended by decision 51 (`M 00`) and d
 - **Scope limits as rejections.** Die-cut jobs (QL-700: BR-C07; all die-cut jobs until
   decision 54), non-black media and margins outside the documented range raise before any byte
   is produced. Compression, two-colour,
-  600 dpi and multi-page encoding are not implemented and not offered.
+  600 dpi and multi-page encoding are not implemented and not offered (compression and
+  multi-page jobs were added later: decisions 53 and 55).
 - **No partial driver.** No `PreparedJob` is built with these payloads, no driver is
   registered, and driver contract version 1 is unchanged (decisions 45 and 49).
 
@@ -888,6 +890,38 @@ Introduced in issue #35; subject to maintainer review of its pull request.
 - **Compatibility.** No public name is removed or changed; `RasterJobSettings.margin_dots`
   keeps its type and its continuous meaning. Every continuous job encodes to the same bytes as
   before (the existing hand-typed byte tests are unchanged). Hardware: BR-HW10.
+
+### Multi-page jobs and copies (decision 55)
+
+Introduced in issue #37; subject to maintainer review of its pull request.
+
+- **Framing.** The references repeat control codes, raster data and print command for every
+  page and define no native copy count (raster-protocol.md §1, §8) [M]. The invalidate run and
+  `ESC @` are sent once per job. Every page carries every control code a single-page job of
+  the model sends, in the same order; between pages only `ESC i z` n9 (0 on the first page, 1
+  on later ones) and the line count differ. `0C` ends every page but the last; `1A` ends the
+  last (P37-PAGE).
+- **Copies (D27-COPY).** Copies are repeated pages, never a printer-specific command. A job of
+  *L* labels and *c* copies is *L* × *c* pages in label-major order: each label's copies are
+  consecutive (`AABBCC`), as in all 54 exported driver sequences. Collated orders and driver
+  quirks are not reproduced. One `copies` value applies to every label.
+- **Raster reuse.** Each label is packed and, where chosen, compressed once; its copies reuse
+  the same bytes, and a label listed twice is packed once. `encode_prepared_images` reads each
+  `PreparedImage` once. No cache outlives the call.
+- **Validation.** Settings, copies (an int of at least 1), the label list (non-empty), each
+  label's geometry and every line are checked before the job's bytes are assembled: one invalid
+  label rejects the whole job and nothing is returned. All labels share one
+  `ResolvedCombination`; mixed media or models raise `ConfigurationError`. Continuous labels may
+  differ in length.
+- **Cutter.** The model's cutter commands are sent on every page, unchanged. `ESC i A n` counts
+  pages of the expanded job, copies included. Settings that need a command the model lacks are
+  rejected as for one page; auto cut after every label also cuts after the last label, so
+  QL-550 needs no `ESC i K` for it. Whether a repeated `ESC i A` restarts the printer's count
+  is not documented [U] (BR-HW05).
+- **Compatibility.** `encode_prepared_image` and `encode_raster_job` are unchanged and share
+  the implementation: one label with one copy gives exactly their bytes, checked for all 233
+  supported combinations. `commands.print_page()` (`0C`) is new. No driver is registered;
+  mapping `PrintOptions.copies` and `CutMode` onto these settings is driver work.
 
 ## Open questions
 

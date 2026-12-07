@@ -29,6 +29,7 @@ def test_invalidate_rejects_invalid_counts(count: object) -> None:
 def test_fixed_commands() -> None:
     assert commands.initialize() == bytes.fromhex("1b 40")
     assert commands.switch_to_raster_mode() == bytes.fromhex("1b 69 61 01")
+    assert commands.print_page() == bytes.fromhex("0c")
     assert commands.print_with_feeding() == bytes.fromhex("1a")
 
 
