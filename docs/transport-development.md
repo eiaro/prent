@@ -142,6 +142,29 @@ Write-only transports need not implement `read` at all. A transport whose `readi
 `ReadableTransport` or raises `UnsupportedCapabilityError` (`NOT_STARTED`) when reading is
 `UNSUPPORTED` or `UNKNOWN`.
 
+### Polling (optional, decision 59)
+
+A readable transport may also implement `PollableTransport`: `poll(max_bytes, timeout)` waits
+at most `timeout` seconds (finite and positive, given by the caller instead of the `read`
+timeout) for the first byte, and returns 1 to `max_bytes` bytes, or **`b""` when nothing
+arrived**: a poll that finds nothing is not a failure. Every other rule of `read` applies:
+failures raise with the connection's `submission`, zero-length packets are skipped within the
+wait, polling never transmits job data. Misuse (bad arguments, a closed or unreadable
+transport) raises `ValueError` or `RuntimeError`.
+
+It exists so that a driver can read a printer's messages **between the writes of a job**
+without stalling the job for a whole `read` timeout when the printer has nothing to say
+(issue #47: a Brother QL-700 prints while it receives and reports each page as it ends).
+During a submission the driver polls through `Transmission.poll`, which classifies errors
+with the job's state like `Transmission.read`; `Transmission.can_poll` says whether the
+transport is readable now and implements `poll`. A transport without `poll` stays valid: a
+driver then reads only with `read`, as before. The protocol is single-threaded: reads and
+writes still alternate on one thread (decision 34); no transport becomes thread-safe.
+
+Implemented by `UsbTransport` and `MockTransport`. Not by `TcpTransport`, whose connection
+carries no documented printer status (decision 58), nor by the write-only
+`DeviceFileTransport`.
+
 ### Capabilities
 
 `TransportCapabilities(reading, timeouts)`, each a three-state `Support` defaulting to
@@ -328,6 +351,7 @@ factory = MockTransportFactory(transport)  # inject into the driver under test
 | Scripted and partial reads | `bytes` read steps, returned at most `max_bytes` at a time; an exhausted script times out |
 | Connection failures | `open_failure=MockFailure(error=TransportConnectionError, cause=OSError(...))` |
 | Read and write timeouts | `MockFailure(error=TransportTimeoutError)` as a read or write step |
+| Polling (decision 59) | `poll(max_bytes, timeout)` consumes the same `reads` script; a used-up script, or a `MockFailure(error=TransportTimeoutError)` step, returns `b""` (that step then marks "nothing arrived yet" at its place in the script, for example between two parts of a job). `timeout` is validated, never waited |
 | Confirmed pre-transmission failure | `MockFailure(...)` as a write step (`ambiguous=False`, the default) |
 | Ambiguous transmission failure | `MockFailure(..., ambiguous=True, delivered=0 \| n \| None)`: none, some or all of the call reached the simulated printer |
 | Close failures | `close_failure=MockFailure(...)` |
@@ -552,7 +576,7 @@ with transport:  # enumerates, selects and claims here, not before
 
 | Name | Purpose |
 |---|---|
-| `UsbTransport(address, timeouts=None)` | `ReadableTransport` for one `UsbAddress`; no I/O at construction. Also `address`, `timeouts`, `is_open`, `closed` |
+| `UsbTransport(address, timeouts=None)` | `PollableTransport` (and so `ReadableTransport`) for one `UsbAddress`; no I/O at construction. Also `address`, `timeouts`, `is_open`, `closed` |
 | `usb_transport_factory(address, timeouts)` | `TransportFactory` for `usb://` addresses. Other schemes raise `ConfigurationError` (`NOT_STARTED`) |
 | `prent.transports.usb.MAX_TRANSFER_SIZE` | 16384: the most bytes one `write()` or `read()` transfers |
 
@@ -645,6 +669,7 @@ reads again with the time left. A read never transmits job data.
 | `connect` | Timeout of PyUSB's string-descriptor and `SET_INTERFACE` requests during `open()`, and checked once `open()` has done its work: an `open()` that took longer releases everything and raises `TransportTimeoutError` (`NOT_STARTED`). Enumeration, kernel-driver calls and claiming are not interrupted |
 | `write` | Timeout of the one bulk transfer of each `write()` |
 | `read` | One deadline per `read()`, shared by the transfers it makes, each given the time left |
+| `poll` *timeout* | The same, with the caller's `timeout` instead of `read`; a PyUSB timeout or the deadline returns `b""` (decision 59) |
 
 Seconds are converted to whole milliseconds rounded **up**, at least 1: PyUSB treats 0 as "wait
 forever", so a positive limit never becomes 0. `capabilities.timeouts` is **`UNSUPPORTED`**:
@@ -671,6 +696,7 @@ the operating system's `errno`; `USBTimeoutError` is its timeout subclass.
 | Write reports 0 bytes | `TransportConnectionError` | `INTERRUPTED` |
 | Write reports an impossible count (`bool`, negative, more than offered, not an `int`) | `TransportContractError` | `INTERRUPTED` |
 | Read: no byte in time / disconnected / other failure / impossible result | `TransportTimeoutError` / `TransportConnectionError` / `TransportError` / `TransportContractError` | The connection's state |
+| Poll: no byte in time / disconnected / other failure / impossible result | Returns `b""` / `TransportConnectionError` / `TransportError` / `TransportContractError` | The connection's state |
 | A cleanup step fails in `close()` | `TransportError`, on the first `close()` only; further failures as notes | The connection's state |
 | A cleanup step fails after a failed `open()` | Notes on the `open()` error, which is raised unchanged | `NOT_STARTED` |
 
@@ -699,6 +725,10 @@ reports `COMPLETED`; `Transmission` gives the job's state.
 - `read()` requests at most `max_bytes` bytes. If the device sends a larger packet, libusb
   reports an overflow (`TransportError`) and the data is lost; a driver should read in multiples
   of the endpoint's packet size when replies may be long.
+- A transfer that libusb cancels at its timeout just as data arrives may report the timeout,
+  and PyUSB then returns no data. The window is the end of each timed-out `read()` or
+  `poll()`; frequent short polls open it more often than one long read. Not observed; noted
+  for hardware verification (issue #47).
 - `close()` is not a delivery guarantee beyond the transfers that returned a count.
 - A missing native backend is a `TransportConnectionError`, like a missing device; the two are
   told apart by message and by the chained `NoBackendError` (TC-CN-12, partly met).

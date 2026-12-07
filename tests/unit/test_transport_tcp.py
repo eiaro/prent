@@ -29,6 +29,7 @@ from prent import (
     TransportTimeoutError,
 )
 from prent.transports import (
+    PollableTransport,
     ReadableTransport,
     TcpAddress,
     TcpTransport,
@@ -195,6 +196,7 @@ def test_transport_satisfies_the_protocols() -> None:
     transport = make()
     assert isinstance(transport, Transport)
     assert isinstance(transport, ReadableTransport)
+    assert not isinstance(transport, PollableTransport)  # unchanged by decision 59
     factory: TransportFactory = tcp_transport_factory  # checked by mypy
     assert factory is tcp_transport_factory
 

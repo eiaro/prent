@@ -54,6 +54,8 @@ Writing and reading
     than offered. *Accepted* means transferred to the device over USB: never that the printer
     printed it. :meth:`~UsbTransport.read` makes bulk IN transfers within one ``read`` deadline
     and returns the first non-empty one; empty transfers (zero-length packets) are not returned.
+    :meth:`~UsbTransport.poll` makes the same transfers within a caller-given wait and returns
+    ``b""`` when nothing arrived (:class:`~prent.transports.PollableTransport`, decision 59).
 
 Submission state of errors (decision 35, D11-CERT)
     Every ``open`` failure is ``NOT_STARTED``. The first bulk OUT transfer makes every later
@@ -82,7 +84,7 @@ from prent.core.exceptions import (
 )
 from prent.core.outcomes import SubmissionState
 from prent.core.support import Support
-from prent.transports.base import TransportCapabilities, TransportTimeouts, is_count
+from prent.transports.base import TransportCapabilities, TransportTimeouts, is_count, is_wait
 from prent.transports.connection import UsbAddress
 
 if TYPE_CHECKING:
@@ -182,7 +184,8 @@ def _load_pyusb() -> _PyUsb:
 class UsbTransport:
     """A USB printer (``usb://0xVVVV:0xPPPP[/SERIAL]``) over PyUSB. See the module notes.
 
-    Implements :class:`~prent.transports.ReadableTransport`. ``capabilities.reading`` is
+    Implements :class:`~prent.transports.PollableTransport` (and so
+    :class:`~prent.transports.ReadableTransport`). ``capabilities.reading`` is
     ``UNKNOWN`` until :meth:`open` succeeds, then ``SUPPORTED`` or ``UNSUPPORTED`` according
     to the selected interface (decision 43). ``capabilities.timeouts`` is ``UNSUPPORTED``.
 
@@ -346,33 +349,38 @@ class UsbTransport:
             RuntimeError: if the transport is not open, or ``capabilities.reading`` is
                 ``UNSUPPORTED`` (the interface has no bulk IN endpoint).
         """
-        device, selection = self._require_open("read")
-        endpoint = selection.in_endpoint
-        if endpoint is None:
-            raise RuntimeError(
-                f"cannot read: the selected interface of {self._name} has no bulk IN endpoint "
-                "(capabilities.reading is UNSUPPORTED)"
-            )
-        if not is_count(max_bytes, 1):
-            raise ValueError(f"max_bytes must be a positive integer, got {max_bytes!r}")
-        size = min(max_bytes, MAX_TRANSFER_SIZE)
         limit = self._timeouts.read
-        deadline = _monotonic() + limit
-        while True:
-            remaining = deadline - _monotonic()
-            if remaining <= 0:
-                raise TransportTimeoutError(
-                    f"{self._name} sent no byte within the read timeout ({limit:g} s)",
-                    submission=self._submission,
-                )
-            try:
-                result: Any = device.read(endpoint, size, timeout=_milliseconds(remaining))
-            except OSError as exc:
-                raise self._io_error("reading from", exc) from exc
-            received = self._received(result, size)
-            if received:
-                return received
-            # A zero-length packet means "no data yet": keep waiting within the same deadline.
+        received = self._receive("read", max_bytes, limit)
+        if received is None:
+            raise TransportTimeoutError(
+                f"{self._name} sent no byte within the read timeout ({limit:g} s)",
+                submission=self._submission,
+            )
+        return received
+
+    def poll(self, max_bytes: int, timeout: float) -> bytes:
+        """Receive from 1 up to *max_bytes* bytes if any arrive within *timeout* seconds; ``b""``
+        if none do (decision 59).
+
+        The same bulk IN transfers as :meth:`read`, within a deadline of *timeout* instead of
+        the ``read`` timeout. No data in time is not an error. Polling never transmits job data.
+
+        Raises:
+            TransportConnectionError: if the device was disconnected.
+            TransportContractError: if PyUSB returned something other than a byte sequence of
+                at most the requested size.
+            TransportError: for other transfer failures, with the connection's state.
+            ValueError: if *max_bytes* is less than 1, or *timeout* is not a finite, positive
+                number of seconds.
+            RuntimeError: if the transport is not open, or ``capabilities.reading`` is
+                ``UNSUPPORTED``.
+        """
+        if not is_wait(timeout):
+            raise ValueError(
+                f"timeout must be a finite, positive number of seconds, got {timeout!r}"
+            )
+        received = self._receive("poll", max_bytes, float(timeout), quiet=True)
+        return b"" if received is None else received
 
     def close(self) -> None:
         """Release the claimed interface, restore a detached kernel driver, dispose the handle.
@@ -627,6 +635,39 @@ class UsbTransport:
         if self._state != _OPEN or self._device is None or self._selection is None:
             raise RuntimeError(f"cannot {operation}: transport is {self._state}")
         return self._device, self._selection
+
+    def _receive(
+        self, operation: str, max_bytes: int, limit: float, *, quiet: bool = False
+    ) -> bytes | None:
+        """Bulk IN transfers until one returns data within *limit* seconds; ``None`` if the
+        deadline passed first. A PyUSB timeout is raised as a ``TransportTimeoutError``, or with
+        *quiet* ends the wait like the deadline does."""
+        device, selection = self._require_open(operation)
+        endpoint = selection.in_endpoint
+        if endpoint is None:
+            raise RuntimeError(
+                f"cannot {operation}: the selected interface of {self._name} has no bulk IN "
+                "endpoint (capabilities.reading is UNSUPPORTED)"
+            )
+        if not is_count(max_bytes, 1):
+            raise ValueError(f"max_bytes must be a positive integer, got {max_bytes!r}")
+        size = min(max_bytes, MAX_TRANSFER_SIZE)
+        deadline = _monotonic() + limit
+        while True:
+            remaining = deadline - _monotonic()
+            if remaining <= 0:
+                return None
+            try:
+                result: Any = device.read(endpoint, size, timeout=_milliseconds(remaining))
+            except OSError as exc:
+                error = self._io_error("reading from", exc)
+                if quiet and isinstance(error, TransportTimeoutError):
+                    return None
+                raise error from exc
+            received = self._received(result, size)
+            if received:
+                return received
+            # A zero-length packet means "no data yet": keep waiting within the same deadline.
 
     def _accepted(self, written: Any, offered: int) -> int:
         if written == 0 and type(written) is int:

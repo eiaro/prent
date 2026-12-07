@@ -37,6 +37,7 @@ from prent import (
     UnsupportedCapabilityError,
 )
 from prent.transports import (
+    PollableTransport,
     ReadableTransport,
     Transmission,
     Transport,
@@ -317,6 +318,7 @@ def test_satisfies_the_transport_protocols(pyusb: FakePyUsb) -> None:
     transport = UsbTransport(ADDRESS)
     assert isinstance(transport, Transport)
     assert isinstance(transport, ReadableTransport)
+    assert isinstance(transport, PollableTransport)
     factory: TransportFactory = usb_transport_factory
     assert isinstance(factory(ADDRESS, TransportTimeouts()), UsbTransport)
 
@@ -1075,6 +1077,87 @@ def test_read_rejects_bad_sizes(pyusb: FakePyUsb, max_bytes: Any) -> None:
     pyusb.device()
     with pytest.raises(ValueError, match="max_bytes"):
         opened(pyusb).read(max_bytes)
+
+
+# --- Polling (decision 59, issue #47) ---------------------------------------------------------
+
+
+def test_poll_returns_bytes_within_the_given_wait(pyusb: FakePyUsb) -> None:
+    pyusb.device(reads=deque([b"\x80\x20\x42"]))
+    transport = opened(pyusb, read=5)
+    assert transport.poll(32, 0.01) == b"\x80\x20\x42"
+    assert calls(pyusb, " read ") == ["dev read 0x81 32 10"]  # the poll's wait, not `read`
+
+
+def test_poll_returns_nothing_when_the_transfer_times_out(pyusb: FakePyUsb) -> None:
+    pyusb.device()  # every read times out
+    transport = opened(pyusb)
+    assert transport.poll(32, 0.02) == b""
+    assert calls(pyusb, " read ") == ["dev read 0x81 32 20"]
+    transport.write(b"job")
+    assert transport.poll(32, 0.02) == b""  # silence is not an error, before or after writing
+
+
+def test_poll_skips_zero_length_packets_within_its_wait(pyusb: FakePyUsb) -> None:
+    pyusb.device(reads=deque([b"", b"", b"status"]), advance={"read": 0.004})
+    transport = opened(pyusb)
+    assert transport.poll(32, 0.01) == b"status"
+    assert calls(pyusb, " read ") == [
+        "dev read 0x81 32 10",
+        "dev read 0x81 32 6",
+        "dev read 0x81 32 2",
+    ]
+
+
+def test_poll_of_only_zero_length_packets_returns_nothing(pyusb: FakePyUsb) -> None:
+    pyusb.device(reads=deque([b""] * 10), advance={"read": 0.006})
+    transport = opened(pyusb)
+    assert transport.poll(32, 0.01) == b""
+    assert len(calls(pyusb, " read ")) == 2
+
+
+def test_disconnect_during_poll_is_a_connection_error(pyusb: FakePyUsb) -> None:
+    pyusb.device(reads=deque([usb_error(errno.ENODEV, "No such device")]))
+    transport = opened(pyusb)
+    transport.write(b"job")
+    with pytest.raises(TransportConnectionError, match="disconnected while reading") as caught:
+        transport.poll(32, 0.01)
+    assert caught.value.submission is INTERRUPTED
+
+
+def test_other_poll_failure_is_a_transport_error(pyusb: FakePyUsb) -> None:
+    pyusb.device(reads=deque([usb_error(errno.EOVERFLOW, "Overflow")]))
+    with pytest.raises(TransportError, match="Overflow") as caught:
+        opened(pyusb).poll(8, 0.01)
+    assert type(caught.value) is TransportError
+
+
+def test_read_timeout_still_raises_with_the_pyusb_cause(pyusb: FakePyUsb) -> None:
+    """Polling shares the transfers with ``read``; ``read`` keeps its own timeout error."""
+    pyusb.device()
+    with pytest.raises(TransportTimeoutError, match="timed out") as caught:
+        opened(pyusb).read(8)
+    assert isinstance(caught.value.__cause__, FakeUSBTimeoutError)
+
+
+@pytest.mark.parametrize(
+    ("max_bytes", "timeout"),
+    [(0, 0.01), (True, 0.01), (8, 0), (8, -1), (8, float("inf")), (8, float("nan")), (8, True)],
+)
+def test_poll_rejects_bad_arguments(pyusb: FakePyUsb, max_bytes: Any, timeout: Any) -> None:
+    pyusb.device()
+    with pytest.raises(ValueError, match=r"max_bytes|timeout"):
+        opened(pyusb).poll(max_bytes, timeout)
+
+
+def test_poll_needs_an_open_readable_interface(pyusb: FakePyUsb) -> None:
+    pyusb.device(configuration=Configuration([unidirectional()]))
+    transport = opened(pyusb)
+    with pytest.raises(RuntimeError, match="no bulk IN endpoint"):
+        transport.poll(8, 0.01)
+    transport.close()
+    with pytest.raises(RuntimeError, match="cannot poll"):
+        transport.poll(8, 0.01)
 
 
 # --- Job transmission -------------------------------------------------------------------------

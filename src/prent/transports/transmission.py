@@ -21,7 +21,7 @@ from prent.core.exceptions import (
 )
 from prent.core.outcomes import SubmissionState
 from prent.core.support import Support
-from prent.transports.base import ReadableTransport, is_count
+from prent.transports.base import PollableTransport, ReadableTransport, is_count, is_wait
 
 if TYPE_CHECKING:
     from prent.transports.base import Transport
@@ -45,7 +45,9 @@ class Transmission:
     - After any failed write the transmission is finished. It never writes again, so an
       ambiguous submission is never resent (TC-CN-09). The transport is never reopened.
     - :meth:`read` reads from the printer without changing what is known about the job's
-      transmission: a read failure never erases bytes already sent.
+      transmission: a read failure never erases bytes already sent. :meth:`poll` does the same
+      with a short wait, returning ``b""`` when nothing arrived, so that the driver can read
+      between the parts of a job sent with ``send(size)`` (decision 59).
     - :meth:`classify` turns any transport error raised during the submission, including one
       from opening or closing the transport, into an error with the job's submission state.
 
@@ -197,21 +199,7 @@ class Transmission:
             ValueError: if *max_bytes* is less than 1.
             TypeError: if the transport claims reading but has no ``read`` method.
         """
-        transport = self._transport
-        reading = transport.capabilities.reading
-        if reading is not Support.SUPPORTED:
-            state = self.state
-            if state is _NOT_STARTED:
-                raise UnsupportedCapabilityError(
-                    "reading from the printer",
-                    reading,
-                    "reading from the printer is not supported over this connection",
-                )
-            raise DriverContractError(
-                "the driver tried to read from a transport that cannot be read, after job data "
-                "may have been sent",
-                submission=state,
-            )
+        transport = self._readable()
         if not isinstance(transport, ReadableTransport):
             raise TypeError(
                 f"{type(transport).__name__} reports reading as supported but has no read() method"
@@ -230,6 +218,56 @@ class Transmission:
             raise self._contract_error(
                 self.state,
                 f"read({max_bytes}) returned {_describe(data)}; it must return from 1 to "
+                f"{max_bytes} bytes or raise",
+            )
+        return data
+
+    @property
+    def can_poll(self) -> bool:
+        """``True`` if the transport can be read now and implements
+        :class:`~prent.transports.PollableTransport`, so that :meth:`poll` may be used."""
+        transport = self._transport
+        return transport.capabilities.reading is Support.SUPPORTED and isinstance(
+            transport, PollableTransport
+        )
+
+    def poll(self, max_bytes: int, timeout: float) -> bytes:
+        """Read from 1 up to *max_bytes* bytes if any arrive within *timeout* seconds; ``b""``
+        if none do (decision 59).
+
+        For reading the printer's messages between the writes of a job: like :meth:`read`, it
+        does not change :attr:`state`, and may be attempted after a failed write.
+
+        Raises:
+            TransportError: if the poll failed, with the job's submission state.
+            TransportContractError: if the transport returned something other than up to
+                *max_bytes* bytes; the job's state is unchanged.
+            UnsupportedCapabilityError, DriverContractError: as for :meth:`read`, if the
+                transport cannot be read.
+            TypeError: if the transport does not implement ``poll`` (check :attr:`can_poll`).
+            ValueError: if *max_bytes* is less than 1, or *timeout* is not a finite, positive
+                number of seconds.
+        """
+        transport = self._readable()
+        if not isinstance(transport, PollableTransport):
+            raise TypeError(f"{type(transport).__name__} has no poll() method")
+        if not is_count(max_bytes, 1):
+            raise ValueError(f"max_bytes must be a positive integer, got {max_bytes!r}")
+        if not is_wait(timeout):
+            raise ValueError(
+                f"timeout must be a finite, positive number of seconds, got {timeout!r}"
+            )
+        try:
+            data = transport.poll(max_bytes, timeout)
+        except TransportError as exc:
+            error = self.classify(exc)
+            if error is exc:
+                raise
+            raise error from exc
+        if not (type(data) is bytes and len(data) <= max_bytes):
+            raise self._contract_error(
+                self.state,
+                f"poll({max_bytes}, ...) returned {_describe(data)}; it must return up to "
                 f"{max_bytes} bytes or raise",
             )
         return data
@@ -281,6 +319,26 @@ class Transmission:
         return classified
 
     # -- Internal ---------------------------------------------------------------------------
+
+    def _readable(self) -> Transport:
+        """The transport, if its ``reading`` is ``SUPPORTED``; otherwise the error for reading
+        it in the job's current state."""
+        transport = self._transport
+        reading = transport.capabilities.reading
+        if reading is Support.SUPPORTED:
+            return transport
+        state = self.state
+        if state is _NOT_STARTED:
+            raise UnsupportedCapabilityError(
+                "reading from the printer",
+                reading,
+                "reading from the printer is not supported over this connection",
+            )
+        raise DriverContractError(
+            "the driver tried to read from a transport that cannot be read, after job data "
+            "may have been sent",
+            submission=state,
+        )
 
     def _contract_error(self, state: SubmissionState, message: str) -> TransportContractError:
         error = TransportContractError(f"transport contract violation: {message}", submission=state)

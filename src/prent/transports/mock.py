@@ -14,6 +14,11 @@ Scripting:
   ``max_bytes`` at a time; a longer chunk is returned over several reads (partial reads). A
   :class:`MockFailure` fails the call. When the script is used up, a read times out, as if the
   printer sent nothing within the read timeout.
+- :meth:`~MockTransport.poll` (:class:`~prent.transports.PollableTransport`) consumes the same
+  ``reads`` script, but silence returns ``b""``: a used-up script, or a scripted
+  :class:`~prent.core.exceptions.TransportTimeoutError` failure, which then stands for "nothing
+  arrived yet" at that point of the script. A test places packets between a job's writes this
+  way.
 - ``open_failure`` and ``close_failure`` fail :meth:`~MockTransport.open` and
   :meth:`~MockTransport.close`.
 
@@ -45,7 +50,7 @@ from typing import Self
 from prent.core.exceptions import TransportError, TransportTimeoutError
 from prent.core.outcomes import SubmissionState
 from prent.core.support import Support
-from prent.transports.base import TransportCapabilities, TransportTimeouts, is_count
+from prent.transports.base import TransportCapabilities, TransportTimeouts, is_count, is_wait
 from prent.transports.connection import ConnectionAddress, DeviceFileAddress, TcpAddress, UsbAddress
 
 __all__ = ["MockFailure", "MockTransport", "MockTransportFactory", "TransportRequest"]
@@ -142,7 +147,8 @@ class MockTransport:
         self.offered: list[bytes] = []
         """The data passed to each ``write`` call, in order."""
         self.calls: list[str] = []
-        """Every operation attempted, in order: ``open``, ``write``, ``read``, ``close``."""
+        """Every operation attempted, in order: ``open``, ``write``, ``read``, ``poll``,
+        ``close``."""
 
     # -- Recording --------------------------------------------------------------------------
 
@@ -228,16 +234,32 @@ class MockTransport:
             raise self._error(
                 MockFailure(error=TransportTimeoutError, message="no data within the read timeout")
             )
+        return self._next_read(max_bytes)
+
+    def poll(self, max_bytes: int, timeout: float) -> bytes:
+        """Like :meth:`read`, but silence returns ``b""``: an exhausted script, or a scripted
+        :class:`~prent.core.exceptions.TransportTimeoutError` failure, which the poll consumes.
+        Any other scripted failure is raised. *timeout* is validated, never waited."""
+        self._require_open("poll")
+        if self._capabilities.reading is not Support.SUPPORTED:
+            raise RuntimeError(
+                f"reading is {self._capabilities.reading.value} on this transport; check "
+                "capabilities.reading before polling"
+            )
+        if not is_count(max_bytes, 1):
+            raise ValueError(f"max_bytes must be a positive integer, got {max_bytes!r}")
+        if not is_wait(timeout):
+            raise ValueError(
+                f"timeout must be a finite, positive number of seconds, got {timeout!r}"
+            )
+        self.calls.append("poll")
+        if not self._reads:
+            return b""
         step = self._reads[0]
-        if isinstance(step, MockFailure):
+        if isinstance(step, MockFailure) and issubclass(step.error, TransportTimeoutError):
             self._reads.popleft()
-            raise self._error(step)
-        data, rest = step[:max_bytes], step[max_bytes:]
-        if rest:
-            self._reads[0] = rest
-        else:
-            self._reads.popleft()
-        return data
+            return b""
+        return self._next_read(max_bytes)
 
     def close(self) -> None:
         if self._state == _CLOSED:
@@ -269,6 +291,19 @@ class MockTransport:
             exc.add_note(f"closing the transport also failed: {close_error!r}")
 
     # -- Internal ---------------------------------------------------------------------------
+
+    def _next_read(self, max_bytes: int) -> bytes:
+        """Consume the next read step: raise its failure, or return up to *max_bytes* of it."""
+        step = self._reads[0]
+        if isinstance(step, MockFailure):
+            self._reads.popleft()
+            raise self._error(step)
+        data, rest = step[:max_bytes], step[max_bytes:]
+        if rest:
+            self._reads[0] = rest
+        else:
+            self._reads.popleft()
+        return data
 
     def _require_open(self, operation: str) -> None:
         if self._state != _OPEN:
