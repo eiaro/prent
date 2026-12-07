@@ -90,13 +90,7 @@ geometry only and is unchanged.
 |---|---|---|
 | D35-FEED | **Supersedes the BR-C07 clause of D4-FEED.** The official drivers of QL-550 (12 observations), QL-570 (12), QL-580N (12) and QL-700 (14) send `ESC i d` 0 on every fixed-length page captured: 50 consistent observations [B]. BR-C07 is resolved for implementation: the die-cut margin value is 0 on these four models, as on every other catalogued model, and die-cut and round labels are encoded on them. Physical testing (BR-HW10) is ordinary integration testing, not an implementation gate. The V6 text of BR-C07 stays on record | BR-C07; D4-FEED, P23-DIE, P35-DIE; BR-HW10 |
 | D35-LEN | **`ESC i z` width and length follow the official drivers' print information [B]**: `102x152` is sent as 102 × 152 on QL-1050 and QL-1060N, and `60x86` as 60 × 86 on QL-1100 and QL-1110NWB, as their drivers send them; the status-table lengths 153 (V6, BR-C17) and 87 (QL1100, BR-C18) are not used in print information. Status-table values are not assumed to apply to print information. Replaces the provisional P35-LEN | BR-C17, BR-C18 (for print information only; the status media-match check stays open); P35-LEN |
-
-**Evidence for the 103 mm width (D35-LEN check).** Width 104 for 103 mm media rests on QL1100's
-own `ESC i z` example for 103 × 164 mm (width 104, length 164, 1822 lines) [M]. For `103`
-continuous it is derived [D] from that example and the status table (p.29). No OEM
-print-information capture [B] for 103 mm media was reported; the mapping is therefore
-consistent with the reference's print-information example, but **[B] evidence is missing** for
-both `103` and `103x164`, and this is recorded, not assumed.
+| D35-W104 | *Maintainer, 2026-12-07, PR #36.* **The 103 mm print-information width 104 is confirmed by driver output [B].** All eight existing captures (QL-1050, QL-1060N, QL-1100, QL-1110NWB; `103X1` and `103x164` each) send `103X1` as width 104, length 0 and `103x164` as width 104, length 164, the values Prent already sends (QL1100's `ESC i z` example [M], p.37). No runtime change. Media identifiers and model/media support are unchanged: `103` and `103x164` stay supported on QL-1100 and QL-1110NWB and unknown on QL-1050 and QL-1060N (BR-C26), because a driver's output does not identify media for a model (D27-NOINFER) | D35-LEN (103 mm check, which recorded [B] evidence as missing); `103`, `103x164` |
 
 **Issue #27 design decisions (2026-12-06).** Given by the maintainer with the issue #27
 assignment, for the Brother QL implementation work that follows. None is implemented by #27,

@@ -359,7 +359,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     die-cut and round media); any other die-cut margin raises `InvalidPrintOptionsError`.
   - D35-LEN: `ESC i z` sends the nominal size, as the official drivers do (`102x152` as
     102 × 152, `60x86` as 60 × 86), not the status-table lengths (BR-C17, BR-C18). The 103 mm
-    width 104 rests on QL1100's example; no driver capture of it was reviewed.
+    width 104 (QL1100's example) is confirmed by eight driver captures (D35-W104); no runtime
+    change.
   - Black-box review: the end-to-end encoder regression test covers all 155 die-cut and round
     observations (389 cases). No disposition changes; the dataset is unchanged.
   - Continuous-media output is byte-for-byte unchanged.

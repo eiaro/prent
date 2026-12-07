@@ -558,8 +558,8 @@ geometry, has been printed.
 
 - ~~Die-cut and round media are catalogued and prepared, but not encoded (issue #23 scope).~~
   Resolved in issue #35 (architecture decision 54) on all 12 models (D35-FEED). `ESC i z`
-  sends the nominal size, as the drivers do (D35-LEN); width 104 for 103 mm media rests on
-  QL1100's example [M], with no driver capture [B] reviewed.
+  sends the nominal size, as the drivers do (D35-LEN); width 104 for 103 mm media follows
+  QL1100's example [M] and the drivers' output [B] (D35-W104).
 - ~~QL-550 jobs are rejected by the encoder; QL-650TD auto cut cannot be requested.~~
   Resolved in issue #31 (architecture decision 52): neither model receives a cutter command its
   reference does not define; auto cut after every label is encoded on both, and only settings

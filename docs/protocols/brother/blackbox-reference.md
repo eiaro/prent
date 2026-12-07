@@ -567,9 +567,13 @@ PR #36:
 | `ESC i d` | QL-700 | fixed-length pages | 0 | 14 |
 | `ESC i z` | QL-1050, QL-1060N | `102x152` | width 102, length 152 | — |
 | `ESC i z` | QL-1100, QL-1110NWB | `60x86` | width 60, length 86 | — |
+| `ESC i z` | QL-1050, QL-1060N, QL-1100, QL-1110NWB | `103X1` | width 104, length 0 | 4 |
+| `ESC i z` | QL-1050, QL-1060N, QL-1100, QL-1110NWB | `103x164` | width 104, length 164 | 4 |
 
 These observations are not in `observations.json`, which is unchanged (its SHA-256 is still
 checked), and are not regression-tested against a fixture. Prent's values are typed in
-`tests/unit/test_brother_ql_raster_die_cut.py`. No print-information capture of 103 mm media
-was reported: the width 104 rests on QL1100's `ESC i z` example [M] only (findings.md, D35-LEN).
+`tests/unit/test_brother_ql_raster_die_cut.py` and `test_brother_ql_raster_job.py`. The eight
+103 mm captures confirm the width 104 of QL1100's `ESC i z` example [M] (D35-W104). The
+QL-1050/1060N captures confirm the protocol value only: V6 does not identify 103 mm media, so
+those combinations stay unknown (BR-C26, unchanged).
 The other die-cut control codes (P35-DIE) come from the references.

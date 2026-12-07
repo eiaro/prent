@@ -822,7 +822,7 @@ A die-cut or round label is one page of fixed length (architecture decision 54;
 Width and length are the nominal millimetres, as the official drivers send them (D35-LEN):
 `102x152` is 102 × 152 and `60x86` is 60 × 86 on every model, whatever the status tables report
 (BR-C17, BR-C18). The only exception is width 104 for 103 mm media, from QL1100's `ESC i z`
-example [M]; no driver capture [B] of it was reviewed.
+example [M] and confirmed by the drivers' output [B] for `103` and `103x164` (D35-W104).
 
 Encoded on all 12 catalogued models, for every die-cut and round media the catalogue supports
 (155 combinations). QL-550, QL-570, QL-580N and QL-700 send `ESC i d` 0 as their drivers do
@@ -960,8 +960,7 @@ PrentError                        .submission is always NOT_STARTED for the clas
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
 - **Raster encoding scope.** One page, one copy, 300 × 300 dpi, black only. No die-cut job is
-  verified on hardware (BR-HW10, an integration test). The 103 mm `ESC i z` width has no driver
-  capture [B] behind it, only QL1100's example. No two-colour, high-resolution or multi-page
+  verified on hardware (BR-HW10, an integration test). No two-colour, high-resolution or multi-page
   encoding. PackBits compression only on the seven models that document it, and not verified on
   hardware (BR-HW11). The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device

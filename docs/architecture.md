@@ -879,7 +879,7 @@ Introduced in issue #35; subject to maintainer review of its pull request.
   drivers send them (D35-LEN): `102x152` is 102 × 152 on QL-1050/1060N and `60x86` is 60 × 86 on
   QL-1100/1110NWB, not the status tables' 153 (BR-C17) and 87 (BR-C18). Status-table values are
   not assumed to apply to print information. 103 mm media send width 104 from QL1100's
-  `ESC i z` example [M]; no driver capture [B] for them was reviewed (recorded in findings.md).
+  `ESC i z` example [M], confirmed by the drivers' output [B] (D35-W104).
 - **Margins on all 12 models.** QL-550, QL-570, QL-580N and QL-700 use 0 from their drivers'
   output (D35-FEED, superseding the BR-C07 clause of D4-FEED). A model whose
   `die_cut_margin_dots` is `Unresolved` would still be rejected with `UnsupportedCapabilityError`

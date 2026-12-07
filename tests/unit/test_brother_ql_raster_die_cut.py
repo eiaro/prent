@@ -215,6 +215,31 @@ def test_oem_print_information_sizes(model: str, media: str, size: str) -> None:
     assert print_information(data)[5:7] == bytes.fromhex(size)
 
 
+@pytest.mark.parametrize("model", ["QL-1100", "QL-1110NWB"])
+@pytest.mark.parametrize(
+    ("media", "size"),
+    [("103", "0a 68 00"), ("103x164", "0b 68 a4")],
+)
+def test_103_mm_print_information_matches_driver_output(model: str, media: str, size: str) -> None:
+    """D35-W104: the official drivers send 103X1 as width 104, length 0 and 103x164 as width 104,
+    length 164 [B], as QL1100's ESC i z example documents [M]."""
+    combination = resolve(model, media)
+    if combination.printable_area.length_dots is None:
+        rows = [bytes(1200)] * combination.model.capabilities.min_length_dots
+    else:
+        rows = label_rows(model, media)
+    data = encode_raster_job(combination, rows, SETTINGS)
+    assert print_information(data)[4:7] == bytes.fromhex(size)
+
+
+@pytest.mark.parametrize("model", ["QL-1050", "QL-1060N"])
+@pytest.mark.parametrize("media", ["103", "103x164"])
+def test_103_mm_driver_evidence_does_not_change_support(model: str, media: str) -> None:
+    """D35-W104 confirms the protocol value only: V6 does not identify 103 mm media (BR-C26,
+    D27-NOINFER), so the combination stays unknown."""
+    assert media_support(model, media) is Support.UNKNOWN
+
+
 def test_ql_1100_103x164_by_hand() -> None:
     """QL1100's own example: width 104, length 164, 1822 lines (0x071E), 162-byte lines."""
     data = encode_raster_job(
