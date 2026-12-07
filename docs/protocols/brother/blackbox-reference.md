@@ -158,7 +158,8 @@ deferred, or conflicting where the documentation contradicts them.
 | `D-NO-IDENTIFIER` | deferred | Page with no compatibility identifier yet (`90X1`, `38x90`); no documented pin layout to compare with |
 | `D-UNDOCUMENTED` | deferred | Page not documented for the model: its reference does not identify the media, whatever its geometry (D29-OEM, D27-NOINFER). Until #29 such a page was conflicting where it contradicted the other same-width reference (`-XREF`) |
 | ~~`D-COMPRESSION`~~ | ~~deferred~~ | TIFF compression, until issue #33: Prent never compressed (P25-CMP). No observation has it since #33 (§15) |
-| `D-QUALITY` | deferred | Print-quality priority: not implemented |
+| `A-QUALITY` | applicable | `quality` on a model whose reference defines the print-quality flag of `ESC i z` and whose 62 mm jobs Prent encodes: the raster is unchanged, in the drivers and in Prent, and Prent's job differs only in bit 6 of n1 (issue #39, §18) |
+| `D-QUALITY` | deferred | Print-quality priority, until issue #39: not implemented. Kept for a model whose jobs the encoder rejects or whose reference does not define the flag; no observation has it since #39 |
 | `A-MULTIPAGE` | applicable | Multi-page and copies (issue #37): Prent's job for the labels and copies the sequence implies has exactly the observed page sequence (§17) |
 | `D-MULTIPAGE` | deferred | Multi-page and copies, until issue #37: Prent encoded single pages only. Kept for a model whose jobs the encoder rejects; no observation has it since #37 |
 | `X-MIRROR` | excluded | Mirror printing: an image transformation, not a printer function (§8) |
@@ -170,8 +171,9 @@ A deferred or conflicting page that no reference documents for the model is stil
 ### 5.1 Totals (all 624)
 
 After issue #29 and D29-OEM (§13). Issue #31 (§14) and issue #33 (§15) moved 3 and 21
-functional observations to applicable, and issue #37 (§17) the 54 multipage observations: the
-current totals are 524 applicable, 0 conflicting, 64 deferred and 36 excluded.
+functional observations to applicable, issue #37 (§17) the 54 multipage observations and issue
+#39 (§18) the 36 quality observations: the current totals are 560 applicable, 0 conflicting, 28
+deferred and 36 excluded.
 
 | Disposition | Baseline | Functional | Multipage | Total |
 |---|---|---|---|---|
@@ -340,7 +342,7 @@ records.
 | `no-cut` | Raster unchanged, compression 0, all 12 | `NO_CUT` changes only `ESC i M`/`A`/`K` | applicable on QL-700, QL-820NWB; deferred on 10 |
 | `feed-10mm` | Raster unchanged, 8 driver sets (not QL-550/570/580N/650TD) | `margin_dots` changes only `ESC i d`; tested with 118 dots, an independent conversion of 10 mm (A5) | applicable on QL-700, QL-820NWB; deferred on 6 |
 | `compressed` | Mode 2; decompressed raster unchanged; 7 driver sets | `CompressionMode.PREFERRED`/`REQUIRED`: `M 02`, PackBits lines and `Z`, decoding to the uncompressed raster (issue #33) | applicable on all 7 (§15) |
-| `quality` | Raster unchanged, all 12 | No print-quality option | deferred |
+| `quality` | Raster unchanged, all 12 | `PrintPriority.QUALITY`: bit 6 of `ESC i z` n1 only, `86h` becoming `C6h` (issue #39) | applicable on all 12 (§18) |
 | `mirror` | Raster mirrored relative to the baseline, all 12 | Not offered: an image transformation the caller can apply to the image (AGENTS.md §12) | excluded |
 
 The drivers offer `compressed` exactly on the models whose reference documents TIFF compression
@@ -419,6 +421,7 @@ Still open:
 | `test_implementation_rule_reproduces_the_drivers` (389 cases) | D27-ORI on all 12 models: the rule `H-RLM` reproduces every implemented layout; `H-LLM` only the symmetric ones |
 | `test_catalogued_orientation_reproduces_the_drivers` (389 cases) | Each model's catalogued `raster_orientation` is `H-RLM` and reproduces its driver's output |
 | `test_option_changes_control_codes_only` (60 cases) | `no-cut` and `feed-10mm`: Prent's cutter and margin settings change bytes, never a raster line, under all eight hypotheses |
+| `test_quality_cases_are_the_reviewed_ones`, `test_prent_offers_quality_exactly_where_the_reference_defines_it`, `test_quality_priority_preserves_the_raster` (36 cases) | Since #39: the 36 quality observations of all 12 models; quality priority sets only bit 6 of `ESC i z` n1 (`86h` to `C6h`) and leaves every raster line, the line count and `ESC i K` unchanged, under all eight hypotheses and, where documented, compressed (§18) |
 | `test_copy_expansion_rule` (8), `test_multipage_cases_are_the_reviewed_ones`, `test_prent_reproduces_the_observed_page_sequence` (54 cases) | Since #37: the review rule for page sequences; the 54 multipage observations of all 12 models; Prent's job for the implied labels and copies has the observed page sequence (§17) |
 | `test_catalogue_implements_exactly_the_dataset_models`, `test_supported_exactly_where_the_review_finds_it_implemented` (12), `test_driver_geometry_is_used_only_where_the_documentation_differs`, `test_pages_the_reference_does_not_identify_stay_unknown` (6), `test_every_supported_combination_is_observed` (12) | The catalogue and the review agree (§13): supported exactly when the model's reference identifies the media; driver geometry used exactly for the documented media that differ; pages the reference does not identify stay unknown; every supported combination covered by the model's own driver output |
 
@@ -618,3 +621,37 @@ later ones [B], which is the framing Prent sends; that report is not in the fixt
 tested against it. Of the 69 multi-page and copy captures, the 15 not exported as conformant
 observations are not used. Copy order follows D27-COPY, which happens to match every exported driver
 sequence; a driver's copy expansion is never the reason for Prent's.
+
+## 18. Speed and quality priority (issue #39)
+
+*2026-12-07.* The encoder sends speed or quality priority (architecture decision 56,
+P39-QUAL). The dataset is unchanged and keeps `review_required: true`.
+
+Newly applicable observations (36):
+
+| From | To | Profile | Models | Count |
+|---|---|---|---|---|
+| `D-QUALITY` | `A-QUALITY` | `quality` (×3 patterns) | all 12 | 36 |
+
+Totals: 560 applicable, 0 conflicting, 28 deferred, 36 excluded. The remaining deferred
+observations are `D-UNDOCUMENTED` 10 and `D-NO-IDENTIFIER` 18.
+
+**What is checked.** The observations record that each driver set's `quality` profile leaves
+the raster unchanged and uncompressed on 62 mm continuous tape. `test_quality_priority_preserves_the_raster`
+prepares an independent 62 mm label, encodes it with speed and with quality priority under all
+eight orientation hypotheses, uncompressed and, on the seven models that document TIFF,
+compressed, splits both jobs with the independent parser and checks that n1 of `ESC i z` is
+`86h` for speed and `C6h` for quality (type, width and printer recovery, plus `40h`); that the
+jobs differ in that byte only; that the raster lines and the line count are identical; and that
+`ESC i K` keeps high resolution off. Quality priority is offered on exactly the models whose
+reference defines the flag: all 12 (`QUALITY_DOCUMENTED`).
+
+**What is not checked against the fixture.** The fixture holds no control codes. The maintainer
+reported with the issue #39 assignment that the laboratory's 36 quality captures, on the tested
+continuous media, send n1 `86h` for speed priority and `C6h` for quality priority, with
+unchanged raster content and 300 × 300 dpi [B]; Prent sends the same values for 62 mm
+continuous tape with printer recovery. That report is not in the fixture. The complete flag
+values are not generalised: on die-cut and round media Prent adds `40h` to the media type,
+width and length flags (`0Eh`, `8Eh` with recovery), which no exported observation covers.
+What quality priority changes physically (speed, darkness) is not documented [U] and not
+verified on hardware.

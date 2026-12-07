@@ -48,6 +48,9 @@ class ModelCapabilities:
     automatic_cutting: Support = Support.UNKNOWN
     two_color: Support = Support.UNKNOWN
     compression: Support = Support.UNKNOWN
+    quality_priority: Support = Support.UNKNOWN
+    """Whether the printer can be asked to favour print quality over speed. Independent of
+    resolution."""
     status_reporting: Support = Support.UNKNOWN
     """Whether the model can report its status (independent of whether a transport can)."""
 
@@ -81,6 +84,7 @@ _SUPPORT_FIELDS = (
     "automatic_cutting",
     "two_color",
     "compression",
+    "quality_priority",
     "status_reporting",
 )
 

@@ -365,6 +365,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     deferred, 36 excluded): Prent reproduces each observed page sequence (`ABC`, `AAA`,
     `AABBCC`) on all 12 models. The dataset is unchanged.
   - Single-page output is byte-for-byte unchanged.
+- Brother QL speed and quality priority (issue #39, architecture decision 56).
+  - `PrintPriority` (`SPEED`, `QUALITY`) and the three-state capability
+    `ModelCapabilities.quality_priority` (default `UNKNOWN`) in the core; both additive.
+  - `RasterJobSettings.priority`, `SPEED` by default: default output is byte-for-byte
+    unchanged. `QUALITY` sets bit 6 (`40h`) of `ESC i z` n1 on every page and keeps every other
+    flag (`86h` → `C6h` on continuous tape with printer recovery; `0Eh`/`8Eh` → `4Eh`/`CEh` on
+    die-cut and round media). Raster content, line count, dimensions, orientation and
+    resolution are unchanged. New constant `commands.PRINT_INFORMATION_QUALITY_PRIORITY`;
+    `print_information` accepts the flag.
+  - All 12 catalogued models support quality priority (V6, QL800 and QL1100 define the flag);
+    `QUALITY` on a model whose support is not established raises
+    `UnsupportedCapabilityError` before any byte is produced.
+  - Continuous, die-cut and round media, single- and multi-page jobs, compressed and
+    uncompressed, on all 233 supported combinations.
+  - Black-box review: the 36 quality observations are activated (560 applicable, 28 deferred,
+    36 excluded). The dataset is unchanged.
 - Brother QL die-cut and round label encoding (issue #35, architecture decision 54).
   - Single-page jobs on die-cut and round media: `ESC i z` type `0Bh` with width, length and
     their validity flags, exactly the printable length in raster lines, `ESC i d 00 00`;

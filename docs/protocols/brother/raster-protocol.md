@@ -110,6 +110,10 @@ Facts derived from the references' own examples [D]:
 - The QL600 and QL800 examples are for 102 mm continuous tape, which neither family lists as a
   media (BR-C10, editorial).
 - V6 marks `0x80` as "always ON", yet its own example omits it (n1 = `0E`) (BR-C11).
+- `0x40` is a priority flag, not a resolution: the 600 dpi mode is `ESC i K` bit 6 (§6). Prent
+  sets `0x40` for quality priority and leaves it clear for speed priority, without changing any
+  other flag (issue #39, P39-QUAL). On continuous media with printer recovery the official
+  drivers send `86h` for speed and `C6h` for quality [B] (blackbox-reference.md §18).
 
 Two-colour pages: a pair of colour-plane commands (`w 01 …` then `w 02 …`) counts as **one**
 raster line in n5–n8 [M] (QL800 p.36).

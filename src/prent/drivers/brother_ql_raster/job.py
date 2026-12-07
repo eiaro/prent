@@ -22,7 +22,8 @@ Initialise                             ``ESC @``, always, once per job
 Command mode                           ``ESC i a 01`` where the reference defines it
 Automatic status notification          ``ESC i ! 00`` where the reference defines it
 Print information                      ``ESC i z``, always; n9 is 0 on the first page and
-                                       1 on every later page
+                                       1 on every later page; n1 bit 6 (``40h``) with
+                                       quality priority
 Various mode (auto cut)                ``ESC i M``, always
 Cut every *n*                          ``ESC i A n`` with auto cut, where defined
 Expanded mode (cut at end)             ``ESC i K`` where defined
@@ -66,6 +67,19 @@ Uncompressed, where the reference defines ``M``, ``M 00`` is sent explicitly, be
 ``M`` nor ``ESC @`` documents the mode the printer is left in (P25-CMP). Uncompressed blank
 lines are sent as full ``g`` lines, never ``Z``, which the newer references define only in TIFF
 mode and the QL-800 not at all.
+
+**Speed and quality priority (issue #39).** :class:`RasterJobSettings` ``priority`` is a
+:class:`~prent.core.jobs.PrintPriority`, ``SPEED`` by default. Speed priority leaves bit 6 of
+``ESC i z`` n1 clear, so a job that does not ask for quality is byte-identical to before.
+``QUALITY`` sets bit 6 (``40h``), the print-quality priority flag every reference defines in
+n1 (raster-protocol.md §2), on every page and keeps every other flag: on 62 mm continuous tape
+with ``printer_recovery`` the official drivers send ``86h`` for speed and ``C6h`` for quality
+[B]. Nothing else changes: no other command, raster line, line count, dimension, orientation
+or resolution; quality priority is not high resolution (``ESC i K`` bit 6, not encoded).
+``QUALITY`` is rejected with :class:`UnsupportedCapabilityError` before any byte is produced on
+a model whose ``quality_priority`` capability is not ``SUPPORTED``; every catalogued model
+supports it. The references make the flag invalid for two-colour printing (QL800 p.36), which
+is not encoded.
 
 **Cutter commands follow the model (issue #31).** ``ESC i M`` is sent on every model. A model
 whose reference does not define ``ESC i A`` (QL-550, QL-650TD) or ``ESC i K`` (QL-550) does
@@ -116,7 +130,8 @@ the BR-HW01 diagnostics.
 
 Limits of this release, each rejected before any byte is produced:
 
-- **300 x 300 dpi, black only.** No two-colour output or high resolution.
+- **300 x 300 dpi, black only.** No two-colour output or high resolution. Quality priority
+  does not change the resolution.
 - **One model and media per job.** Mixed-media jobs are not encoded.
 - **Compression only where documented.** ``REQUIRED`` compression on a model whose support is
   not ``SUPPORTED`` is rejected.
@@ -138,7 +153,7 @@ from prent.core.exceptions import (
     InvalidPrintOptionsError,
     UnsupportedCapabilityError,
 )
-from prent.core.jobs import CompressionMode, resolve_compression
+from prent.core.jobs import CompressionMode, PrintPriority, resolve_compression
 from prent.core.media import Color
 from prent.core.support import Support
 from prent.drivers.brother_ql_raster import commands
@@ -219,11 +234,13 @@ class RasterJobSettings:
       die-cut and round media only that value is accepted.
     - ``compression``: TIFF (PackBits) compression, disabled, preferred or required (D4-CMP);
       ``DISABLED`` by default, which keeps the uncompressed encoding.
+    - ``priority``: speed or quality priority (issue #39); ``SPEED`` by default, which keeps
+      the existing encoding. ``QUALITY`` sets the print-quality flag of ``ESC i z``.
 
     Raises:
         ConfigurationError: if ``orientation`` or ``cutter`` has the wrong type.
-        InvalidPrintOptionsError: if ``printer_recovery``, ``margin_dots`` or ``compression``
-            is invalid.
+        InvalidPrintOptionsError: if ``printer_recovery``, ``margin_dots``, ``compression`` or
+            ``priority`` is invalid.
     """
 
     cutter: CutterSettings
@@ -231,6 +248,7 @@ class RasterJobSettings:
     orientation: RasterOrientation | None = None
     margin_dots: int | None = None
     compression: CompressionMode = CompressionMode.DISABLED
+    priority: PrintPriority = PrintPriority.SPEED
 
     def __post_init__(self) -> None:
         if self.orientation is not None and not isinstance(self.orientation, RasterOrientation):
@@ -252,6 +270,10 @@ class RasterJobSettings:
         if not isinstance(self.compression, CompressionMode):
             raise InvalidPrintOptionsError(
                 f"compression must be a CompressionMode, got {self.compression!r}"
+            )
+        if not isinstance(self.priority, PrintPriority):
+            raise InvalidPrintOptionsError(
+                f"priority must be a PrintPriority, got {self.priority!r}"
             )
 
 
@@ -288,8 +310,9 @@ def encode_raster_job(
             no orientation is given for a model without a catalogued rule.
         UnsupportedCapabilityError: for die-cut or round media on a model whose die-cut
             margin is unresolved (none since D35-FEED), non-black media (not encoded in this
-            release), a cutter setting the model's commands cannot carry, or required
-            compression on a model whose compression support is not established.
+            release), a cutter setting the model's commands cannot carry, required
+            compression on a model whose compression support is not established, or quality
+            priority on a model whose quality-priority support is not established.
         InvalidPrintOptionsError: if the margin is outside the model's documented range, or
             is not the documented die-cut value on die-cut and round media.
         ImageValidationError: if the rows do not have the prepared geometry.
@@ -497,6 +520,20 @@ def _check_job(combination: object, settings: object) -> None:
     _orientation(combination, settings)
     _check_cutter(model, settings.cutter)
     _compressed(combination, settings)
+    _check_priority(model, settings.priority)
+
+
+def _check_priority(model: BrotherModel, priority: PrintPriority) -> None:
+    """Reject quality priority where the model's support is not established (issue #39).
+    Speed priority is the flag left clear and needs no capability."""
+    support = model.capabilities.quality_priority
+    if priority is PrintPriority.QUALITY and support is not Support.SUPPORTED:
+        raise UnsupportedCapabilityError(
+            "quality priority",
+            support,
+            f"print-quality priority is {support.value} for {model.identifier} "
+            "(raster-protocol.md §2); request SPEED priority",
+        )
 
 
 def _compressed(combination: ResolvedCombination, settings: RasterJobSettings) -> bool:
@@ -629,6 +666,10 @@ def _control_codes(
         flags |= commands.PRINT_INFORMATION_MEDIA_LENGTH
     if settings.printer_recovery:
         flags |= commands.PRINT_INFORMATION_PRINTER_RECOVERY
+    if settings.priority is PrintPriority.QUALITY:
+        # Bit 6 only; speed priority leaves it clear (issue #39). _check_priority has rejected
+        # quality priority on a model without established support.
+        flags |= commands.PRINT_INFORMATION_QUALITY_PRIORITY
     parts = []
     if model.commands.command_mode_switch:
         parts.append(commands.switch_to_raster_mode())

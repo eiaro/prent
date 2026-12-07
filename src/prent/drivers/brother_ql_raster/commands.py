@@ -24,6 +24,7 @@ __all__ = [
     "PRINT_INFORMATION_MEDIA_TYPE",
     "PRINT_INFORMATION_MEDIA_WIDTH",
     "PRINT_INFORMATION_PRINTER_RECOVERY",
+    "PRINT_INFORMATION_QUALITY_PRIORITY",
     "MediaTypeCode",
     "automatic_status_notification",
     "cut_every",
@@ -42,11 +43,13 @@ __all__ = [
     "zero_raster_graphics",
 ]
 
-# ESC i z validity flags, n1 (raster-protocol.md §2). The print-quality priority flag (40h) is
-# not offered: no option of this release uses it.
+# ESC i z validity flags, n1 (raster-protocol.md §2).
 PRINT_INFORMATION_MEDIA_TYPE = 0x02
 PRINT_INFORMATION_MEDIA_WIDTH = 0x04
 PRINT_INFORMATION_MEDIA_LENGTH = 0x08
+PRINT_INFORMATION_QUALITY_PRIORITY = 0x40
+"""Bit 6: print-quality priority; clear is speed priority (issue #39). Not valid for two-colour
+printing (QL800 p.36), which this package does not encode."""
 PRINT_INFORMATION_PRINTER_RECOVERY = 0x80
 """The ``printer recovery`` flag. V6 calls it "always ON" but omits it in its own example
 (BR-C11): callers choose it explicitly."""
@@ -115,6 +118,7 @@ def print_information(
         PRINT_INFORMATION_MEDIA_TYPE
         | PRINT_INFORMATION_MEDIA_WIDTH
         | PRINT_INFORMATION_MEDIA_LENGTH
+        | PRINT_INFORMATION_QUALITY_PRIORITY
         | PRINT_INFORMATION_PRINTER_RECOVERY
     )
     _require_int(flags, "flags", 0, 0xFF)

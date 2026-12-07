@@ -299,9 +299,9 @@ def _profile(
     compression: Support,
 ) -> ModelProfile:
     """A model profile. The arguments are the facts that differ between models; every model
-    here prints continuous and die-cut media, accepts the auto-cut command and returns the
-    32-byte status packet over USB (models-and-media.md §2, raster-protocol.md §6,
-    status-and-transports.md §1)."""
+    here prints continuous and die-cut media, accepts the auto-cut command and the print-quality
+    priority flag, and returns the 32-byte status packet over USB (models-and-media.md §2,
+    raster-protocol.md §2, §6, status-and-transports.md §1)."""
     return ModelProfile(
         identifier=identifier,
         capabilities=ModelCapabilities(
@@ -319,6 +319,10 @@ def _profile(
             automatic_cutting=Support.SUPPORTED,
             two_color=two_color,
             compression=compression,
+            # ESC i z n1 bit 6 (40h), print-quality priority, is defined for every model of
+            # the three catalogued references (V6 p.20; QL800 p.36; QL1100 p.37;
+            # raster-protocol.md §2), and every catalogued driver set offers it [B] (issue #39).
+            quality_priority=Support.SUPPORTED,
             # 32-byte status packet over USB. Not over every transport.
             status_reporting=Support.SUPPORTED,
         ),

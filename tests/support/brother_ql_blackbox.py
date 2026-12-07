@@ -255,6 +255,11 @@ COMPRESSION_DOCUMENTED: frozenset[str] = frozenset(
 (raster-protocol.md §4.3). QL-650TD (serial only) and QL-570 (BR-C13) are not in it. Prent
 compresses on exactly these models (issue #33)."""
 
+QUALITY_DOCUMENTED: frozenset[str] = frozenset(FAMILIES)
+"""Dataset models whose reference defines the print-quality priority flag (``40h``) of ``ESC i z``
+n1: all 12, because V6, QL800 and QL1100 define it for every model (raster-protocol.md §2).
+Prent sends quality priority on exactly these models (issue #39)."""
+
 # ---------------------------------------------------------------------------------------------
 # Prent's implementation scope (catalogue, issues #19 and #29; encoder, issues #23 and #31)
 # ---------------------------------------------------------------------------------------------
@@ -628,6 +633,7 @@ class Reason(enum.StrEnum):
     A_GEOMETRY_OEM = "A-GEOMETRY-OEM"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
     A_COMPRESSION = "A-COMPRESSION"
+    A_QUALITY = "A-QUALITY"
     A_MULTIPAGE = "A-MULTIPAGE"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
@@ -721,11 +727,14 @@ def _review_functional(observation: FunctionalObservation) -> Review:
     profile = observation.profile
     if profile == "mirror":
         return Review(Disposition.EXCLUDED, (Reason.X_MIRROR,))
-    if profile == "quality":
-        return Review(Disposition.DEFERRED, (Reason.D_QUALITY,))
     # The profiles run on 62 mm tape: applicable where Prent implements 62 mm on the model and
-    # can encode a job for it; compression where the model's reference documents it (#33).
+    # can encode a job for it; compression where the model's reference documents it (#33);
+    # quality priority where the reference defines the flag (#39).
     encodable = implemented(observation.model, "62") and observation.model not in ENCODER_REJECTS
+    if profile == "quality":
+        if encodable and observation.model in QUALITY_DOCUMENTED:
+            return Review(Disposition.APPLICABLE, (Reason.A_QUALITY,))
+        return Review(Disposition.DEFERRED, (Reason.D_QUALITY,))
     if profile == "compressed":
         if encodable and observation.model in COMPRESSION_DOCUMENTED:
             return Review(Disposition.APPLICABLE, (Reason.A_COMPRESSION,))

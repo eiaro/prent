@@ -308,6 +308,17 @@ experiment was run. The test parser in `tests/support/brother_ql_job_parser.py` 
 separately from the command lengths in raster-protocol.md, and the expected multi-page bytes in
 the tests were typed by hand. No GPL printer library, its source or output was consulted.
 
+Issue #39 sets the print-quality priority flag (`40h` of `ESC i z` n1) from the same summaries
+(raster-protocol.md §2: V6 p.20, QL800 p.36, QL1100 p.37), with the derived rule P39-QUAL
+recorded in findings.md. The 36 `quality` observations of the reviewed black-box fixture
+(unchanged) are used as regression checks that the raster is unchanged. The flag values `86h`
+(speed) and `C6h` (quality) on continuous media were reported by the maintainer from the
+laboratory's existing captures with the issue #39 assignment; they are factual protocol values,
+consistent with the documented flag, and are used only as expected test values. No capture,
+driver code or other driver output is committed, no laboratory experiment was run, no PDF was
+re-read, and no GPL printer library, its source or output was consulted. The expected bytes in
+the tests were typed by hand.
+
 Since issue #33 it also contains `compression.py`, a PackBits encoder written for Prent from
 the run rules summarised in raster-protocol.md §4.1 (Brother's references, decision 5). PackBits
 is a long-published, generic run-length scheme; no implementation of it, GPL or otherwise, was

@@ -120,7 +120,8 @@ registered yet.
   QL-820NWB (62 mm print-verified, margin side mechanically derived); `M 00` sent explicitly
   on QL-820NWB. PackBits compression done (#33) on the seven models that document it.
   Die-cut and round labels done (#35) on all 12 models. Multi-page framing and copies done
-  (#37) on all 12 models. Two-colour framing is not started.)*
+  (#37) on all 12 models. Speed and quality priority done (#39) on all 12 models. Two-colour
+  framing is not started.)*
 - Cut, feed, multi-page and multi-copy jobs.
   *(Encoding done: cutter and feed (#31), multi-page jobs and copies (#37). Driver mapping of
   `PrintOptions` and hardware verification (BR-HW05, BR-HW06) are open.)*
