@@ -36,6 +36,7 @@ from prent import (
     SubmissionState,
     Support,
     TransportConnectionError,
+    TransportContractError,
     TransportError,
     TransportTimeoutError,
 )
@@ -325,7 +326,74 @@ def test_an_error_after_the_last_part_is_failed_with_completed_submission() -> N
     result = job.print(transport)
     assert result.outcome is PrintOutcome.FAILED
     assert result.submission is COMPLETED
+    assert isinstance(result.error, PrinterError)
+    assert result.error.submission is COMPLETED
+    assert "after receiving the job" in str(result.error)
     assert transport.written == REQUEST + job.payload
+
+
+def test_an_error_before_the_last_part_is_interrupted_whatever_was_sent() -> None:
+    """Review of #47, submission accounting: an error read in the last gap still leaves the
+    last part unsent, so the job is INTERRUPTED, never COMPLETED."""
+    job = Job()
+    transport = MockTransport(reads=job.script([[]] * (job.gaps - 1) + [[COVER_OPEN]]))
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.FAILED
+    assert result.submission is INTERRUPTED
+    assert isinstance(result.error, PrinterError)
+    assert result.error.submission is INTERRUPTED
+    assert result.may_have_printed
+    sent = transport.written[len(REQUEST) :]
+    assert sent == job.payload[: job.gaps * PART]  # every part but the last, each once
+    assert 0 < len(sent) < len(job.payload)
+    assert "check its status before printing again" in str(result.error)
+
+
+def test_an_error_on_a_partly_accepted_part_counts_only_accepted_bytes() -> None:
+    """Partial writes inside a part are continued until the part is accepted; the job is
+    INTERRUPTED with exactly the accepted bytes sent."""
+    job = Job()
+    transport = MockTransport(writes=[10**9, 1000, 10**9], reads=job.script([[COVER_OPEN]]))
+    result = job.print(transport)
+    assert (result.outcome, result.submission) == (PrintOutcome.FAILED, INTERRUPTED)
+    assert transport.written == REQUEST + job.payload[:PART]
+    assert transport.offered[1:] == [job.payload[:PART], job.payload[1000:PART]]
+
+
+def test_a_close_failure_keeps_a_failure_that_stopped_the_job() -> None:
+    job = Job()
+    transport = MockTransport(
+        reads=job.script([[COVER_OPEN]]),
+        close_failure=MockFailure(error=TransportConnectionError, message="close failed"),
+    )
+    result = job.print(transport)
+    assert (result.outcome, result.submission) == (PrintOutcome.FAILED, INTERRUPTED)
+    assert isinstance(result.error, PrinterError)
+    assert any("closing the connection also failed" in note for note in result.error.__notes__)
+
+
+@pytest.mark.parametrize("kind", ["printer error", "transport failure", "incomplete evidence"])
+def test_printer_failure_transport_failure_and_incomplete_evidence_stay_distinct(
+    kind: str, verified: None
+) -> None:
+    """A printer-reported error is FAILED with a PrinterError; a transport failure during
+    transmission is UNKNOWN with a TransportError, never a PrinterError; missing completions
+    are SENT without an error, never PRINTED or FAILED."""
+    job = Job()
+    if kind == "printer error":
+        transport = MockTransport(reads=job.script([[STARTED, COVER_OPEN]]))
+    elif kind == "transport failure":
+        lost = MockFailure(error=TransportConnectionError, message="gone", ambiguous=True)
+        transport = MockTransport(writes=[10**9, 10**9, lost], reads=job.script([[STARTED]]))
+    else:
+        transport = MockTransport(reads=job.script([[STARTED], PAGE_BOUNDARY]))
+    result = job.print(transport)
+    expected = {
+        "printer error": (PrintOutcome.FAILED, INTERRUPTED, PrinterError),
+        "transport failure": (PrintOutcome.UNKNOWN, INTERRUPTED, TransportConnectionError),
+        "incomplete evidence": (PrintOutcome.SENT, COMPLETED, type(None)),
+    }[kind]
+    assert (result.outcome, result.submission, type(result.error)) == expected
 
 
 # -- A broken status channel during transmission ----------------------------------------------
@@ -336,9 +404,11 @@ def test_an_error_after_the_last_part_is_failed_with_completed_submission() -> N
     [
         (MockFailure(error=TransportConnectionError, message="pipe"), TransportConnectionError),
         (MockFailure(error=TransportError, message="overflow"), TransportError),
+        (MockFailure(error=TransportContractError, message="impossible"), TransportContractError),
         (b"\x00" * 32, ProtocolError),
+        (b"\x80\x20\x43" + bytes(29), ProtocolError),  # wrong header byte
     ],
-    ids=["connection", "transport", "malformed"],
+    ids=["connection", "transport", "contract", "malformed", "bad-header"],
 )
 def test_a_status_failure_during_transmission_sends_the_job_and_is_unknown(
     failure: bytes | MockFailure, kind: type[Exception]
@@ -369,6 +439,17 @@ def test_a_write_failure_after_a_status_failure_keeps_both() -> None:
     assert result.submission is INTERRUPTED
     assert isinstance(result.error, TransportConnectionError)
     assert any("status had failed before" in note for note in result.error.__notes__)
+
+
+def test_a_packet_left_incomplete_during_transmission_is_unknown() -> None:
+    """A truncated packet is a broken status channel (UNKNOWN), not missing evidence (SENT)."""
+    job = Job()
+    transport = MockTransport(reads=job.script([[STARTED, COMPLETED_PAGE[:10]]]))
+    result = job.print(transport)
+    assert result.outcome is PrintOutcome.UNKNOWN
+    assert result.submission is COMPLETED
+    assert isinstance(result.error, ProtocolError)
+    assert "incomplete" in str(result.error)
 
 
 # -- Partial transmission and timeouts ----------------------------------------------------------

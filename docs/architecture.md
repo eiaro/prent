@@ -1115,10 +1115,19 @@ simulation only.
   same `JobEvidence`, in the order received, after the packets that followed the reply. A job of
   one part (most single labels) is written as before. The part size, wait and read bound are
   provisional constants of the driver, not printer specifications.
-- **Errors between parts.** A printer error ends the transmission before the next part: the
-  printer has cleared the job (status-and-transports.md §2 consequence 5), so sending the rest
-  could only be misread by the printer. The result is `FAILED` with `INTERRUPTED` and a
-  `PrinterError`; pages may have printed. Nothing is resent. A failure of the status channel
+- **Errors between parts.** A printer error ends the transmission before the next part. The
+  result is `FAILED` with `INTERRUPTED` and a `PrinterError`; pages may have printed. Nothing
+  is resent. Stopping does **not** assume that the printer has cleared its buffer: the
+  references' error flow charts show the printer discarding received data and the host
+  resending from a page (status-and-transports.md §2, V6 §6.2-6.3), but only for the
+  examples they give (cutter jam, end of tape), not for every error or model, and it is not
+  observed on hardware. Sending the rest after a reported error has no documented meaning,
+  so the driver stops. **Open:** what the printer holds afterwards (part of a page, the rest
+  of the job, nothing), whether it resumes printing by itself once the error is cleared (for
+  example when the cover is closed), and what recovery it needs (operator action, a new job,
+  power cycle). The next job begins with the invalidate run and `ESC @`, and its status
+  request raises any error still reported; whether that is enough is to be observed
+  (hardware-verification.md, retest 5). A failure of the status channel
   (a transport error, or bytes that are not a status packet) ends only the reading: the job is
   sent completely, and is `UNKNOWN` with `COMPLETED`, as for the same failure after the job. A
   later write failure is `UNKNOWN` with `INTERRUPTED`, with the status failure as a note.

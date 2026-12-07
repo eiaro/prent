@@ -443,10 +443,11 @@ lost, and the job is still `SENT`, never `PRINTED` (also simulated).
 **Targeted retests**, recording the raw packets, their order and their arrival times relative
 to each job write (the hardware suite records them):
 
-1. **Prerequisite:** the suite's `RecordingTransport` (branch `test/brother-ql-hardware`,
-   `tests/hardware/conftest.py`) must forward `poll(max_bytes, timeout)` to the USB transport
-   and record it like `read`. Without it the driver sees a transport that cannot poll and
-   reads only after the job, exactly as before #47, and the retest would test nothing new.
+1. **Prerequisite (issue #48, not part of #47's change):** the suite's `RecordingTransport`
+   (branch `test/brother-ql-hardware`, `tests/hardware/conftest.py`) must forward
+   `poll(max_bytes, timeout)` to the USB transport and record it like `read`. Without it the
+   driver sees a transport that cannot poll and reads only after the job, exactly as before
+   #47, and the retest would test nothing new.
 2. BR-HW05-INTERVAL unchanged (3 pages, `cut_interval=2`): expect three completions, each
    followed by a return to receiving, the last after transmission; the evidence settles at
    once and the call returns well before `completion_timeout`. Record which packets were read
@@ -455,8 +456,11 @@ to each job write (the hardware suite records them):
    `CutMode.INTERVAL`: page accounting across every intermediate return to receiving.
 4. BR-HW10-DIE and BR-HW06-MULTI unchanged: still complete (no regression).
 5. An error during transmission: open the cover while page 2 of a long job prints. Expect
-   `FAILED`, `INTERRUPTED`, `cover_open`, no further writes after the error, and record what the
-   printer did with the data already received.
+   `FAILED`, `INTERRUPTED`, `cover_open`, and no further writes after the error. Record what
+   the printer does with the data already received, which is not established: whether it
+   prints anything when the cover is closed, whether `Printer.status()` still reports an error,
+   and whether the next job prints correctly (the driver does not assume the printer cleared
+   its buffer).
 6. Print quality of multi-part jobs (banding or pauses at part boundaries), since the job now
    pauses up to 10 ms per part.
 7. If completions are still missing with reading between parts: record the arrival times, then

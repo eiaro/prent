@@ -75,8 +75,9 @@ USB a job is handled in three steps on one connection:
    meanwhile are read between the parts, each read waiting at most 10 ms (issue #47). They are
    part of the job's evidence, in the order received. A printer error among them ends the
    transmission: the rest of the job is not sent, and the job is ``FAILED`` with
-   ``INTERRUPTED``. A broken status channel ends only the reading: the job is sent completely
-   and is ``UNKNOWN``.
+   ``INTERRUPTED``. What the printer then holds, and what it needs to recover, is not
+   established (see :meth:`BrotherQLRasterDriver._monitored_job`). A broken status channel
+   ends only the reading: the job is sent completely and is ``UNKNOWN``.
 3. *After the job*: packets are read until they settle the job's evidence
    (:class:`~prent.drivers.brother_ql_raster.status.JobEvidence`) or ``completion_timeout``
    expires. A printer error is ``FAILED`` (pages may have printed); completion evidence is
@@ -585,9 +586,16 @@ class BrotherQLRasterDriver:
         payload is sent whole, as before. The payload is sent once either way: parts are
         consecutive and never repeated.
 
-        A printer error reported before the last part ends the transmission: the printer has
-        cleared the job (status-and-transports.md §2 consequence 5), so the rest is not sent,
-        and the job is ``FAILED`` with ``INTERRUPTED``. A failure of the status channel during
+        A printer error reported before the last part ends the transmission: the rest is not
+        sent, and the job is ``FAILED`` with ``INTERRUPTED``. Stopping does not assume what the
+        printer did with the data it had received. The references' error flow charts show the
+        printer discarding received data and the host resending from a page (V6 §6.2-6.3), for
+        the examples they give (cutter jam, end of tape); that is not established for every
+        error, for every model or on hardware. Sending the rest after a reported error has no
+        documented meaning, so nothing more is sent. Whether the printer keeps part of the
+        job, resumes once the error is cleared, or needs operator recovery is unknown; the next
+        job starts with the invalidate run and ``ESC @`` and its status request reports a
+        remaining error. A failure of the status channel during
         transmission ends the reading, not the transmission: the job is sent completely and is
         ``UNKNOWN`` with ``COMPLETED``, as for the same failure after it.
         """

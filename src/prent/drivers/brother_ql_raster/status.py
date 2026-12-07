@@ -617,14 +617,16 @@ def job_result(
         )
     if evidence.errors:
         listed = "; ".join(condition.description for condition in evidence.errors)
-        when = (
-            "after receiving the job"
-            if submission is completed
-            else "while the job was being sent, so the rest of the job was not sent"
-        )
+        when, after = "after receiving the job", ""
+        if submission is not completed:
+            when = "while the job was being sent, so the rest of the job was not sent"
+            after = (
+                ". What the printer kept of the job is not known; check its status before "
+                "printing again"
+            )
         error = PrinterError(
             f"the printer reported an error {when} ({evidence.pages_completed} of "
-            f"{evidence.pages} pages reported completed before it): {listed}",
+            f"{evidence.pages} pages reported completed before it): {listed}{after}",
             submission=submission,
             conditions=evidence.errors,
         )

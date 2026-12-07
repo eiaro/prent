@@ -1132,6 +1132,65 @@ def test_other_poll_failure_is_a_transport_error(pyusb: FakePyUsb) -> None:
     assert type(caught.value) is TransportError
 
 
+@pytest.mark.parametrize(
+    "timeout",
+    [
+        FakeUSBTimeoutError("Operation timed out", -7, errno.ETIMEDOUT),
+        usb_error(errno.ETIMEDOUT, "Operation timed out"),  # a timeout errno, any class
+        TimeoutError(errno.ETIMEDOUT, "timed out"),
+    ],
+    ids=["usb-timeout-error", "etimedout", "timeout-error"],
+)
+def test_only_an_ordinary_timeout_is_an_empty_poll(
+    pyusb: FakePyUsb, timeout: BaseException
+) -> None:
+    pyusb.device(reads=deque([timeout]))
+    assert opened(pyusb).poll(32, 0.01) == b""
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind"),
+    [
+        (usb_error(errno.ENODEV, "No such device"), TransportConnectionError),
+        (usb_error(errno.ENXIO, "No such device or address"), TransportConnectionError),
+        (usb_error(errno.ESHUTDOWN, "Endpoint shut down"), TransportConnectionError),
+        (usb_error(errno.EPIPE, "Pipe error"), TransportError),  # endpoint stall
+        (usb_error(errno.EIO, "Input/Output Error"), TransportError),
+        (usb_error(errno.EOVERFLOW, "Overflow"), TransportError),
+        (usb_error(None, "Unknown error"), TransportError),
+        (array("B", bytes(33)), TransportContractError),  # more than requested
+        (7, TransportContractError),  # not a byte sequence
+        (None, TransportContractError),
+    ],
+    ids=[
+        "enodev",
+        "enxio",
+        "eshutdown",
+        "epipe-stall",
+        "eio",
+        "eoverflow",
+        "no-errno",
+        "too-long",
+        "int",
+        "none",
+    ],
+)
+def test_poll_never_reports_a_failure_as_nothing_received(
+    pyusb: FakePyUsb, failure: object, kind: type[TransportError]
+) -> None:
+    """Issue #47 review: disconnection, endpoint errors and impossible results raise; only an
+    ordinary timeout is an empty poll. Each keeps the connection's submission state."""
+    pyusb.device(reads=deque([failure]))
+    transport = opened(pyusb)
+    transport.write(b"job")
+    with pytest.raises(TransportError) as caught:
+        transport.poll(32, 0.01)
+    assert type(caught.value) is kind
+    assert caught.value.submission is INTERRUPTED
+    if isinstance(failure, OSError):
+        assert caught.value.__cause__ is failure
+
+
 def test_read_timeout_still_raises_with_the_pyusb_cause(pyusb: FakePyUsb) -> None:
     """Polling shares the transfers with ``read``; ``read`` keeps its own timeout error."""
     pyusb.device()
