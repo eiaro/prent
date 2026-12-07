@@ -192,6 +192,16 @@ Derived limits [D]: a signed count byte allows runs of 1–128 identical bytes a
 (BR-Q08). The references' worked example is consistent with these rules (checked by hand, not
 reproduced).
 
+The single literal run of head width + 1 bytes fits a 90-byte line (count byte 89). A 162-byte
+line cannot be one literal run: its count byte, 161, would read as a repeat run (BR-C27) [D].
+
+**Implementation (issue #33, P33-CMP).** `compression.py` encodes each full-head line on its
+own: three or more identical bytes as a repeat run, everything else as literal runs, every run
+at most 128 bytes, never `80h`. A line whose encoding would be longer than the line is sent as
+literal runs: 91 bytes for 90, 164 bytes (two runs) for 162. In a compressed job an all-zero
+line is sent as `Z`. The compressed bytes are Prent's own and need not match an official
+driver's; the decoded raster is tested to be identical. Not verified on hardware (BR-HW11).
+
 ### 4.2 When printing starts
 
 - Over USB with **uncompressed** data, the newer references say the printer starts printing as
@@ -352,4 +362,4 @@ them explicitly in every job, because it cannot know what another host set befor
 marking one, and does not say how long the setting lasts. `ESC @` is described only as
 "Initializes mode settings" (QL800 p.28). Whether initialisation selects no compression is
 therefore not documented [U]. Prent sends `M 00` in every job where the reference defines `M`
-(P25-CMP).
+(P25-CMP), and `M 02` in its place when the job is compressed (P33-CMP, issue #33).

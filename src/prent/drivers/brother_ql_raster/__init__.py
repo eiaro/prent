@@ -1,4 +1,4 @@
-"""Brother QL raster: catalogue (#19, #29), image preparation (#21), raster encoding (#23, #31).
+"""Brother QL raster: catalogue (#19, #29), image preparation (#21), raster encoding (#23-#33).
 
 This package holds the factual model and media data, the image preparation and the raster job
 encoding that the future ``brother_ql_raster`` driver will use, kept apart from execution,
@@ -17,8 +17,10 @@ which does not exist yet:
 - :mod:`~prent.drivers.brother_ql_raster.commands`: raster commands as byte primitives;
 - :mod:`~prent.drivers.brother_ql_raster.raster`: full-head raster lines under an explicit
   orientation; ``H-RLM`` is the rule for the catalogued models (D27-ORI);
-- :mod:`~prent.drivers.brother_ql_raster.job`: model-specific framing of one uncompressed,
-  single-page job on continuous media, for all 12 catalogued models;
+- :mod:`~prent.drivers.brother_ql_raster.compression`: PackBits compression of raster lines
+  (issue #33);
+- :mod:`~prent.drivers.brother_ql_raster.job`: model-specific framing of one single-page job on
+  continuous media, uncompressed or compressed where documented, for all 12 catalogued models;
 - :mod:`~prent.drivers.brother_ql_raster.diagnostics`: asymmetric test patterns and
   identified diagnostic payloads for BR-HW01 (not re-exported here).
 

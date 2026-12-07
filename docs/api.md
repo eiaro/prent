@@ -677,9 +677,11 @@ encoding and execution only.
 ## Brother QL raster encoding
 
 Status: **implemented, unit-tested; not a driver, not verified on hardware** (issues
-[#23](https://github.com/eiaro/prent/issues/23) and [#31](https://github.com/eiaro/prent/issues/31),
-architecture decisions 50 to 52). The encoder turns a `PreparedImage` into the complete bytes of
-one uncompressed, single-page raster job on continuous media, for all 12 catalogued models. It performs no I/O and opens no transport. Values come from
+[#23](https://github.com/eiaro/prent/issues/23), [#31](https://github.com/eiaro/prent/issues/31)
+and [#33](https://github.com/eiaro/prent/issues/33), architecture decisions 50 to 53). The
+encoder turns a `PreparedImage` into the complete bytes of one single-page raster job on
+continuous media, for all 12 catalogued models, uncompressed or, where the model documents it,
+PackBits-compressed. It performs no I/O and opens no transport. Values come from
 [raster-protocol.md](protocols/brother/raster-protocol.md); the provisional choices it needs are
 listed in [findings.md §0](protocols/brother/findings.md#0-maintainer-decisions-2026-12-05)
 (issue #23 provisional choices).
@@ -735,7 +737,7 @@ A line position is counted from the first data byte: position *p* is byte `p // 
 |---|---|---|
 | `encode_prepared_image(prepared, settings)` | function | The complete job for a `PreparedImage` |
 | `encode_raster_job(combination, rows, settings)` | function | The same for logical rows that already have the prepared geometry; the diagnostics use it. It never pads |
-| `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31) and `margin_dots` (`None`: the model's documented minimum, 35) |
+| `RasterJobSettings` | frozen dataclass | `cutter`, `printer_recovery` (required, no default), `orientation` (`None`: the model's catalogued rule, `H-RLM`; added in #31), `margin_dots` (`None`: the model's documented minimum, 35) and `compression` (a `CompressionMode`, `DISABLED` by default; added in #33) |
 | `CutterSettings` | frozen dataclass | The requested cutter behaviour: `auto_cut`, `cut_every` (1–255, only with auto cut), `cut_at_end`. The encoder sends only the commands the model defines (below) |
 | `CUT_EACH_LABEL`, `NO_CUT` | constants | Auto cut every label with cut at end; no cutting |
 | `RasterCommandSet` | frozen dataclass | Per-model framing data on `BrotherModel.commands`: `invalidate_bytes`, `command_mode_switch`, `status_notification`, `cut_every`, `expanded_mode`, `select_compression` |
@@ -798,17 +800,45 @@ Rejected before any byte is produced:
 | Rows not of the printable width, or fewer than the minimum / more than the maximum length | `ImageValidationError` (the encoder never pads) |
 | Missing cutter or recovery choice, or a mistyped orientation, cutter or recovery choice | `TypeError` (missing) or `ConfigurationError` / `InvalidPrintOptionsError` |
 
-Not implemented, and not offered as options: PackBits compression, two-colour output, 600 dpi
-mode, multi-page jobs and copies, die-cut framing. Encoding is deterministic: identical inputs
+Not implemented, and not offered as options: two-colour output, 600 dpi mode, multi-page jobs
+and copies, die-cut framing. Encoding is deterministic: identical inputs
 give identical bytes. No `PreparedJob` is built and no driver is registered.
+
+### Compression (`compression`, issue #33)
+
+`RasterJobSettings.compression` follows D4-CMP through `resolve_compression` and the model's
+`compression` capability:
+
+| Model | Capability | `DISABLED` (default) | `PREFERRED` | `REQUIRED` |
+|---|---|---|---|---|
+| QL-580N, QL-810W, QL-820NWB, QL-1050, QL-1060N, QL-1100, QL-1110NWB | `SUPPORTED` | uncompressed | compressed | compressed |
+| QL-550, QL-700, QL-800 | `UNSUPPORTED` | uncompressed | uncompressed | `UnsupportedCapabilityError`, `UNSUPPORTED` |
+| QL-570 (BR-C13), QL-650TD (serial only) | `UNKNOWN` | uncompressed | uncompressed | `UnsupportedCapabilityError`, `UNKNOWN` |
+
+An uncompressed job is byte-identical to the job before issue #33. A compressed job differs
+only in `M 02` (TIFF) in place of `M 00` and in its raster lines: each full-head line (90 or
+162 bytes) is encoded on its own as `g 00 n` + PackBits data, and an all-zero line as `Z`
+(`5A`). The `ESC i z` line count and the decoded raster are unchanged.
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `compression.packbits_encode(data)` | function | PackBits runs: repeat runs for 3–128 identical bytes, literal runs of 1–128 bytes; never the undefined count byte `80h` (BR-Q08) |
+| `compression.packbits_literal(data)` | function | The same data as literal runs only |
+| `compression.compress_raster_line(line)` | function | `packbits_encode`, or the literal form if that would be longer than the line: 91 bytes for a 90-byte line, 164 for a 162-byte line (BR-C27) |
+| `compression.MAX_RUN` | constant | 128 |
+
+The compressed bytes are Prent's own and are not expected to match an official driver's; every
+line is tested to decode, with an independent decoder, to the uncompressed line. Not verified
+on hardware (BR-HW11).
 
 ### Command primitives (`commands`)
 
 `invalidate(count)`, `initialize()`, `switch_to_raster_mode()`,
 `automatic_status_notification(*, enabled)`, `print_information(*, media_type, width_mm,
 length_mm, raster_lines, first_page, flags)`, `various_mode(*, auto_cut)`,
-`cut_every(labels)`, `expanded_mode(*, cut_at_end)`, `margin(dots)`, `raster_graphics(data)`
-and `print_with_feeding()` each return the exact bytes of one documented command, with
+`cut_every(labels)`, `expanded_mode(*, cut_at_end)`, `margin(dots)`,
+`select_no_compression()` (`4D 00`), `select_tiff_compression()` (`4D 02`),
+`raster_graphics(data)`, `zero_raster_graphics()` (`5A`) and `print_with_feeding()` each return the exact bytes of one documented command, with
 `MediaTypeCode` and the `PRINT_INFORMATION_*` flag constants. They validate field ranges
 (`ConfigurationError`) and know no model or job.
 
@@ -903,9 +933,10 @@ PrentError                        .submission is always NOT_STARTED for the clas
   prints are integration tests. The
   `printer recovery` flag is an explicit, provisional choice (BR-C11), and the 35-dot margin
   and cutter commands are unverified (BR-HW10, BR-HW05).
-- **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only,
-  uncompressed. Die-cut jobs are rejected (QL-700: BR-C07). No PackBits, two-colour,
-  high-resolution or multi-page encoding. The concrete
+- **Raster encoding scope.** Continuous media, one page, one copy, 300 × 300 dpi, black only.
+  Die-cut jobs are rejected (QL-700: BR-C07). No two-colour, high-resolution or multi-page
+  encoding. PackBits compression only on the seven models that document it, and not verified on
+  hardware (BR-HW11). The concrete
   transports are TCP, tested with socket doubles and loopback servers, the Linux device
   file, tested with operating-system doubles and a local named pipe, and USB, tested with a
   fake PyUSB; none was tested with a printer. Everything else is tested with fake drivers and the mock transport.

@@ -145,8 +145,8 @@ class RasterCommandSet:
     - ``cut_every``: whether the reference defines ``ESC i A`` for the model.
     - ``expanded_mode``: whether the reference defines ``ESC i K`` for the model.
     - ``select_compression``: whether the model's job data includes ``M`` (select compression
-      mode) on the interfaces Prent implements. Where it does, every job selects no
-      compression explicitly (P25-CMP).
+      mode) on the interfaces Prent implements. Where it does, every job selects its mode
+      explicitly: ``M 00`` (P25-CMP), or ``M 02`` when compressed (issue #33).
 
     Commands every reference defines for every model (``ESC @``, ``ESC i z``, ``ESC i M``,
     ``ESC i d``, ``g`` and the print commands) are not listed. Nothing here is verified on

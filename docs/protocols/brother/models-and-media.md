@@ -557,5 +557,6 @@ geometry, has been printed.
   Resolved in issue #31 (architecture decision 52): neither model receives a cutter command its
   reference does not define; auto cut after every label is encoded on both, and only settings
   that would need the missing command are rejected.
-- QL-570 and QL-650TD compression is *unknown* (BR-C13; serial only), never sent.
+- QL-570 and QL-650TD compression is *unknown* (BR-C13; serial only), never sent. The seven
+  models with documented TIFF compression are compressed on request (issue #33).
 - 600 dpi mode, two-colour output and multi-page jobs are out of scope.

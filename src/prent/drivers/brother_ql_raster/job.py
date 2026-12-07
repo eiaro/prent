@@ -1,4 +1,4 @@
-"""Brother QL raster job framing: one uncompressed, single-colour, single-page job.
+"""Brother QL raster job framing: one single-colour, single-page job.
 
 :func:`encode_prepared_image` turns a :class:`~prent.drivers.brother_ql_raster.PreparedImage`
 into the complete bytes of a raster job. :func:`encode_raster_job` does the same for logical
@@ -21,15 +21,30 @@ Various mode (auto cut)                ``ESC i M``, always
 Cut every *n*                          ``ESC i A n`` with auto cut, where defined
 Expanded mode (cut at end)             ``ESC i K`` where defined
 Margin                                 ``ESC i d``, always
-Compression                            ``M 00`` where the reference defines ``M``
-Raster lines                           ``g 00 n`` + one full head line per row
+Compression                            ``M 02`` when compressing; otherwise ``M 00``
+                                       where the reference defines ``M``
+Raster lines                           uncompressed: ``g 00 n`` + one full head line per
+                                       row; compressed: ``g 00 n`` + the PackBits line,
+                                       or ``Z`` for a blank line
 Print with feeding                     ``1A``
 =====================================  ==============================================
 
-Compression is never selected. Where the reference defines ``M``, ``M 00`` is sent
-explicitly, because neither ``M`` nor ``ESC @`` documents the mode the printer is left in
-(P25-CMP). Blank lines are sent as full ``g`` lines, never ``Z``, which the QL-800 series does
-not support.
+**Compression (issue #33, D4-CMP).** :class:`RasterJobSettings` ``compression`` is a
+:class:`~prent.core.jobs.CompressionMode`, ``DISABLED`` by default, so a job that does not ask
+for compression is byte-identical to before. ``PREFERRED`` compresses where the model's
+``compression`` capability is ``SUPPORTED`` (QL-580N, QL-1050, QL-1060N, QL-810W, QL-820NWB,
+QL-1100, QL-1110NWB; raster-protocol.md §4.3) and otherwise falls back to uncompressed
+encoding; ``REQUIRED`` is rejected with :class:`UnsupportedCapabilityError` before any byte is
+produced where support is unsupported or unknown (QL-570 and QL-650TD: BR-C13, serial only).
+A compressed job sends ``M 02`` in place of ``M 00`` and encodes each full-head line on its own
+(:func:`~prent.drivers.brother_ql_raster.compression.compress_raster_line`); an all-zero line
+is sent as ``Z``, the references' blank line in TIFF mode. The line count in ``ESC i z`` and
+the decoded raster are the same as uncompressed. TIFF on hardware is BR-HW11.
+
+Uncompressed, where the reference defines ``M``, ``M 00`` is sent explicitly, because neither
+``M`` nor ``ESC @`` documents the mode the printer is left in (P25-CMP). Uncompressed blank
+lines are sent as full ``g`` lines, never ``Z``, which the newer references define only in TIFF
+mode and the QL-800 not at all.
 
 **Cutter commands follow the model (issue #31).** ``ESC i M`` is sent on every model. A model
 whose reference does not define ``ESC i A`` (QL-550, QL-650TD) or ``ESC i K`` (QL-550) does
@@ -60,8 +75,10 @@ Limits of this release, each rejected before any byte is produced:
 
 - **Continuous media only.** Die-cut jobs are not encoded (BR-C07, BR-HW10 on the V6 models
   that the exception names; die-cut framing is not implemented on the others).
-- **One page, one copy, 300 x 300 dpi, black only, uncompressed.** No PackBits, two-colour
-  output, high resolution or multi-page sequencing.
+- **One page, one copy, 300 x 300 dpi, black only.** No two-colour output, high resolution
+  or multi-page sequencing.
+- **Compression only where documented.** ``REQUIRED`` compression on a model whose support is
+  not ``SUPPORTED`` is rejected.
 - **No printer recovery value is assumed.** The ``printer recovery`` flag of ``ESC i z`` is
   an explicit setting, because V6 calls it "always ON" but omits it in its own example
   (BR-C11).
@@ -80,10 +97,12 @@ from prent.core.exceptions import (
     InvalidPrintOptionsError,
     UnsupportedCapabilityError,
 )
+from prent.core.jobs import CompressionMode, resolve_compression
 from prent.core.media import Color, MediaForm
 from prent.core.support import Support
 from prent.drivers.brother_ql_raster import commands
 from prent.drivers.brother_ql_raster.catalog import ResolvedCombination
+from prent.drivers.brother_ql_raster.compression import compress_raster_line
 from prent.drivers.brother_ql_raster.evidence import Unresolved
 from prent.drivers.brother_ql_raster.models import BrotherModel
 from prent.drivers.brother_ql_raster.preparation import PreparedImage
@@ -154,16 +173,20 @@ class RasterJobSettings:
       is set. A provisional choice, not an established value (BR-C11).
     - ``margin_dots``: the continuous feed margin; ``None`` means the model's documented
       minimum (35 dots, D4-FEED).
+    - ``compression``: TIFF (PackBits) compression, disabled, preferred or required (D4-CMP);
+      ``DISABLED`` by default, which keeps the uncompressed encoding.
 
     Raises:
         ConfigurationError: if ``orientation`` or ``cutter`` has the wrong type.
-        InvalidPrintOptionsError: if ``printer_recovery`` or ``margin_dots`` is invalid.
+        InvalidPrintOptionsError: if ``printer_recovery``, ``margin_dots`` or ``compression``
+            is invalid.
     """
 
     cutter: CutterSettings
     printer_recovery: bool
     orientation: RasterOrientation | None = None
     margin_dots: int | None = None
+    compression: CompressionMode = CompressionMode.DISABLED
 
     def __post_init__(self) -> None:
         if self.orientation is not None and not isinstance(self.orientation, RasterOrientation):
@@ -181,6 +204,10 @@ class RasterJobSettings:
         if self.margin_dots is not None and type(self.margin_dots) is not int:
             raise InvalidPrintOptionsError(
                 f"margin_dots must be an int or None, got {self.margin_dots!r}"
+            )
+        if not isinstance(self.compression, CompressionMode):
+            raise InvalidPrintOptionsError(
+                f"compression must be a CompressionMode, got {self.compression!r}"
             )
 
 
@@ -215,11 +242,13 @@ def encode_raster_job(
         ConfigurationError: if an argument has the wrong type, the geometry is inconsistent or
             no orientation is given for a model without a catalogued rule.
         UnsupportedCapabilityError: for die-cut or non-black media (not encoded in this
-            release), or a cutter setting the model's commands cannot carry.
+            release), a cutter setting the model's commands cannot carry, or required
+            compression on a model whose compression support is not established.
         InvalidPrintOptionsError: if the margin is outside the model's documented range.
         ImageValidationError: if the rows do not have the prepared geometry.
     """
     _check_job(combination, settings)
+    compressed = _compressed(combination, settings)
     model = combination.model
     family = model.family
     layout = combination.geometry.pins
@@ -236,15 +265,16 @@ def encode_raster_job(
         )
     orientation = _orientation(combination, settings)
     lines = [
-        commands.raster_graphics(
-            pack_raster_line(row, layout=layout, family=family, orientation=orientation)
+        _raster_line(
+            pack_raster_line(row, layout=layout, family=family, orientation=orientation),
+            compressed=compressed,
         )
         for row in rows
     ]
     return b"".join(
         (
             _initialisation(combination),
-            _control_codes(combination, settings, len(rows)),
+            _control_codes(combination, settings, len(rows), compressed=compressed),
             *lines,
             commands.print_with_feeding(),
         )
@@ -292,6 +322,37 @@ def _check_job(combination: object, settings: object) -> None:
         )
     _orientation(combination, settings)
     _check_cutter(model, settings.cutter)
+    _compressed(combination, settings)
+
+
+def _compressed(combination: ResolvedCombination, settings: RasterJobSettings) -> bool:
+    """Whether the job is compressed (D4-CMP); rejects required compression where the model's
+    support is not established."""
+    model = combination.model
+    support = model.capabilities.compression
+    if settings.compression is CompressionMode.REQUIRED and support is not Support.SUPPORTED:
+        raise UnsupportedCapabilityError(
+            "compression",
+            support,
+            f"TIFF compression is {support.value} for {model.identifier} "
+            "(raster-protocol.md §4.3); request PREFERRED or DISABLED compression",
+        )
+    compress = resolve_compression(settings.compression, support)
+    if compress and not model.commands.select_compression:
+        raise ConfigurationError(
+            f"{model.identifier} is catalogued with compression support but without M"
+        )
+    return compress
+
+
+def _raster_line(line: bytes, *, compressed: bool) -> bytes:
+    """One raster line command: ``g`` with the full line, or, compressed, ``Z`` for a blank
+    line and ``g`` with the PackBits line otherwise (raster-protocol.md §3.1, §4.1)."""
+    if not compressed:
+        return commands.raster_graphics(line)
+    if not any(line):
+        return commands.zero_raster_graphics()
+    return commands.raster_graphics(compress_raster_line(line))
 
 
 def _check_cutter(model: BrotherModel, cutter: CutterSettings) -> None:
@@ -344,7 +405,11 @@ def _initialisation(combination: ResolvedCombination) -> bytes:
 
 
 def _control_codes(
-    combination: ResolvedCombination, settings: RasterJobSettings, raster_lines: int
+    combination: ResolvedCombination,
+    settings: RasterJobSettings,
+    raster_lines: int,
+    *,
+    compressed: bool,
 ) -> bytes:
     """The control codes of the (only) page, in the references' order (§9)."""
     model = combination.model
@@ -387,7 +452,10 @@ def _control_codes(
     if model.commands.expanded_mode:
         parts.append(commands.expanded_mode(cut_at_end=cutter.cut_at_end))
     parts.append(commands.margin(_margin(combination, settings)))
-    if model.commands.select_compression:
+    if compressed:
+        # _compressed has checked that the model's reference defines M (§4.3).
+        parts.append(commands.select_tiff_compression())
+    elif model.commands.select_compression:
         # M has no documented default and ESC @ is not documented to reset it, so a TIFF
         # mode left by another host could remain: select no compression (P25-CMP).
         parts.append(commands.select_no_compression())

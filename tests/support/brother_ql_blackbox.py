@@ -252,7 +252,8 @@ COMPRESSION_DOCUMENTED: frozenset[str] = frozenset(
     {"QL-580N", "QL-1050", "QL-1060N", "QL-810W", "QL-820NWB", "QL-1100", "QL-1110NWB"}
 )
 """Dataset models whose reference documents TIFF compression on every interface
-(raster-protocol.md §4.3). QL-650TD (serial only) and QL-570 (BR-C13) are not in it."""
+(raster-protocol.md §4.3). QL-650TD (serial only) and QL-570 (BR-C13) are not in it. Prent
+compresses on exactly these models (issue #33)."""
 
 # ---------------------------------------------------------------------------------------------
 # Prent's implementation scope (catalogue, issues #19 and #29; encoder, issues #23 and #31)
@@ -621,6 +622,7 @@ class Reason(enum.StrEnum):
     A_GEOMETRY = "A-GEOMETRY"
     A_GEOMETRY_OEM = "A-GEOMETRY-OEM"
     A_RASTER_INVARIANT = "A-RASTER-INVARIANT"
+    A_COMPRESSION = "A-COMPRESSION"
     C_PINS = "C-PINS"
     C_LENGTH = "C-LENGTH"
     C_PINS_XREF = "C-PINS-XREF"
@@ -628,7 +630,6 @@ class Reason(enum.StrEnum):
     D_NOT_IMPLEMENTED = "D-NOT-IMPLEMENTED"
     D_NO_IDENTIFIER = "D-NO-IDENTIFIER"
     D_UNDOCUMENTED = "D-UNDOCUMENTED"
-    D_COMPRESSION = "D-COMPRESSION"
     D_QUALITY = "D-QUALITY"
     D_MULTIPAGE = "D-MULTIPAGE"
     X_MIRROR = "X-MIRROR"
@@ -713,13 +714,16 @@ def _review_functional(observation: FunctionalObservation) -> Review:
     profile = observation.profile
     if profile == "mirror":
         return Review(Disposition.EXCLUDED, (Reason.X_MIRROR,))
-    if profile == "compressed":
-        return Review(Disposition.DEFERRED, (Reason.D_COMPRESSION,))
     if profile == "quality":
         return Review(Disposition.DEFERRED, (Reason.D_QUALITY,))
     # The profiles run on 62 mm tape: applicable where Prent implements 62 mm on the model and
-    # can encode a job for it.
-    if implemented(observation.model, "62") and observation.model not in ENCODER_REJECTS:
+    # can encode a job for it; compression where the model's reference documents it (#33).
+    encodable = implemented(observation.model, "62") and observation.model not in ENCODER_REJECTS
+    if profile == "compressed":
+        if encodable and observation.model in COMPRESSION_DOCUMENTED:
+            return Review(Disposition.APPLICABLE, (Reason.A_COMPRESSION,))
+        return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))
+    if encodable:
         return Review(Disposition.APPLICABLE, (Reason.A_RASTER_INVARIANT,))
     return Review(Disposition.DEFERRED, (Reason.D_NOT_IMPLEMENTED,))
 

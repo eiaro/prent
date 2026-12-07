@@ -24,7 +24,11 @@ What is tested:
 5. Applicable driver options: the cutter and feed settings change control codes only, never a
    raster line, as the drivers' "no-cut" and "feed-10mm" profiles do, on every model that has
    the observation (QL-550 since issue #31).
-6. The catalogue and the review agree: a combination is supported exactly when the model's
+6. Compression (issue #33): on every model whose driver offers TIFF compression, Prent's
+   compressed job selects mode 2 and its raster decodes, through an independent PackBits
+   decoder, to exactly the uncompressed raster, as the drivers' "compressed" profile does;
+   Prent compresses on exactly the models whose reference documents it.
+7. The catalogue and the review agree: a combination is supported exactly when the model's
    reference identifies the media; its raster geometry is the documented one, or the drivers'
    consistent output where the two differ (D29-OEM), and the documented discrepancies stay on
    record; pages the reference does not identify stay unknown; every supported combination of
@@ -37,6 +41,7 @@ No test needs CUPS, a driver, a capture or a printer.
 from __future__ import annotations
 
 import json
+import random
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
@@ -74,9 +79,10 @@ from brother_ql_blackbox import (
     placement,
     review,
 )
+from packbits_decoder import decode_raster_section
 from PIL import Image
 
-from prent import IncompatibleMediaError, Rounding, Support, mm_to_dots
+from prent import CompressionMode, IncompatibleMediaError, Rounding, Support, mm_to_dots
 from prent.drivers.brother_ql_raster import (
     CUT_EACH_LABEL,
     MEDIA_IDENTIFIERS,
@@ -105,10 +111,11 @@ EXPECTED_SECTIONS = {"baseline": 417, "functional": 153, "multipage": 54}
 # Issue #29 activated 396 observations: 314 baseline D-NOT-IMPLEMENTED and 37 conflicting
 # baseline observations (D29-OEM), and 45 functional ones. The 10 cross-reference conflicts
 # are deferred: the model's reference does not identify those media. Issue #31 activated the
-# 3 QL-550 no-cut observations: the encoder no longer rejects QL-550 jobs.
+# 3 QL-550 no-cut observations: the encoder no longer rejects QL-550 jobs. Issue #33 activated
+# the 21 compressed observations.
 EXPECTED_DISPOSITIONS = {
-    Disposition.APPLICABLE: 449,
-    Disposition.DEFERRED: 139,
+    Disposition.APPLICABLE: 470,
+    Disposition.DEFERRED: 118,
     Disposition.EXCLUDED: 36,
 }
 EXPECTED_REASONS = {
@@ -117,7 +124,7 @@ EXPECTED_REASONS = {
     ("baseline", Reason.D_UNDOCUMENTED): 10,
     ("baseline", Reason.D_NO_IDENTIFIER): 18,
     ("functional", Reason.A_RASTER_INVARIANT): 60,
-    ("functional", Reason.D_COMPRESSION): 21,
+    ("functional", Reason.A_COMPRESSION): 21,
     ("functional", Reason.D_QUALITY): 36,
     ("functional", Reason.X_MIRROR): 36,
     ("multipage", Reason.D_MULTIPAGE): 54,
@@ -565,7 +572,9 @@ def test_catalogued_orientation_reproduces_the_drivers(observation: BaselineObse
 # 5. Driver options that leave the raster unchanged
 # ---------------------------------------------------------------------------------------------
 
-INVARIANT_CASES = [o for o in DATASET.functional if review(o).disposition is Disposition.APPLICABLE]
+INVARIANT_CASES = [
+    o for o in DATASET.functional if review(o).reasons == (Reason.A_RASTER_INVARIANT,)
+]
 
 
 def asymmetric_label(width: int, length: int) -> Image.Image:
@@ -604,7 +613,76 @@ def test_option_changes_control_codes_only(observation: FunctionalObservation) -
 
 
 # ---------------------------------------------------------------------------------------------
-# 6. Catalogue and review agree (issue #29)
+# 6. Compression (issue #33)
+# ---------------------------------------------------------------------------------------------
+
+COMPRESSION_CASES = [o for o in DATASET.functional if review(o).reasons == (Reason.A_COMPRESSION,)]
+
+
+def compression_label(width: int, length: int) -> Image.Image:
+    """An independent input with every kind of raster line: the asymmetric label, a white band
+    (blank lines, sent as Z), a black band and a band of seeded noise (incompressible)."""
+    image = asymmetric_label(width, length)
+    image.paste(1, (0, 40, width, 60))
+    image.paste(0, (0, 60, width, 70))
+    noise = random.Random(33)  # noqa: S311 - seeded, deterministic test data
+    for y in range(70, 80):
+        for x in range(width):
+            image.putpixel((x, y), noise.getrandbits(1))
+    return image
+
+
+def test_compression_cases_are_the_reviewed_ones() -> None:
+    assert len(COMPRESSION_CASES) == 21
+    assert {o.model for o in COMPRESSION_CASES} == COMPRESSION_DOCUMENTED
+    assert all(o.profile == "compressed" for o in COMPRESSION_CASES)
+
+
+def test_prent_compresses_exactly_where_the_reference_documents_it() -> None:
+    """D27-NOINFER both ways: the catalogue's SUPPORTED set is the documented one, not the
+    drivers' option list, and every documented model has a driver observation."""
+    supported = {
+        model.identifier
+        for model in list_models()
+        if model.capabilities.compression is Support.SUPPORTED
+    }
+    assert supported == COMPRESSION_DOCUMENTED
+    for model in list_models():
+        assert model.commands.select_compression is (model.identifier in supported)
+
+
+@pytest.mark.parametrize("observation", COMPRESSION_CASES, ids=ident)
+def test_compression_preserves_the_raster(observation: FunctionalObservation) -> None:
+    assert observation.observed_compression == 2
+    assert observation.raster_relationship == "unchanged"
+    combination = resolve(observation.model, "62")
+    model = combination.model
+    line_bytes = model.family.raster_line_bytes
+    prepared = prepare_image(
+        compression_label(
+            combination.printable_area.width_dots, model.capabilities.min_length_dots
+        ),
+        combination,
+    )
+    lines = prepared.length_dots
+    for mode in (CompressionMode.PREFERRED, CompressionMode.REQUIRED):
+        reference_settings = RasterJobSettings(cutter=cutting(model), printer_recovery=True)
+        reference = encode_prepared_image(prepared, reference_settings)
+        compressed = encode_prepared_image(prepared, replace(reference_settings, compression=mode))
+        # The control codes differ only in the compression mode: M 00 becomes M 02.
+        control = reference[: len(reference) - 1 - lines * (3 + line_bytes)]
+        assert control.endswith(bytes.fromhex("4d 00"))
+        assert compressed.startswith(control[:-2] + bytes.fromhex("4d 02"))
+        decoded, raw = decode_raster_section(compressed[len(control) :], line_bytes)
+        assert decoded == job_raster_lines(reference, lines, model)
+        assert len(compressed) < len(reference)
+        blank = [line for line in decoded if not any(line)]
+        assert blank
+        assert raw.count(b"Z") == len(blank)
+
+
+# ---------------------------------------------------------------------------------------------
+# 7. Catalogue and review agree (issue #29)
 # ---------------------------------------------------------------------------------------------
 
 ALL_MEDIA = [entry.identifier for entry in MEDIA_IDENTIFIERS]

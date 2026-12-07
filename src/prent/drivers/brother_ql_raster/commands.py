@@ -7,10 +7,10 @@ deterministic, performs no I/O and returns immutable ``bytes``.
 
 Byte values come from Brother's raster references as summarised in
 ``docs/protocols/brother/raster-protocol.md`` §1.2, §2, §3 and §6 (``BRO-QL-V6`` §5 p.19-24;
-``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of an uncompressed, single-colour job are
-provided: ``M`` selects no compression only, and there is no TIFF, zero-line (``Z``),
-two-colour (``w``), page-break (``0C``), status-request or baud-rate primitive. Nothing
-here is verified on hardware.
+``BRO-QL800-R101`` §3-4 p.25-39). Only the commands of a single-colour, single-page job are
+provided: ``M`` selects no compression or TIFF (PackBits, issue #33), and ``Z`` sends a blank
+line in TIFF mode. There is no two-colour (``w``), page-break (``0C``), status-request or
+baud-rate primitive. Nothing here is verified on hardware.
 """
 
 from __future__ import annotations
@@ -35,8 +35,10 @@ __all__ = [
     "print_with_feeding",
     "raster_graphics",
     "select_no_compression",
+    "select_tiff_compression",
     "switch_to_raster_mode",
     "various_mode",
+    "zero_raster_graphics",
 ]
 
 # ESC i z validity flags, n1 (raster-protocol.md §2). The print-quality priority flag (40h) is
@@ -51,6 +53,7 @@ PRINT_INFORMATION_PRINTER_RECOVERY = 0x80
 _AUTO_CUT = 0x40  # ESC i M bit 6 (raster-protocol.md §6)
 _CUT_AT_END = 0x08  # ESC i K bit 3 (raster-protocol.md §6)
 _RASTER_MODE = 0x01  # ESC i a 01 (raster-protocol.md §1.3)
+_TIFF = 0x02  # M 02: TIFF (PackBits) compression (raster-protocol.md §1.2, §4)
 _UINT32_MAX = 0xFFFF_FFFF
 
 
@@ -161,15 +164,33 @@ def select_no_compression() -> bytes:
     return bytes((0x4D, 0x00))
 
 
+def select_tiff_compression() -> bytes:
+    """``M 02``: select TIFF (PackBits) compression for the raster lines that follow (§1.2, §4).
+
+    Send this only to a model whose reference documents TIFF compression (§4.3).
+    """
+    return bytes((0x4D, _TIFF))
+
+
 def raster_graphics(data: bytes) -> bytes:
     """``g 00 n d1 … dn``: one raster line of *data*, 1 to 255 bytes (§3.1).
 
-    Without compression, *data* is the full head width in bytes.
+    Without compression, *data* is the full head width in bytes; in TIFF mode it is the
+    compressed line (§4.1).
     """
     if type(data) is not bytes:
         raise ConfigurationError(f"raster data must be bytes, got {type(data).__name__}")
     _require_int(len(data), "raster data length", 1, 0xFF)
     return bytes((0x67, 0x00, len(data))) + data
+
+
+def zero_raster_graphics() -> bytes:
+    """``Z``: one blank raster line (§1.2, §4.1).
+
+    Defined in every reference except for QL-800, and in the newer references valid only in
+    TIFF compression mode: send it only after ``M 02``.
+    """
+    return b"Z"
 
 
 def print_with_feeding() -> bytes:
