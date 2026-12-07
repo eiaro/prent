@@ -99,6 +99,7 @@ filterwarnings = ["error"]
 markers = [
     "hardware: requires a physical printer; never run by default (see docs/hardware-verification.md)",
     "retest: part of the targeted Brother QL hardware retest sequence (issue #48)",
+    "smoke: the fully automated Brother QL hardware smoke test (sh run.sh smoke)",
 ]
 
 # ---------------------------------------------------------------------------

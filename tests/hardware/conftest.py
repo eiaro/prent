@@ -12,7 +12,10 @@ this file in the portable bundle). This file only connects it to pytest:
 - the ``run`` fixture starts one recorded run for the test's declared step, after the
   operator has approved its batch;
 - a run that did not pass ends as a pytest failure (driver or harness failure) or skip
-  (inconclusive, not run); a run whose test raised is recorded as a harness failure.
+  (inconclusive, not run); a run whose test raised is recorded as a harness failure;
+- in an automatic batch (the smoke test) nothing is asked and every verdict other than pass,
+  including inconclusive and not run, is a pytest failure, so that the command's exit status
+  alone says PASS or FAIL.
 
 Records go to ``br-hw-log.jsonl`` in ``$PRENT_HW_RESULTS`` (the bundle sets it), otherwise in
 ``tests/hardware/output/`` (git-ignored).
@@ -70,6 +73,8 @@ def run(hw_session: Session, request: pytest.FixtureRequest) -> Iterator[Hardwar
         pytest.fail(f"{request.node.name} declares no hardware_step", pytrace=False)
     unavailable = hw_session.unavailable(step.batch)
     if unavailable is not None:
+        if step.batch.automatic:
+            pytest.fail(f"{step.test_id}: {unavailable}", pytrace=False)
         pytest.skip(f"{step.test_id}: {unavailable}")
     if not hw_session.approve(step.batch):
         pytest.skip(f"{step.test_id}: batch {step.batch.id} not approved by the operator")
@@ -91,6 +96,8 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Generator[None, object, o
     except RunEnded as exc:
         ended = exc  # handled below, outside the except block, to keep the report short
     message = f"{ended.verdict.value.upper()}: " + "; ".join(ended.reasons)
-    if ended.verdict in (Verdict.DRIVER_FAILURE, Verdict.HARNESS_FAILURE):
+    step = step_of(pyfuncitem)
+    automatic = step is not None and step.batch.automatic
+    if automatic or ended.verdict in (Verdict.DRIVER_FAILURE, Verdict.HARNESS_FAILURE):
         pytest.fail(message, pytrace=False)
     pytest.skip(message)

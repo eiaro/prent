@@ -829,13 +829,16 @@ class Batch:
     """Tests that run with the same roll loaded and are approved together, once.
 
     ``media`` is ``"configured"`` (``PRENT_HW_MEDIA``) or ``"die-cut"``
-    (``PRENT_HW_DIE_CUT_MEDIA``).
+    (``PRENT_HW_DIE_CUT_MEDIA``). An ``automatic`` batch is approved by the explicit command
+    that selected it (the smoke test): it never asks the operator anything, and every verdict
+    other than pass is a failure.
     """
 
     id: str
     title: str
     media: str = "configured"
     diagnostic: bool = False
+    automatic: bool = False
 
 
 @dataclass(frozen=True)
@@ -965,11 +968,18 @@ class Session:
         return None
 
     def approve(self, batch: Batch) -> bool:
-        """Ask the operator once per session to run *batch*, listing what it prints."""
+        """Ask the operator once per session to run *batch*, listing what it prints.
+
+        An automatic batch is approved without asking: its explicit invocation is the
+        authorisation to print. It only lists what it prints, and does not acknowledge earlier
+        prints without a result (it warns about them; they stay unresolved in the log).
+        """
         if batch.id in self._approved:
             return self._approved[batch.id]
         steps = [s for s in self.planned if s.batch == batch]
         media, roll = self.loaded_media(batch)
+        if batch.automatic:
+            return self._approve_automatic(batch, steps, media, roll)
         lines = [
             "",
             "=" * 78,
@@ -1016,6 +1026,42 @@ class Session:
             ]
         self.log.append(records, durable=True)
         return approved
+
+    def _approve_automatic(
+        self, batch: Batch, steps: Sequence[Step], media: str | None, roll: str
+    ) -> bool:
+        lines = [
+            "",
+            "=" * 78,
+            f"BATCH {batch.id}: {batch.title}",
+            f"  printer   {self.config.model} at {self.config.connection}",
+            f"  media     {media!r} (roll: {roll})",
+            "  Approved by this invocation; no questions are asked. Each step runs once:",
+            *(f"  - {step.test_id}: {step.prints}" for step in steps),
+        ]
+        unresolved = unresolved_intents(self.log.read())
+        if unresolved:
+            lines.append(
+                f"  WARNING   {len(unresolved)} earlier print(s) in this log have no recorded "
+                f"result ({', '.join(unresolved)}); they stay unacknowledged."
+            )
+        self.operator.say("\n".join(lines))
+        self._approved[batch.id] = True
+        self.log.append(
+            [
+                {
+                    "event": "batch-approval",
+                    "batch": batch.id,
+                    "utc": _utc(),
+                    "approved": True,
+                    "approved_by": "invocation",
+                    "steps": [s.test_id for s in steps],
+                    "media": media,
+                }
+            ],
+            durable=True,
+        )
+        return True
 
     def start(self, step: Step) -> HardwareRun:
         return HardwareRun(self, step)

@@ -387,6 +387,20 @@ def test_a_batch_is_approved_once_and_lists_only_the_selected_steps(make: Make) 
     ]
 
 
+def test_an_automatic_batch_is_approved_by_the_invocation_without_asking(make: Make) -> None:
+    automatic = Batch("T-AUTO", "automatic", automatic=True)
+    session, operator = make(answers=[], planned=[Step(automatic, "A", "2 labels")])
+    session.log.append([{"event": "print-intent", "run": "earlier"}])
+    assert session.approve(automatic)
+    assert operator.prompts == []
+    assert "- A: 2 labels" in operator.said[0]
+    assert "WARNING" in operator.said[0]
+    (approval,) = events(session, "batch-approval")
+    assert approval["approved"] is True
+    assert approval["approved_by"] == "invocation"
+    assert unresolved_intents(session.log.read()) == ["earlier"]  # not acknowledged
+
+
 def test_a_die_cut_batch_needs_its_media_configured(make: Make) -> None:
     die_cut = Batch("T-DIE", "die-cut", media="die-cut")
     session, _ = make()
@@ -669,6 +683,17 @@ def test_the_bundle_layout_collects_the_retest_sequence_without_the_repository(
     ]
 
 
+def test_the_bundle_layout_collects_the_smoke_test_alone(bundle: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-c", "pytest.ini", "--collect-only", "-q",
+         "-m", "hardware and smoke", "tests/test_brother_ql_hardware.py"],
+        cwd=bundle, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    collected = [line.split("::")[1] for line in result.stdout.splitlines() if "::" in line]
+    assert collected == ["test_br_hw_smoke"]
+
+
 def test_every_hardware_test_declares_a_step_with_a_unique_identifier(bundle: Path) -> None:
     module = load_script(bundle / "tests" / "test_brother_ql_hardware.py", "hw_tests")
     steps = [step_of(v) for k, v in vars(module).items() if k.startswith("test_")]
@@ -721,3 +746,94 @@ def test_a_completed_job_cross_checks_the_recorded_bytes(make: Make, small_parts
     (check,) = [c for c in events(session, "check") if c["id"] == "recorded-bytes"]
     assert check["passed"] is True
     assert check["category"] == "harness"
+
+
+# -- Smoke test ------------------------------------------------------------------------------
+
+PAGE_BOUNDARY = [COMPLETED_PAGE, RECEIVING_AGAIN, STARTED]
+
+
+@pytest.fixture(scope="module")
+def hardware_tests() -> ModuleType:
+    return load_script(ROOT / "tests" / "hardware" / "test_brother_ql_hardware.py", "hw_smoke")
+
+
+def smoke(
+    make: Make, hardware_tests: ModuleType, *transports: MockTransport, connection: str = USB
+) -> tuple[Session, ScriptedOperator, RunEnded | None]:
+    """Run the smoke test function against *transports*; no operator answers are scripted, so
+    any prompt fails the test."""
+    step = step_of(hardware_tests.test_br_hw_smoke)
+    assert step is not None
+    assert step.batch.automatic
+    session, operator = make(*transports, planned=[step])
+    if connection != USB:
+        session.config = HardwareConfig(model="QL-700", connection=connection, media="62")
+    assert session.approve(step.batch)
+    run = session.start(step)
+    try:
+        hardware_tests.test_br_hw_smoke(run)
+    except RunEnded as ended:
+        return session, operator, ended
+    return session, operator, None
+
+
+def smoke_job(pages: int) -> list[bytes | MockFailure]:
+    return [IDLE, STARTED, *PAGE_BOUNDARY * (pages - 1), COMPLETED_PAGE, RECEIVING_AGAIN]
+
+
+def test_the_smoke_test_passes_on_complete_evidence_without_asking(
+    make: Make, hardware_tests: ModuleType
+) -> None:
+    pages = hardware_tests.SMOKE_PAGES
+    session, operator, ended = smoke(
+        make,
+        hardware_tests,
+        MockTransport(reads=[IDLE]),
+        MockTransport(reads=smoke_job(pages)),
+        MockTransport(reads=[IDLE]),
+    )
+    assert ended is None
+    assert operator.prompts == []
+    (result,) = events(session, "print-result")
+    assert result["evidence"]["pages_completed"] == pages
+    assert result["evidence"]["complete"] is True
+    assert "interval" in next(iter(events(session, "prepared")))["options"].lower()
+    (end,) = events(session, "run-end")
+    assert end["verdict"] == "pass"
+
+
+def test_the_smoke_test_fails_on_incomplete_completion_evidence(
+    make: Make, hardware_tests: ModuleType
+) -> None:
+    _, operator, ended = smoke(
+        make,
+        hardware_tests,
+        MockTransport(reads=[IDLE]),
+        MockTransport(reads=[IDLE, STARTED, COMPLETED_PAGE, RECEIVING_AGAIN]),
+        MockTransport(reads=[IDLE]),
+    )
+    assert ended is not None
+    assert ended.verdict is Verdict.DRIVER_FAILURE
+    assert any("pages-completed" in reason for reason in ended.reasons)
+    assert operator.prompts == []
+
+
+def test_the_smoke_test_prints_nothing_when_the_printer_is_not_ready(
+    make: Make, hardware_tests: ModuleType
+) -> None:
+    job = MockTransport(reads=smoke_job(4))
+    session, _, ended = smoke(make, hardware_tests, MockTransport(reads=[COVER_OPEN]), job)
+    assert ended is not None
+    assert ended.verdict is Verdict.INCONCLUSIVE  # an automatic batch reports it as FAIL
+    assert "cover_open" in ended.reasons[0]
+    assert job.calls == []
+    assert events(session, "print-intent") == []
+
+
+def test_the_smoke_test_is_not_run_without_a_status_channel(
+    make: Make, hardware_tests: ModuleType
+) -> None:
+    _, _, ended = smoke(make, hardware_tests, connection="tcp://192.0.2.1:9100")
+    assert ended is not None
+    assert ended.verdict is Verdict.NOT_RUN
