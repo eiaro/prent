@@ -182,8 +182,9 @@ class BrotherModel:
       the feed margin on continuous tape, added before and after the printed length (D4-FEED).
       Prent does not choose a value here.
     - ``die_cut_margin_dots``: the feed-margin command value on die-cut media, or
-      :class:`~prent.drivers.brother_ql_raster.evidence.Unresolved` where the references
-      conflict. The blank on die-cut labels is the label's length offset
+      :class:`~prent.drivers.brother_ql_raster.evidence.Unresolved` where it is not
+      established. 0 on every implemented model (D4-FEED; D35-FEED for the four V6 models of
+      BR-C07). The blank on die-cut labels is the label's length offset
       (:class:`~prent.drivers.brother_ql_raster.geometry.MediaGeometry`).
     - ``documented_media`` and ``excluded_media``: compatibility identifiers that the model's
       reference lists or explicitly excludes. Every other identifier is not documented.
@@ -243,8 +244,12 @@ _MARGIN_MIN = 35
 _MARGIN_MAX = 1500
 
 # V6 p.10 (35 dots for 12 mm Dia on QL-500/550/560/570/580N/700) and V6 p.22 (35 dots on
-# QL-550/560/570/580N/700, no label named) disagree with the general value 0 (BR-C07).
-_BR_C07 = Unresolved(finding="BR-C07", verification="BR-HW10")
+# QL-550/560/570/580N/700, no label named) disagree with the general value 0 (BR-C07). The
+# official drivers of QL-550, QL-570, QL-580N and QL-700 send ESC i d 0 on every fixed-length
+# page captured (50 observations [B]); the maintainer resolved BR-C07 for implementation with
+# that evidence (D35-FEED, superseding the D4-FEED exception clause). QL-500 and QL-560 are not
+# catalogued.
+_D35_FEED = 0
 
 # Media listed for the V6-720 family (V6 §3.2.2 p.7-9, §3.2.5 p.11; models-and-media.md §4).
 _V6_720_MEDIA = frozenset(
@@ -342,7 +347,7 @@ QL_550 = BrotherModel(
     family=V6_720,
     continuous_margin_min_dots=_MARGIN_MIN,
     continuous_margin_max_dots=_MARGIN_MAX,
-    die_cut_margin_dots=_BR_C07,
+    die_cut_margin_dots=_D35_FEED,
     documented_media=_V6_720_MEDIA,
     excluded_media=_V6_720_EXCLUDED,
     commands=RasterCommandSet(
@@ -373,7 +378,7 @@ QL_570 = BrotherModel(
     family=V6_720,
     continuous_margin_min_dots=_MARGIN_MIN,
     continuous_margin_max_dots=_MARGIN_MAX,
-    die_cut_margin_dots=_BR_C07,
+    die_cut_margin_dots=_D35_FEED,
     documented_media=_V6_720_MEDIA,
     excluded_media=_V6_720_EXCLUDED,
     commands=RasterCommandSet(
@@ -402,7 +407,7 @@ QL_580N = BrotherModel(
     family=V6_720,
     continuous_margin_min_dots=_MARGIN_MIN,
     continuous_margin_max_dots=_MARGIN_MAX,
-    die_cut_margin_dots=_BR_C07,
+    die_cut_margin_dots=_D35_FEED,
     documented_media=_V6_720_MEDIA,
     excluded_media=_V6_720_EXCLUDED,
     commands=RasterCommandSet(
@@ -462,7 +467,7 @@ QL_700 = BrotherModel(
     family=V6_720,
     continuous_margin_min_dots=_MARGIN_MIN,
     continuous_margin_max_dots=_MARGIN_MAX,
-    die_cut_margin_dots=_BR_C07,
+    die_cut_margin_dots=_D35_FEED,
     documented_media=_V6_720_MEDIA,
     excluded_media=_V6_720_EXCLUDED,
     commands=RasterCommandSet(

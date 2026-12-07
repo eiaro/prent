@@ -15,13 +15,12 @@ import hashlib
 import pytest
 from PIL import Image
 
-from prent import ConfigurationError, SubmissionState, UnsupportedCapabilityError
+from prent import ConfigurationError, SubmissionState
 from prent.core.exceptions import UnsupportedMediaError
 from prent.drivers.brother_ql_raster import (
     CUT_EACH_LABEL,
     NO_CUT,
     ORIENTATION_HYPOTHESES,
-    RasterJobSettings,
     encode_prepared_image,
     encode_raster_job,
     orientation_hypothesis,
@@ -256,13 +255,6 @@ def test_unknown_pattern_and_unencodable_combinations_are_rejected() -> None:
             "QL-700", "62", ORIENTATION_PATTERN, orientation=None,  # type: ignore[arg-type]
             cutter=CUT_EACH_LABEL, printer_recovery=True,
         )  # fmt: skip
-
-
-def test_ql_700_die_cut_stays_unencodable() -> None:
-    """Even with rows of the right size, BR-C07 blocks QL-700 die-cut encoding."""
-    settings = RasterJobSettings(orientation=LFM, cutter=CUT_EACH_LABEL, printer_recovery=True)
-    with pytest.raises(UnsupportedCapabilityError, match="BR-C07"):
-        encode_raster_job(resolve("QL-700", "62x29"), [bytes(696)] * 271, settings)
 
 
 def test_documented_send_once_procedure_with_the_mock_transport() -> None:

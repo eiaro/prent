@@ -1,4 +1,5 @@
-"""Brother QL raster job framing: one single-colour, single-page job.
+"""Brother QL raster job framing: one single-colour, single-page job on continuous, die-cut
+or round media.
 
 :func:`encode_prepared_image` turns a :class:`~prent.drivers.brother_ql_raster.PreparedImage`
 into the complete bytes of a raster job. :func:`encode_raster_job` does the same for logical
@@ -59,6 +60,28 @@ not receive it; the setting it would carry is checked instead:
 A requested setting that cannot be encoded raises :class:`UnsupportedCapabilityError`; it is
 never dropped. What the cutter physically does is BR-HW05.
 
+**Fixed-length media (issue #35).** Die-cut and round labels are framed as the references'
+die-cut page (raster-protocol.md §2, §9; models-and-media.md §6.3, §6.4):
+
+- ``ESC i z`` carries media type ``0Bh``, the width and length in millimetres and the media
+  type, width and length validity flags (``0Eh``, with ``80h`` when ``printer_recovery`` is
+  set), as V6's 29 x 90 mm example does. Round labels are "round die-cut" media whose width and
+  length are both the diameter, as the status packet reports them [D]. Width and length are
+  the nominal millimetres, as the official drivers send them, also for ``102x152`` (152) and
+  ``60x86`` (86) where a status table differs (D35-LEN, BR-C17, BR-C18). Only 103 mm media
+  send width 104 (QL1100's ``ESC i z`` example).
+- The raster line count is exactly the label's printable length (the catalogued geometry,
+  D29-OEM where it applies): the prepared image's length, never padded to the continuous
+  minimum (D27-NOPAD) and never with the length offsets added. Rows of any other length are
+  rejected.
+- ``ESC i d`` is the model's documented die-cut value, 0: the label's length offset is the
+  physical blank (D4-FEED; on QL-550, QL-570, QL-580N and QL-700 from the official drivers'
+  output, D35-FEED). ``margin_dots`` must be ``None`` or that value; any other value is
+  rejected, never clamped or ignored (D27-NOFEED).
+- The cutter and compression commands are those of continuous jobs.
+- A model whose die-cut margin is :class:`Unresolved` would be rejected; no catalogued model
+  has one since D35-FEED.
+
 **Feed is non-destructive.** The continuous feed margin is only the ``ESC i d`` value: it never
 adds, removes or changes a raster line, and the line count in ``ESC i z`` is the prepared
 length. It defaults to the model's documented minimum, 35 dots (D4-FEED); a value outside the
@@ -73,8 +96,6 @@ the BR-HW01 diagnostics.
 
 Limits of this release, each rejected before any byte is produced:
 
-- **Continuous media only.** Die-cut jobs are not encoded (BR-C07, BR-HW10 on the V6 models
-  that the exception names; die-cut framing is not implemented on the others).
 - **One page, one copy, 300 x 300 dpi, black only.** No two-colour output, high resolution
   or multi-page sequencing.
 - **Compression only where documented.** ``REQUIRED`` compression on a model whose support is
@@ -98,7 +119,7 @@ from prent.core.exceptions import (
     UnsupportedCapabilityError,
 )
 from prent.core.jobs import CompressionMode, resolve_compression
-from prent.core.media import Color, MediaForm
+from prent.core.media import Color
 from prent.core.support import Support
 from prent.drivers.brother_ql_raster import commands
 from prent.drivers.brother_ql_raster.catalog import ResolvedCombination
@@ -171,8 +192,9 @@ class RasterJobSettings:
     - ``cutter``: the cutter commands.
     - ``printer_recovery``: whether the ``printer recovery`` flag (``80h``) of ``ESC i z``
       is set. A provisional choice, not an established value (BR-C11).
-    - ``margin_dots``: the continuous feed margin; ``None`` means the model's documented
-      minimum (35 dots, D4-FEED).
+    - ``margin_dots``: the feed margin ``ESC i d``; ``None`` means the model's documented value
+      for the media: the continuous minimum (35 dots) or the die-cut value (0) (D4-FEED). On
+      die-cut and round media only that value is accepted.
     - ``compression``: TIFF (PackBits) compression, disabled, preferred or required (D4-CMP);
       ``DISABLED`` by default, which keeps the uncompressed encoding.
 
@@ -233,18 +255,21 @@ def encode_raster_job(
     """Encode logical *rows* as one complete single-page raster job for *combination*.
 
     Each row has one byte per printable column, 1 for black and 0 for white, in feed order;
-    the rows must already have the prepared geometry (printable width, length between the
-    model's minimum and maximum). Nothing is padded.
+    the rows must already have the prepared geometry (printable width; on continuous media a
+    length between the model's minimum and maximum, on die-cut and round media exactly the
+    label's printable length). Nothing is padded.
 
     Deterministic: identical inputs give identical bytes.
 
     Raises:
         ConfigurationError: if an argument has the wrong type, the geometry is inconsistent or
             no orientation is given for a model without a catalogued rule.
-        UnsupportedCapabilityError: for die-cut or non-black media (not encoded in this
+        UnsupportedCapabilityError: for die-cut or round media on a model whose die-cut
+            margin is unresolved (none since D35-FEED), non-black media (not encoded in this
             release), a cutter setting the model's commands cannot carry, or required
             compression on a model whose compression support is not established.
-        InvalidPrintOptionsError: if the margin is outside the model's documented range.
+        InvalidPrintOptionsError: if the margin is outside the model's documented range, or
+            is not the documented die-cut value on die-cut and round media.
         ImageValidationError: if the rows do not have the prepared geometry.
     """
     _check_job(combination, settings)
@@ -257,7 +282,15 @@ def encode_raster_job(
     supplied: object = rows
     if isinstance(supplied, (bytes, bytearray, str)) or not isinstance(supplied, Sequence):
         raise ConfigurationError("rows must be a sequence of bytes, one per raster line")
-    if not capabilities.min_length_dots <= len(rows) <= capabilities.max_length_dots:
+    label_length = combination.printable_area.length_dots
+    if label_length is not None:
+        if len(rows) != label_length:
+            raise ImageValidationError(
+                f"{len(rows)} raster lines is not the printable length of media "
+                f"{combination.media.identifier!r} on {model.identifier} ({label_length} "
+                "dots); the encoder does not pad or crop: prepare the image first"
+            )
+    elif not capabilities.min_length_dots <= len(rows) <= capabilities.max_length_dots:
         raise ImageValidationError(
             f"{len(rows)} raster lines is outside the continuous length of {model.identifier} "
             f"({capabilities.min_length_dots} to {capabilities.max_length_dots} dots); the "
@@ -293,20 +326,15 @@ def _check_job(combination: object, settings: object) -> None:
         )
     model = combination.model
     media = combination.media
-    if media.form is not MediaForm.CONTINUOUS:
-        if isinstance(model.die_cut_margin_dots, Unresolved):
-            unresolved = model.die_cut_margin_dots
-            message = (
-                f"die-cut raster jobs are not encoded for {model.identifier}: its die-cut "
-                f"margin value is unresolved ({unresolved.finding}, to be verified by "
-                f"{unresolved.verification})"
-            )
-        else:
-            message = (
-                f"die-cut raster jobs ({media.identifier!r} on {model.identifier}) are not "
-                "encoded in this release: issue #23 covers continuous media only"
-            )
-        raise UnsupportedCapabilityError("die-cut raster encoding", Support.UNKNOWN, message)
+    if media.form.has_fixed_length and isinstance(model.die_cut_margin_dots, Unresolved):
+        unresolved = model.die_cut_margin_dots
+        raise UnsupportedCapabilityError(
+            "die-cut raster encoding",
+            Support.UNKNOWN,
+            f"die-cut raster jobs ({media.identifier!r}) are not encoded for "
+            f"{model.identifier}: its die-cut margin value is unresolved "
+            f"({unresolved.finding}, to be verified by {unresolved.verification})",
+        )
     if media.colors != (Color.BLACK,):
         raise UnsupportedCapabilityError(
             "two-colour raster encoding",
@@ -314,12 +342,20 @@ def _check_job(combination: object, settings: object) -> None:
             f"media {media.identifier!r} is not black-only; two-colour output is not encoded",
         )
     margin = _margin(combination, settings)
-    low, high = model.continuous_margin_min_dots, model.continuous_margin_max_dots
-    if not low <= margin <= high:
-        raise InvalidPrintOptionsError(
-            f"continuous margin {margin} dots is outside the documented range of "
-            f"{model.identifier} ({low} to {high} dots)"
-        )
+    if media.form.has_fixed_length:
+        if margin != model.die_cut_margin_dots:
+            raise InvalidPrintOptionsError(
+                f"the feed margin on die-cut media {media.identifier!r} is "
+                f"{model.die_cut_margin_dots} dots for {model.identifier}, got {margin}; the "
+                "label's length offset is the blank (D4-FEED): leave margin_dots unset"
+            )
+    else:
+        low, high = model.continuous_margin_min_dots, model.continuous_margin_max_dots
+        if not low <= margin <= high:
+            raise InvalidPrintOptionsError(
+                f"continuous margin {margin} dots is outside the documented range of "
+                f"{model.identifier} ({low} to {high} dots)"
+            )
     _orientation(combination, settings)
     _check_cutter(model, settings.cutter)
     _compressed(combination, settings)
@@ -393,9 +429,19 @@ def _orientation(
 
 
 def _margin(combination: ResolvedCombination, settings: RasterJobSettings) -> int:
-    if settings.margin_dots is None:
-        return combination.model.continuous_margin_min_dots
-    return settings.margin_dots
+    """The ``ESC i d`` value: the explicit margin, or the model's documented value for the
+    media (D4-FEED). _check_job has rejected an unresolved die-cut value."""
+    if settings.margin_dots is not None:
+        return settings.margin_dots
+    model = combination.model
+    if not combination.media.form.has_fixed_length:
+        return model.continuous_margin_min_dots
+    if isinstance(model.die_cut_margin_dots, Unresolved):
+        raise ConfigurationError(
+            f"the die-cut margin of {model.identifier} is unresolved "
+            f"({model.die_cut_margin_dots.finding})"
+        )
+    return model.die_cut_margin_dots
 
 
 def _initialisation(combination: ResolvedCombination) -> bytes:
@@ -413,17 +459,34 @@ def _control_codes(
 ) -> bytes:
     """The control codes of the (only) page, in the references' order (§9)."""
     model = combination.model
+    media = combination.media
+    geometry = combination.geometry
     # The reference's media width byte where it differs from the nominal width (103 mm media
     # report and take 104, raster-protocol.md §2); otherwise the nominal width.
-    information_width = combination.geometry.print_information_width_mm
-    width_mm = combination.media.width_mm if information_width is None else information_width
-    if width_mm.denominator != 1:
+    information_width = geometry.print_information_width_mm
+    width = media.width_mm if information_width is None else information_width
+    if width.denominator != 1:
         raise ConfigurationError(
-            f"media {combination.media.identifier!r} has no whole-millimetre width for ESC i z"
+            f"media {media.identifier!r} has no whole-millimetre width for ESC i z"
         )
+    flags = commands.PRINT_INFORMATION_MEDIA_TYPE | commands.PRINT_INFORMATION_MEDIA_WIDTH
+    media_type = commands.MediaTypeCode.CONTINUOUS
     # Continuous tape: the type and width fields are valid; the length field is 0 and not
     # applicable, so its validity flag is not set [D] (raster-protocol.md §2).
-    flags = commands.PRINT_INFORMATION_MEDIA_TYPE | commands.PRINT_INFORMATION_MEDIA_WIDTH
+    length = 0
+    if media.form.has_fixed_length:
+        # Die-cut and round labels: type 0Bh, width and length, all three flagged valid, as in
+        # V6's 29 x 90 mm example (raster-protocol.md §2). Round labels give the diameter for
+        # both [D]. The nominal length, as the official drivers send it (D35-LEN).
+        nominal_length = media.length_mm
+        if nominal_length is not None and nominal_length.denominator == 1:
+            length = int(nominal_length)
+        else:
+            raise ConfigurationError(
+                f"media {media.identifier!r} has no whole-millimetre length for ESC i z"
+            )
+        media_type = commands.MediaTypeCode.DIE_CUT
+        flags |= commands.PRINT_INFORMATION_MEDIA_LENGTH
     if settings.printer_recovery:
         flags |= commands.PRINT_INFORMATION_PRINTER_RECOVERY
     parts = []
@@ -435,9 +498,9 @@ def _control_codes(
         parts.append(commands.automatic_status_notification(enabled=True))
     parts.append(
         commands.print_information(
-            media_type=commands.MediaTypeCode.CONTINUOUS,
-            width_mm=int(width_mm),
-            length_mm=0,
+            media_type=media_type,
+            width_mm=int(width),
+            length_mm=length,
             raster_lines=raster_lines,
             first_page=True,
             flags=flags,

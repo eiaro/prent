@@ -227,7 +227,10 @@ R100_1296_GEOMETRY: Mapping[str, MediaGeometry] = MappingProxyType(
         # 76 / 1164 / 56.
         "102": _continuous(1200, 18, (76, 1146, 74)),
         # 103 mm: width offset 12 dots (QL1100 p.17-18). ESC i z and the status packet use
-        # width 104 (QL1100 p.29 and the ESC i z example p.37; raster-protocol.md §2).
+        # width 104 (QL1100 p.29 and the ESC i z example p.37; raster-protocol.md §2). The
+        # ESC i z value is documented [M] for 103x164 by the example, and the official drivers
+        # send width 104 for 103X1 (length 0) and 103x164 (length 164) in all eight captures
+        # [B] (D35-W104).
         "103": _continuous(1224, 12, (58, 1200, 38), print_information_width_mm=104),
         "17x54": _label((201, 636), 18, (1087, 165, 44), 566, 35),
         "17x87": _label((201, 1026), 18, (1087, 165, 44), 956, 35),

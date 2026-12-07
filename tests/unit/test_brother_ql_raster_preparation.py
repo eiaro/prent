@@ -123,8 +123,8 @@ def test_tusj_compatible_threshold_on_a_696_dot_gradient() -> None:
     assert pixels(prepared.to_image()) == bytes(row * MIN_LENGTH)
 
 
-def test_ql_700_die_cut_is_prepared_despite_br_c07() -> None:
-    """BR-C07 (QL-700 die-cut margin) blocks encoding, not preparation (D19-GEO)."""
+def test_ql_700_die_cut_is_prepared() -> None:
+    """QL-700 die-cut preparation follows the documented geometry (D19-GEO, D21-GEO)."""
     prepared = prepare_image(Image.new("L", (696, 271), 0), resolve("QL-700", "62x29"))
     assert prepared.geometry == JobGeometry(width_dots=696, length_dots=271)
     assert set(pixels(prepared.to_image())) == {BLACK}
