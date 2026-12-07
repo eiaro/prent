@@ -280,6 +280,7 @@ and compatibility review before it is added (AGENTS.md §16).
 | 48 | Monochrome conversion (below): Pillow `>=10.4.0` as the optional extra `prent[image]`, imported lazily and never by `prent.core`; reusable conversion in `prent.imaging`, separate from driver geometry; documented modes only; alpha composited over white, Pillow `"L"` luma, the exact `Threshold` rule as a lookup table, mode `"1"` output, no dithering, no resizing, rotation or cropping | Adopted (maintainer decision before implementation, 2026-12-05, #21); implementation approved in the PR #22 review |
 | 49 | Brother image preparation (below): the image width must equal the printable width; die-cut length must equal the printable length; continuous length above the maximum is rejected and below the minimum centred in white padding (odd extra row at the bottom), as Tusj does (amended 2026-12-05 in #21; first specified as bottom padding); the result is a `PreparedImage` that owns its pixels and is the authoritative logical content for preview and encoding; no head alignment or byte order (BR-HW01); BR-C07 does not block preparation; no `PreparedJob` and no driver registration; driver contract version 1 unchanged | Adopted (maintainer decision before implementation, 2026-12-05, #21); padding amended and implementation approved in the PR #22 review |
 | 50 | Brother raster encoding and orientation diagnostics (below): pure command primitives, full-head lines and per-model single-page framing in the Brother package; orientation as one of eight named, explicit `RasterOrientation` hypotheses with no default; printer-recovery flag and cutter commands as explicit settings; continuous media only; BR-HW01 payloads built with the production encoder; no compression, two-colour, high resolution, multi-page, `PreparedJob` or driver registration | Adopted (maintainer decision, 2026-12-05, #23); amended by decision 51 |
+| 53 | PackBits compression (below): `RasterJobSettings.compression` (`CompressionMode`, `DISABLED` by default) resolved against the model's `compression` capability (D4-CMP); `M 02`, per-line PackBits in `compression.py` and `Z` for blank lines; required compression rejected before any byte where support is not `SUPPORTED` | Introduced in issue #33; subject to maintainer review of its pull request |
 | 51 | Explicit no compression (below): where the model's reference defines `M` (QL-820NWB), every raster job sends `M 00` after `ESC i d`, because neither `M` nor `ESC @` documents the compression mode after initialisation; recorded per model as `RasterCommandSet.select_compression` | Adopted (maintainer decision, 2026-12-06, #25) |
 
 ### Print execution contract (decision 20)
@@ -830,6 +831,29 @@ Introduced in issue #31; subject to maintainer review of its pull request.
   documented range are rejected, not clamped (D27-NOFEED, D27-NOPAD).
 - **Compatibility.** Existing calls keep working: every job that encoded before encodes to the
   same bytes. QL-550 jobs and QL-650TD auto cut are new.
+
+### PackBits compression (decision 53)
+
+Introduced in issue #33; subject to maintainer review of its pull request.
+
+- **Layering.** `compression.py` is pure: PackBits of one byte string, with no model, job or
+  transport. `commands` gains `M 02` and `Z`. `job` decides whether to compress and frames the
+  lines. No dependency is added.
+- **Policy.** D4-CMP through the core's `resolve_compression` and the model's `compression`
+  capability. Compression is never assumed from a model name or a driver's option list
+  (D27-NOINFER): it is `SUPPORTED` on the seven models whose reference documents TIFF on every
+  interface, and every one of them defines `M` (tested). `REQUIRED` on an `UNSUPPORTED` or
+  `UNKNOWN` model raises `UnsupportedCapabilityError` before any byte is produced; `PREFERRED`
+  falls back to the unchanged uncompressed job.
+- **Default.** `RasterJobSettings.compression` defaults to `DISABLED`, so every job that encoded
+  before encodes to the same bytes. The core's `PrintOptions` default, `PREFERRED`, will reach
+  the encoder through the future driver; mapping it is driver registration, out of scope here.
+- **Encoding.** Each full-head line on its own; repeat runs for three or more identical bytes,
+  runs of at most 128, never `80h` (BR-Q08); a line that would grow goes as literal runs (BR-C27
+  for 162-byte lines). All-zero lines are `Z`, the references' blank line in TIFF mode; it is
+  defined for every compressing model and only sent after `M 02`. Output need not match an
+  official driver's bytes; the decoded raster must match exactly.
+- **Not changed.** Orientation, geometry, cutter and margin handling. Hardware: BR-HW11.
 
 ## Open questions
 

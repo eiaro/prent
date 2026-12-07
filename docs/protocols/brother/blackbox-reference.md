@@ -149,6 +149,7 @@ deferred, or conflicting where the documentation contradicts them.
 | `A-GEOMETRY` | applicable | Implemented model and media; Prent reproduces the geometry under the implementation rule `H-RLM` (D27-ORI, §11) |
 | `A-GEOMETRY-OEM` | applicable | As `A-GEOMETRY`, for a documented media whose raster geometry differs from the documentation: Prent takes it from the drivers' consistent output (D29-OEM). The discrepancy stays on record (`discrepancies()`, §6) |
 | `A-RASTER-INVARIANT` | applicable | `no-cut` or `feed-10mm` on a model whose 62 mm geometry Prent implements and whose jobs it encodes: the option changes no raster line, in the drivers or in Prent |
+| `A-COMPRESSION` | applicable | `compressed` on a model whose reference documents TIFF compression and whose 62 mm jobs Prent encodes: mode 2 is selected and the decompressed raster equals the uncompressed one, in the drivers and in Prent (issue #33, §15) |
 | `C-PINS` | conflicting (before D29-OEM) | The print area matches the model's documented pin layout in neither direction |
 | `C-LENGTH` | conflicting (before D29-OEM) | Die-cut printable length differs from the documented one |
 | `C-PINS-XREF` | conflicting (before D29-OEM) | Page not documented for the model. Its pins contradict the layout that the other reference with the same head width documents for the media |
@@ -156,7 +157,7 @@ deferred, or conflicting where the documentation contradicts them.
 | `D-NOT-IMPLEMENTED` | deferred | Documented and consistent; model, media or job encoding not implemented (after #29: functional profiles on QL-550, whose jobs the encoder rejected; none after #31) |
 | `D-NO-IDENTIFIER` | deferred | Page with no compatibility identifier yet (`90X1`, `38x90`); no documented pin layout to compare with |
 | `D-UNDOCUMENTED` | deferred | Page not documented for the model: its reference does not identify the media, whatever its geometry (D29-OEM, D27-NOINFER). Until #29 such a page was conflicting where it contradicted the other same-width reference (`-XREF`) |
-| `D-COMPRESSION` | deferred | TIFF compression: Prent never compresses (P25-CMP, D4-CMP) |
+| ~~`D-COMPRESSION`~~ | ~~deferred~~ | TIFF compression, until issue #33: Prent never compressed (P25-CMP). No observation has it since #33 (§15) |
 | `D-QUALITY` | deferred | Print-quality priority: not implemented |
 | `D-MULTIPAGE` | deferred | Multi-page and copies: Prent encodes single pages only |
 | `X-MIRROR` | excluded | Mirror printing: an image transformation, not a printer function (§8) |
@@ -166,7 +167,9 @@ A deferred or conflicting page that no reference documents for the model is stil
 
 ### 5.1 Totals (all 624)
 
-After issue #29 and D29-OEM (§13):
+After issue #29 and D29-OEM (§13). Issue #31 (§14) and issue #33 (§15) moved 3 and 21
+functional observations to applicable: the current totals are 470 applicable, 0 conflicting,
+118 deferred and 36 excluded.
 
 | Disposition | Baseline | Functional | Multipage | Total |
 |---|---|---|---|---|
@@ -334,7 +337,7 @@ records.
 |---|---|---|---|
 | `no-cut` | Raster unchanged, compression 0, all 12 | `NO_CUT` changes only `ESC i M`/`A`/`K` | applicable on QL-700, QL-820NWB; deferred on 10 |
 | `feed-10mm` | Raster unchanged, 8 driver sets (not QL-550/570/580N/650TD) | `margin_dots` changes only `ESC i d`; tested with 118 dots, an independent conversion of 10 mm (A5) | applicable on QL-700, QL-820NWB; deferred on 6 |
-| `compressed` | Mode 2; decompressed raster unchanged; 7 driver sets | Not implemented (P25-CMP) | deferred |
+| `compressed` | Mode 2; decompressed raster unchanged; 7 driver sets | `CompressionMode.PREFERRED`/`REQUIRED`: `M 02`, PackBits lines and `Z`, decoding to the uncompressed raster (issue #33) | applicable on all 7 (§15) |
 | `quality` | Raster unchanged, all 12 | No print-quality option | deferred |
 | `mirror` | Raster mirrored relative to the baseline, all 12 | Not offered: an image transformation the caller can apply to the image (AGENTS.md §12) | excluded |
 
@@ -504,3 +507,26 @@ unchanged; they say nothing about the control codes the drivers send, and Prent 
 them (D27-NOREDUNDANT). `feed-10mm` is not observed on QL-550/570/580N/650TD; Prent sends
 `ESC i d` there as V6 documents it, and a missing driver option is not evidence either way
 (D27-NOINFER). The `compressed`, `quality` and multi-page observations stay deferred.
+
+## 15. PackBits compression (issue #33)
+
+*2026-12-07.* The encoder compresses where the model's reference documents TIFF compression
+(architecture decision 53). The dataset is unchanged and keeps `review_required: true`.
+
+Newly applicable observations (21):
+
+| From | To | Models | Profile | Count |
+|---|---|---|---|---|
+| `D-COMPRESSION` | `A-COMPRESSION` | QL-580N, QL-810W, QL-820NWB, QL-1050, QL-1060N, QL-1100, QL-1110NWB | `compressed` (×3) | 21 |
+
+Totals: 470 applicable, 0 conflicting, 118 deferred, 36 excluded.
+
+The observations record the compression mode (2) and that the decompressed raster equals the
+baseline; they hold no compressed bytes, and Prent's need not match the drivers' (issue #33).
+`test_compression_preserves_the_raster` encodes an independent 62 mm input with blank, black,
+noisy and asymmetric lines under `PREFERRED` and `REQUIRED` on each model, checks that only
+`M 00` becomes `M 02` in the control codes, and decodes the raster with an independent PackBits
+decoder (`tests/support/packbits_decoder.py`) to exactly the uncompressed lines. The set of
+models Prent compresses on is the documented one (`COMPRESSION_DOCUMENTED`), which is also the
+set of driver sets that offer the option; neither is inferred from the other (D27-NOINFER):
+QL-570 (BR-C13) and QL-650TD (serial only) stay `UNKNOWN` and are never compressed.

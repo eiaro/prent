@@ -281,6 +281,12 @@ values are derived by hand from the documented threshold rule (the first white g
 threshold) and from the exact result of compositing black over white (255 − alpha). The
 preparation contains no raster encoding, byte order or other protocol code.
 
+Since issue #33 it also contains `compression.py`, a PackBits encoder written for Prent from
+the run rules summarised in raster-protocol.md §4.1 (Brother's references, decision 5). PackBits
+is a long-published, generic run-length scheme; no implementation of it, GPL or otherwise, was
+consulted or copied. The test decoder in `tests/support/packbits_decoder.py` was written
+separately from the same rules, and the expected bytes in the tests were worked out by hand.
+
 Since issue #23, `src/prent/drivers/brother_ql_raster/` also contains `commands.py`,
 `raster.py`, `job.py` and `diagnostics.py`: uncompressed raster encoding and the BR-HW01
 diagnostic patterns. They are original code written for Prent from the maintainer's

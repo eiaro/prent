@@ -347,6 +347,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     subsequent encoder work.
   - Documentation: models-and-media.md §9 (catalogue, evidence per property, unresolved
     geometry), blackbox-reference.md §12 and §13.
+- Brother QL PackBits raster compression (issue #33, architecture decision 53).
+  - `prent.drivers.brother_ql_raster.compression`: a pure, deterministic PackBits encoder
+    (repeat runs of 3–128 bytes, literal runs of 1–128, never `80h`) and per-line compression
+    with a literal fallback for lines that would grow, for 90- and 162-byte lines.
+  - `RasterJobSettings.compression` (`CompressionMode`, `DISABLED` by default): `PREFERRED`
+    and `REQUIRED` compress on QL-580N, QL-810W, QL-820NWB, QL-1050, QL-1060N, QL-1100 and
+    QL-1110NWB with `M 02`, PackBits lines and `Z` for blank lines; elsewhere `PREFERRED` falls
+    back to uncompressed and `REQUIRED` raises `UnsupportedCapabilityError`.
+  - Command primitives `select_tiff_compression()` (`4D 02`) and `zero_raster_graphics()`
+    (`5A`).
+  - Black-box review: the 21 `compressed` observations are activated (470 applicable,
+    118 deferred, 36 excluded), checked with an independent test decoder. Finding BR-C27
+    records that a 162-byte line cannot be one literal run.
 - Model-specific Brother QL command generation and cutter control (issue #31, architecture
   decision 52): single-page, uncompressed continuous-media jobs encode on all 12 catalogued
   models.
