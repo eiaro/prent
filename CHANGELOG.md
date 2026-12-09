@@ -33,4 +33,5 @@ and [Semantic Versioning](https://semver.org/).
 - Two-colour printing, higher-resolution raster modes, and printer discovery
   are outside this release.
 
-[Unreleased]: https://github.com/eiaro/prent/commits/main
+[Unreleased]: https://github.com/eiaro/prent/compare/v0.1.0...main
+[0.1.0]: https://github.com/eiaro/prent/releases/tag/v0.1.0

@@ -5,7 +5,7 @@
 Use Python 3.11 or newer. The base package provides the SDK and driver without
 additional runtime dependencies. Choose the extras for your application:
 
-| Need | Install after publication |
+| Need | Install from PyPI |
 |---|---|
 | SDK only | `python -m pip install prent` |
 | Prepare Pillow images | `python -m pip install "prent[image]"` |

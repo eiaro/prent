@@ -7,15 +7,13 @@ continuous, die-cut, and round media, with options for copies and cutting.
 
 ## Install
 
-Prent requires Python 3.11 or newer. For v0.1.0, install the published package
-with the image preparation extra:
+Prent requires Python 3.11 or newer. Install Prent with the image preparation extra:
 
 ```sh
 python -m pip install "prent[image]==0.1.0"
 ```
 
-Before v0.1.0 is published, run `python -m pip install ".[image]"` from a local
-checkout. For USB printing, include both extras (`prent[image,usb]`).
+For USB printing, include both extras (`prent[image,usb]`).
 
 ## Print a label
 
