@@ -13,7 +13,7 @@ def test_version_matches_distribution_metadata() -> None:
 
 
 def test_version_is_initial_development_release() -> None:
-    assert prent.__version__ == "0.1.0.dev0"
+    assert prent.__version__ == "0.1.0"
 
 
 def test_package_ships_py_typed_marker() -> None:
