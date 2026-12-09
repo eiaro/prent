@@ -268,9 +268,7 @@ the consistent output of the official drivers in the black-box dataset `PRENT-LA
 (BR-C02, BR-C04, BR-C22 to BR-C25). Those values are observed dot counts and pin offsets [B],
 not driver code; the conflicting documented values are preserved in
 `docs/protocols/brother/models-and-media.md` §6 and §9.4 and in `findings.md`. Otherwise the
-dataset was used only to test the implemented values. It contains no driver code. PV-05
-(the licence review of the observed driver packages) is still open; licence compliance is not
-claimed. No GPL printer library, table or output was consulted.
+dataset was used only to test the implemented values. It contains no driver code. The [PV-05 review](#pv-05--brother-linux-driver-observations) records the later licence investigation. No GPL printer library, table or output was consulted.
 
 Since issue #21, `src/prent/imaging.py` and `src/prent/drivers/brother_ql_raster/preparation.py`
 contain monochrome image preparation and Brother geometry validation. They are original code
@@ -296,9 +294,8 @@ them from the existing `PRENT-LAB-BB1` captures and the maintainer reported them
 are factual protocol values, entered as Prent's own data with a source comment. No capture,
 driver code or other driver output is committed, and `observations.json` is unchanged. No PDF
 was re-read, no GPL printer library or its output was consulted, and the die-cut control bytes
-in the tests were typed by hand. The licence review of the driver packages (PV-05) is still
-open; these values are used as factual interoperability observations, like the raster geometry
-of issue #29.
+in the tests were typed by hand. These values are used as factual interoperability observations, like the raster geometry
+of issue #29. See the [PV-05 review](#pv-05--brother-linux-driver-observations).
 
 Issue #37 extends `job.py` to multi-page jobs and copies, and `commands.py` with `0C`, from
 the same summaries (raster-protocol.md §1, §2, §6, §8 and §9: parts 2–4 repeat per page, n9 of
@@ -371,9 +368,9 @@ Add one row per external source that influenced code, data or fixtures.
 | 2026-12-05 | `src/prent/imaging.py`, `src/prent/drivers/brother_ql_raster/preparation.py`, `tests/unit/test_imaging.py`, `tests/unit/test_brother_ql_raster_preparation.py` | Pillow's public `PIL.Image` API (`Image`, `new`, `convert`, `alpha_composite`, `point`, `paste`, `copy`, `has_transparency_data`, `n_frames`, `info`, `mode`, `size`, `tobytes`, `frombytes`, `merge`, `putpalette`); Pillow 13.0.0 and 10.4.0 wheels from PyPI, licence file and metadata read; the catalogue's documented dot values (previous row) | Pillow: MIT-CMU (13.0.0 `License-Expression`; 10.4.0 declares the equivalent HPND classifier) | Called, not copied. The API usage follows Pillow's documented behaviour (the documented `"L"` conversion, D-Q17; `point` with a lookup table to mode `"1"`; `alpha_composite`). The agent did not re-read Pillow's documentation pages during this issue; every behaviour relied on was confirmed with temporary, uncommitted experiments against Pillow 13.0.0 and by the committed tests, which also run against Pillow 10.4.0. Pillow's source was not read. No GPL printer implementation, output or fixture was consulted | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (PR #22 review). Scope: the Pillow API use and dependency review as recorded here |
 | 2026-12-05 | `src/prent/drivers/brother_ql_raster/commands.py`, `raster.py`, `job.py`, `diagnostics.py`, the `RasterCommandSet` values in `models.py`; `tests/unit/test_brother_ql_raster_commands.py`, `_raster.py`, `_job.py`, `_diagnostics.py` | The approved Brother summaries in `docs/protocols/brother/` (raster-protocol.md §1–§4, §6, §9; models-and-media.md §6.2; status-and-transports.md §1.3), which cite `BRO-QL-V6` and `BRO-QL800-R101` by section and page; the previous rows for the catalogue and preparation | Functional values under approved decision 5 | Command bytes, invalidate counts, command applicability per model and the uncompressed line length entered as Prent's own code with source comments. Test patterns and orientation hypotheses designed for Prent; expected bytes derived by hand from the documented pin tables. No PDF re-read, nothing reproduced; no GPL implementation, table, output or capture consulted. Provisional choices recorded as P23-ORI to P23-DIE, not as facts | Agent, 2026-12-05 | Project maintainer, 2026-12-05 (approved at the start of issue #25) |
 | 2026-12-05 | `src/prent/drivers/brother_ql_raster/commands.py` (`select_no_compression`), `job.py`, the `select_compression` values in `models.py`; `tests/unit/test_brother_ql_raster_commands.py`, `_job.py`, `_diagnostics.py`; findings.md P25-CMP, raster-protocol.md §9 | `BRO-QL800-R101` 1.01, re-downloaded 2026-12-05 from Brother's URL in protocol-references.md into a scratch directory outside the repository; SHA-256 matched the recorded `66c4949f…fefbf`. Text extracted locally with `pdftotext` (layout mode). Read: §2.1 p.5–6 (job structure), §2.2.3 p.12 (sample description), `ESC @` p.28, `ESC i a`/`ESC i !` p.29, `M` p.33. The existing summary for V6 (QL-700) | Functional values under approved decision 5 | Established that `M` marks no default and that `ESC @` is not documented to reset compression; added the documented value `M 00` as Prent's own code with a source comment. Nothing reproduced beyond the command bytes and short quoted phrases; the PDF is not committed. No GPL implementation, table, output or capture consulted | Agent, 2026-12-05 | Project maintainer, 2026-12-06 (issue #25) |
-| 2026-12-06 | `tests/fixtures/brother_ql/blackbox/observations.json` and its README; `tests/support/brother_ql_blackbox.py`, `tests/protocol/test_brother_ql_blackbox.py`; `docs/protocols/brother/blackbox-reference.md` and the [B] notes in `docs/` | `PRENT-LAB-BB1`: export of the maintainer's private laboratory `prent-lab` (`make reference` → `exports/prent-ci/observations.json`, schema 1, SHA-256 `69b4b235…8032fddf`), observing 12 official Brother Linux driver sets with synthetic inputs | Measurements by the project. The licence terms of the observed driver packages are not recorded in this repository (PV-05) | Committed as received: dot counts, bit positions, labels and digests only, checked by a strict loader. Every observation reviewed against the approved summaries; dispositions and conflicts recorded as [B], never as [M] or [H]. No capture, command stream or driver material opened by the agent or committed; no GPL implementation, table or output consulted | Agent, 2026-12-06 | **Approved** by the maintainer, 2026-12-06 (BR-Q21, D27-BB). The driver licence review is still open (PV-05); licence compliance is not established |
+| 2026-12-06 | `tests/fixtures/brother_ql/blackbox/observations.json` and its README; `tests/support/brother_ql_blackbox.py`, `tests/protocol/test_brother_ql_blackbox.py`; `docs/protocols/brother/blackbox-reference.md` and the [B] notes in `docs/` | `PRENT-LAB-BB1`: export of the maintainer's private laboratory `prent-lab` (`make reference` → `exports/prent-ci/observations.json`, schema 1, SHA-256 `69b4b235…8032fddf`), observing 12 official Brother Linux driver sets with synthetic inputs | Measurements by the project. The licence terms of the observed driver packages are not recorded in this repository (PV-05) | Committed as received: dot counts, bit positions, labels and digests only, checked by a strict loader. Every observation reviewed against the approved summaries; dispositions and conflicts recorded as [B], never as [M] or [H]. No capture, command stream or driver material opened by the agent or committed; no GPL implementation, table or output consulted | Agent, 2026-12-06 | **Approved** by the maintainer, 2026-12-06 (BR-Q21, D27-BB). The licence review was pending at the time. See the [later PV-05 decision](#pv-05--brother-linux-driver-observations) |
 | 2026-12-06 | `docs/hardware-verification.md` (Results so far, [X] paragraph), `docs/protocols/brother/findings.md` D25-ORI; documentation only, no code, data or fixtures | `thermal-label/brother-ql` at `9179984d15a7a3189231de01b1b972fa24da7eec` (issues #1, #2, #6, #10; PRs #3, #5; commits `c962258f39`, `69f9bdc31e`) and `thermal-label/harness` at `a0602a151a588391bb9f89a02f6616b128454712`, read in a scratch directory outside the repository | brother-ql: MIT (© 2026 Mannes Brak). harness: no licence. Its tables and several protocol choices are documented as taken from or checked against `pklaus/brother_ql` (GPL-3.0), `fuzeman/brother-label` (GPL-3.0) and `nbuchwitz/ptouch` (LGPL-2.1); one `brother_ql` attribution was removed in `69f9bdc31e` | Provenance review, and the reported hardware observations recorded as [X] (external, not authoritative). Encoder code was read only to establish what its reports mean (which data byte its "left" margin is). No code, table, test vector or output copied, translated or used to choose a value | Agent, 2026-12-06 | Project maintainer, 2026-12-06 (issue #25: reports kept as [X]; restrictions under decision 6) |
-| 2026-12-07 | `src/prent/drivers/brother_ql_raster/models.py` (`die_cut_margin_dots` 0 on QL-550, QL-570, QL-580N, QL-700), `job.py` (nominal `ESC i z` sizes), `tests/unit/test_brother_ql_raster_die_cut.py`; `docs/protocols/brother/findings.md` D35-FEED and D35-LEN, `blackbox-reference.md` §16 | `PRENT-LAB-BB1` captures (official Brother Linux driver output), inspected by the laboratory for `ESC i d` on fixed-length pages (QL-550 12, QL-570 12, QL-580N 12, QL-700 14 observations, all 0) and `ESC i z` for `102x152` on QL-1050/1060N (102 × 152) and `60x86` on QL-1100/1110NWB (60 × 86); reported by the maintainer on PR #36 | Driver package licences not reviewed (PV-05 open); factual protocol values only | Values entered as Prent's own data with source comments; no capture, driver code or output committed; `observations.json` unchanged. 103 mm print information: width 104 (QL1100's example [M]) confirmed by eight captures [B], `103X1` 104 × 0 and `103x164` 104 × 164 on QL-1050, QL-1060N, QL-1100 and QL-1110NWB (D35-W104), no code change | Agent, 2026-12-07 | Project maintainer, 2026-12-07 (decisions D35-FEED, D35-LEN, D35-W104 on PR #36) |
+| 2026-12-07 | `src/prent/drivers/brother_ql_raster/models.py` (`die_cut_margin_dots` 0 on QL-550, QL-570, QL-580N, QL-700), `job.py` (nominal `ESC i z` sizes), `tests/unit/test_brother_ql_raster_die_cut.py`; `docs/protocols/brother/findings.md` D35-FEED and D35-LEN, `blackbox-reference.md` §16 | `PRENT-LAB-BB1` captures (official Brother Linux driver output), inspected by the laboratory for `ESC i d` on fixed-length pages (QL-550 12, QL-570 12, QL-580N 12, QL-700 14 observations, all 0) and `ESC i z` for `102x152` on QL-1050/1060N (102 × 152) and `60x86` on QL-1100/1110NWB (60 × 86); reported by the maintainer on PR #36 | Driver package licences pending review at the time. See the [later PV-05 decision](#pv-05--brother-linux-driver-observations). Factual protocol values only | Values entered as Prent's own data with source comments; no capture, driver code or output committed; `observations.json` unchanged. 103 mm print information: width 104 (QL1100's example [M]) confirmed by eight captures [B], `103X1` 104 × 0 and `103x164` 104 × 164 on QL-1050, QL-1060N, QL-1100 and QL-1110NWB (D35-W104), no code change | Agent, 2026-12-07 | Project maintainer, 2026-12-07 (decisions D35-FEED, D35-LEN, D35-W104 on PR #36) |
 | 2026-12-07 | `tests/fixtures/brother_ql/status/ql700_usb_2026-12-07.json` and its README; `tests/support/brother_ql_status_captures.py`; the issue #46 tests in `tests/unit/test_brother_ql_raster_status.py` and `tests/integration/test_brother_ql_status.py`; `docs/hardware-verification.md` (QL-700 status observations) | Four 32-byte status packets captured by the maintainer from their own QL-700 (serial `000A6G808554`) over USB on 2026-12-07, with the hardware suite's recording transport at commit `47f9eb85eada` (Raspberry Pi, Linux ARM64, PyUSB 1.3.1), in reply to Prent's `ESC i S` and after a Prent test job | Factual device output of the project's own printer; no Brother text, software or other copyrighted material, and no label contents | Committed byte for byte as hex, with the fixture record required by §3 in the fixture's README. Used as regression fixtures and as [H] observations; firmware and roll product code not recorded | Agent, 2026-12-07 | Project maintainer, 2026-12-07 (supplied the captures for PR #50, issue #46) |
 
 ## Runtime dependencies
@@ -403,11 +400,66 @@ These are used to develop Prent and are not distributed with it. Exact versions 
 
 ## Open questions
 
-Record new uncertainties here and stop the affected work until they are resolved.
+Record open uncertainties and the maintainer’s dispositions here.
+### PV-05 — Brother Linux driver observations
 
-| ID | Uncertainty | State |
+**Investigation complete. Residual risk accepted by the maintainer. PV-05 is no longer a
+v0.1.0 release blocker.** The maintainer approves retaining the factual
+`PRENT-LAB-BB1` fixture and its dependent regression tests. This is a project
+risk-acceptance decision. Prent claims neither legal compliance nor Brother endorsement.
+
+The review inspected the original archives in the private `prent-lab` environment.
+The SHA-256 of each of the 18 i386 Debian packages matched `environment/installation.json`,
+which records 12 printer queues. The lab's `exports/prent-ci/observations.json`
+matched the committed [black-box fixture](../tests/fixtures/brother_ql/blackbox/observations.json)
+at SHA-256 `69b4b23557b8cabd015fd93c70d1c5669c168b43cf2f57ccfdb425318032fddf`.
+The 624 records contain factual measurements, classifications, sequence labels
+and hashes. They contain no driver code, raw command streams, raster payloads or
+capture files. See the [dataset review](archive/brother-ql/blackbox-reference.md)
+for how the observations were produced.
+
+#### Licence findings
+
+| Scope and source | Evidence and limits |
+|---|---|
+| Six combined `pdrv` packages | All six contain identical copies of each language file, `LICENSE_ENG.txt` and `LICENSE_JPN.txt`, under `/opt/brother/PTouch/<model>/`. The Brother agreement governs use, retains copyright, grants reproduction, distribution and modification rights, and disclaims warranties and an obligation to provide source for the Brother-licensed portion. It separately applies GPLv2 to covered programs in `cupswrapper`. The closed raster encoder and the GPL-marked scripts are distinct components. |
+| Six legacy LPR packages | The packages carry Brother copyright notices and contain closed raster and helper binaries alongside GPL-marked scripts. They contain no standalone Brother agreement. The current English download pages for all six point to the same [Brother LPR agreement](https://support.brother.com/g/s/agreement/English_lpr/agree.html), with the general Brother grant described above and without the combined package's wrapper clause. The original download terms and assent records are absent from the lab evidence. |
+| GPL-marked wrapper, setup, filter and conversion scripts | The file headers grant GPLv2 or later. The combined packages embed GPLv2. The split packages have headers and no standalone GPL text. The current legacy wrapper download pages point to [Brother's GPLv2 download agreement](https://support.brother.com/g/s/agreement/English_gpl/agree.html). GPLv2 §0 leaves execution unrestricted and applies to output only if its contents constitute a work based on the program. Package-level GPL labels do not settle the component-level licensing of opaque helpers such as the legacy `brcupsconfpt1`. |
+| Installation materials | Debian control metadata and maintainer scripts were inspected. The QL-1050 and QL-1060N outer bundle readmes give installation instructions and reserve Brother copyright in the special versions. They do not supply separate analysis or publication terms. Brother's public pages distinguish the [LPR download](https://support.brother.com/g/b/downloadend.aspx?c=us_ot&dlang=true&dlid=dlfp100594_000&flang=178&lang=en&os=130&prod=lpql1050eus&type3=590) and [wrapper download](https://support.brother.com/g/b/downloadend.aspx?c=us_ot&dlang=true&dlid=dlfp100596_000&flang=178&lang=en&os=130&prod=lpql1050eus&type3=592). |
+
+The review found no express restriction on observing driver output, analysing it,
+reverse engineering, or publishing independently recorded functional observations
+in the reviewed Brother terms. Software redistribution conditions alone do not
+establish a restriction on the contents of this fixture. The maintainer accepts
+the uncertainty about contemporaneous legacy download terms and component-level
+licensing of opaque helpers. The original archives and licence materials remain in
+the private laboratory.
+
+#### Reviewed package identities
+
+Versions are from Debian control metadata. The QL-1050 and QL-1060N wrapper hashes
+identify the inner Debian packages in the installation record.
+
+| Package | Version | SHA-256 |
 |---|---|---|
-| PV-05 | Black-box dataset `PRENT-LAB-BB1` (issue #27): the licence terms of the 12 official Brother driver packages the laboratory observed, and whether they restrict observing or analysing their output, are not recorded in this repository | Open, for the maintainer; not resolved by the approval of the provenance record (D27-BB). Licence compliance is not claimed. The fixture was committed on the maintainer's instruction for issue #27 and contains no driver material (record above). If the terms prohibit it, the fixture and the tests that read it are removed; no runtime code depends on them |
+| `ql550lpr` | `1.0.1` | `741964f85215a1d52bffa904b2df4b5be5132933a8262f919c3559ef640587ec` |
+| `ql550cupswrapper` | `1.0.1` | `27fe7099e97eddab6b88f849a22477b7e6713cfbb68141acfe0b0623c1cabce2` |
+| `ql570lpr` | `1.0.1` | `9250981dfda78e5cad89fc9f2b25793a050d418dfc50c906983a8a390bc608d3` |
+| `ql570cupswrapper` | `1.0.1` | `5b7eecb46abda11a8d7bcca911f3f53127f4f316472c6a9e80ce37759d54e97f` |
+| `ql580nlpr` | `1.0.1` | `fb226cae452d14f7dd16777e7094cd6371edc766bbaae47bd11e610678fbbdee` |
+| `ql580ncupswrapper` | `1.0.1` | `ffd0b3acdd9ade4688d41b9c5401167ed230cbd3270d741bf29854a5947b0276` |
+| `ql650tdlpr` | `1.0.1` | `55f9ef238e111cce8c6c321831e8bca92583a625e487dca416b19ca1a7e2766e` |
+| `ql650tdcupswrapper` | `1.0.1` | `542d3c2c6cbc7951d9b9a792b42d570dd3baadc7c7a3d407f405bc25d9f790a9` |
+| `ql1050lpr` | `1.0.6-0` | `75e92cf6f124c55590e610e29a4a4a274de89d3da563fc67028ca15b64c94dbb` |
+| `ql1050cupswrapper` | `1.0.6-0` | `8b740bcc6d478482bab358faac3a5782d1fc31444270ec00ba4537fda35d9573` |
+| `ql1060nlpr` | `1.0.6-0` | `8f95e14fb0601e5ec079c25ced79b667444573bb7721facd1831a1a7b73bc62c` |
+| `ql1060ncupswrapper` | `1.0.6-0` | `6a42b70e5944d12e16920e7345d9969fdc27509ca59e72fba79169b7c4307c71` |
+| `ql700pdrv` | `3.1.5` | `ff8006fc391bf451ce0ac7d1c85f10cbc2c8986d5aac2e24b194f20bf1a3a7c9` |
+| `ql800pdrv` | `3.1.5` | `bc45e65f4a4af19d18af82dae23c7ffab3dca5f1ee3ab176e13b98bf507dd950` |
+| `ql810wpdrv` | `3.1.5` | `84b3694efcffbbfbe891b17a92004aa4d092925b3228d11f23c29649b1c4fe02` |
+| `ql820nwbpdrv` | `3.1.5` | `6aa6923c9c304bb222af12da25ee4126512c2593c2857324b43734d820281ad0` |
+| `ql1100pdrv` | `2.1.4` | `4de864edec5c3d5bbcbc47c77d3fc90bae3b19b72a409d04f178e89437cfe2f3` |
+| `ql1110nwbpdrv` | `2.1.4` | `93670aa9b11a8a4090777ca61648d32d6bd6c087d2a1998a4b5ac93b0b6b4a0a` |
 
 ### Resolved by approved decision 5 (2026-12-05)
 
