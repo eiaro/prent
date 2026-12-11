@@ -17,3 +17,9 @@
 
 # Protocol fixtures are exact byte sequences; never alter line endings.
 tests/fixtures/** -text
+
+# Keep local reference payloads out of source archives.
+tests/fixtures/brother_ql/**/OEM.bin export-ignore
+tests/fixtures/brother_ql/**/input.ps export-ignore
+tests/fixtures/brother_ql/**/PRENT.bin export-ignore
+tests/fixtures/brother_ql/**/input-*.png export-ignore

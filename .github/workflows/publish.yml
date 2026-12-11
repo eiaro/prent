@@ -22,7 +22,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist
+          pattern: dist-*
+          merge-multiple: true
           path: dist/
       - name: Verify tag matches the distribution version
         shell: bash
@@ -30,7 +31,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           shopt -s nullglob
           artifacts=(dist/*)
-          test "${#artifacts[@]}" -eq 2
-          test -f "dist/prent-${version}-py3-none-any.whl"
+          test "${#artifacts[@]}" -eq 6
           test -f "dist/prent-${version}.tar.gz"
+          for pattern in 'manylinux*x86_64' 'manylinux*aarch64' 'win_amd64' 'macosx*x86_64' 'macosx*arm64'; do
+            wheels=(dist/prent-"${version}"-cp311-abi3-$pattern.whl)
+            test "${#wheels[@]}" -eq 1
+          done
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

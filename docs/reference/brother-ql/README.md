@@ -1,7 +1,7 @@
 # Brother QL raster implementation
 
 Prent registers the Brother QL raster driver as `brother_ql_raster`. It validates the
-model and media, prepares monochrome image content, encodes the job, and submits
+model and media, prepares monochrome or supported black/red content, encodes the job, and submits
 it through TCP, USB, or a Linux printer device file.
 
 - [Raster protocol](raster-protocol.md) describes job framing, commands, and model-specific encoding.

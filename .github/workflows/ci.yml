@@ -14,206 +14,81 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  PYTHONUTF8: "1"
-  UV_NO_PROGRESS: "1"
-
 jobs:
-  lint:
-    name: Lint and type check
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.11"
-      - name: Check lockfile is up to date
-        run: uv lock --check
-      - name: Install locked environment
-        run: uv sync --locked
-      - name: Ruff lint
-        run: uv run --locked ruff check --output-format=github .
-      - name: Ruff format
-        run: uv run --locked ruff format --check .
-      - name: mypy
-        run: uv run --locked mypy
+      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo check --locked --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: uv sync --locked --no-install-project
+      - run: uv run --no-sync ruff check src tests .github/scripts
+      - run: uv run --no-sync ruff format --check src tests .github/scripts
+      - run: uv run --no-sync mypy
 
-  test:
-    name: Test (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+  wheels:
+    name: Wheel (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, manylinux: "2_28", interpreter: python3.11 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, manylinux: "2_28", interpreter: python3.11 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, manylinux: "off", interpreter: python }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, manylinux: "off", interpreter: python }
+          - { os: macos-15, target: aarch64-apple-darwin, manylinux: "off", interpreter: python }
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install locked environment
-        run: uv sync --locked
-      - name: pytest
-        # Hardware tests are never run in CI.
-        run: uv run --locked pytest -m "not hardware"
+          python-version: "3.11"
+      - uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: v1.16.0
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --locked --release --out dist -i ${{ matrix.interpreter }}
+      - run: python .github/scripts/check_distribution.py dist
+      - name: Install and test the wheel
+        shell: bash
+        run: |
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          python -m pip install "${wheels[0]}[image]" pytest
+          python -m pytest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
 
-  build:
-    name: Build and verify distributions
+  sdist:
+    name: Source distribution
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Build sdist and wheel
-        run: uv build
-      - name: Verify package contents and metadata
-        shell: python
+      - run: python -m pip install maturin==1.16.0
+      - run: maturin sdist --out dist
+      - run: python .github/scripts/check_distribution.py dist
+      - name: Install and test from source
+        shell: bash
         run: |
-          import email, pathlib, tarfile, zipfile
-          dist = pathlib.Path("dist")
-          wheel = next(dist.glob("prent-*.whl"))
-          sdist = next(dist.glob("prent-*.tar.gz"))
-          zf = zipfile.ZipFile(wheel)
-          names = zf.namelist()
-          for required in (
-              "prent/__init__.py",
-              "prent/py.typed",
-              "prent/transports/usb.py",
-              "prent/drivers/__init__.py",
-              "prent/drivers/brother_ql_raster/catalog.py",
-              "prent/drivers/brother_ql_raster/preparation.py",
-              "prent/drivers/brother_ql_raster/commands.py",
-              "prent/drivers/brother_ql_raster/raster.py",
-              "prent/drivers/brother_ql_raster/job.py",
-              "prent/drivers/brother_ql_raster/diagnostics.py",
-              "prent/drivers/brother_ql_raster/driver.py",
-              "prent/transports/factory.py",
-              "prent/imaging.py",
-          ):
-              assert required in names, f"{required} missing from {wheel.name}"
-          assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE missing"
-          assert not any(n.startswith("tests/") for n in names), "tests leaked into wheel"
-          meta = email.message_from_bytes(
-              zf.read(next(n for n in names if n.endswith(".dist-info/METADATA")))
-          )
-          assert meta["License-Expression"] == "MIT", meta["License-Expression"]
-          assert "Typing :: Typed" in meta.get_all("Classifier"), "Typing :: Typed missing"
-          requires = meta.get_all("Requires-Dist") or []
-          assert requires == [
-              "pillow>=10.4.0; extra == 'image'",
-              "pyusb>=1.2.1; extra == 'usb'",
-          ], requires
-          assert meta.get_all("Provides-Extra") == ["image", "usb"], meta.get_all("Provides-Extra")
-          entry_points = zf.read(next(n for n in names if n.endswith(".dist-info/entry_points.txt")))
-          assert entry_points.decode().split() == [
-              "[prent.drivers]",
-              "brother_ql_raster",
-              "=",
-              "prent.drivers.brother_ql_raster:BrotherQLRasterDriver",
-          ], entry_points
-          with tarfile.open(sdist) as tar:
-              members = tar.getnames()
-          assert any(m.endswith("/LICENSE") for m in members), "LICENSE missing from sdist"
-          print("wheel:", wheel.name, "sdist:", sdist.name)
-      - name: Install wheel with ordinary pip in a clean environment
-        run: |
-          # --seed installs pip; the install itself uses pip, not uv.
-          uv venv --seed "$RUNNER_TEMP/clean"
-          "$RUNNER_TEMP/clean/bin/python" -m pip install --disable-pip-version-check dist/prent-*.whl
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/python" - <<'EOF'
-          import importlib.util, prent, prent.imaging, prent.transports
-          from prent.drivers.brother_ql_raster import prepare_image, resolve
-          from prent.transports import UsbAddress, UsbTransport
-          assert importlib.util.find_spec("usb") is None, "PyUSB installed without the usb extra"
-          assert importlib.util.find_spec("PIL") is None, "Pillow installed without the image extra"
-          try:
-              UsbTransport(UsbAddress("usb://0x1234:0xabcd"))
-          except prent.ConfigurationError as exc:
-              assert "prent[usb]" in str(exc), exc
-          else:
-              raise AssertionError("UsbTransport needs PyUSB")
-          combination = resolve("QL-700", "62")  # the catalogue needs no Pillow
-          try:
-              prepare_image(object(), combination)
-          except prent.ConfigurationError as exc:
-              assert "prent[image]" in str(exc), exc
-          else:
-              raise AssertionError("image preparation needs Pillow")
-          print("without extras:", prent.__version__)
-          EOF
-      - name: Install wheel with the usb extra in a clean environment
-        run: |
-          uv venv --seed "$RUNNER_TEMP/clean-usb"
-          wheel=$(ls dist/prent-*.whl)
-          "$RUNNER_TEMP/clean-usb/bin/python" -m pip install --disable-pip-version-check "${wheel}[usb]"
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean-usb/bin/python" - <<'EOF'
-          import sys
-          import prent
-          from prent.core.support import Support
-          from prent.transports import UsbAddress, UsbTransport
-          assert "usb" not in sys.modules, "importing prent loaded PyUSB"
-          transport = UsbTransport(UsbAddress("usb://0x1234:0xabcd"))  # no device I/O
-          assert "usb.core" in sys.modules
-          assert transport.capabilities.reading is Support.UNKNOWN
-          transport.close()  # never opened: no enumeration
-          print("with usb extra:", prent.__version__)
-          EOF
-      - name: Install wheel with the image extra in a clean environment
-        run: |
-          uv venv --seed "$RUNNER_TEMP/clean-image"
-          wheel=$(ls dist/prent-*.whl)
-          "$RUNNER_TEMP/clean-image/bin/python" -m pip install --disable-pip-version-check "${wheel}[image]"
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean-image/bin/python" - <<'EOF'
-          import sys
-          import prent
-          assert "PIL" not in sys.modules, "importing prent loaded Pillow"
-          from PIL import Image
-          from prent.drivers.brother_ql_raster import prepare_image, resolve
-          prepared = prepare_image(
-              Image.new("RGB", (696, 10)),
-              resolve("QL-820NWB", "62"),
-              threshold=prent.Threshold.from_luminance(180),
-          )
-          assert prepared.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
-          assert prepared.padding_dots == 140
-          assert (prepared.top_padding_dots, prepared.bottom_padding_dots) == (70, 70)
-          from prent.drivers.brother_ql_raster import (
-              CUT_EACH_LABEL, RasterJobSettings, encode_prepared_image, orientation_hypothesis,
-          )
-          job = encode_prepared_image(prepared, RasterJobSettings(
-              orientation=orientation_hypothesis("H-LFM"), cutter=CUT_EACH_LABEL,
-              printer_recovery=True,
-          ))
-          assert len(job) == 410 + 13 + 12 + 5 + 2 + 150 * 93 + 1, len(job)  # bytes only, no I/O; 2 = M 00
-          # The installed driver, through the public API: prepared and encoded, nothing sent.
-          printer = prent.Printer(
-              driver="brother_ql_raster", model="QL-700", media="62",
-              connection="usb://0x04f9:0x2042",
-          )
-          prepared_job = printer.prepare(Image.new("RGB", (696, 10)), prent.PrintOptions(copies=2))
-          assert prepared_job.geometry == prent.JobGeometry(width_dots=696, length_dots=150)
-          print("with image extra:", prent.__version__)
-          EOF
-      - name: Run the image tests against the wheel with the minimum Pillow (10.4.0)
-        run: |
-          # Tusj pins Pillow 10.4.0 (TC-PK-03). The tests import the installed wheel, not src/.
-          uv venv --seed "$RUNNER_TEMP/pillow-floor"
-          wheel=$(ls dist/prent-*.whl)
-          python="$RUNNER_TEMP/pillow-floor/bin/python"
-          "$python" -m pip install --disable-pip-version-check \
-            "${wheel}[image]" "pillow==10.4.0" "pytest>=8.3"
-          "$python" -c "import PIL, prent; assert PIL.__version__ == '10.4.0'; print(prent.__file__)"
-          "$python" -m pytest -p no:cacheprovider \
-            tests/unit/test_imaging.py \
-            tests/unit/test_brother_ql_raster_preparation.py \
-            tests/unit/test_brother_ql_raster_raster.py \
-            tests/unit/test_brother_ql_raster_job.py \
-            tests/unit/test_brother_ql_raster_diagnostics.py \
-            tests/unit/test_brother_ql_raster_boundaries.py \
-            tests/integration/test_brother_ql_driver.py
+          archives=(dist/*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          python -m pip install "${archives[0]}[image]" pytest
+          python -m pytest
       - uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist/
+          name: dist-sdist
+          path: dist/*.tar.gz
           if-no-files-found: error

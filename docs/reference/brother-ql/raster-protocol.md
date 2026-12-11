@@ -1,9 +1,8 @@
 # Brother QL raster protocol: commands and job structure
 
 This reference describes the command format used by the Brother QL driver.
-Prent emits monochrome 300 × 300 dpi jobs, with model-specific options. Sections
-on two-colour and high-resolution commands record manufacturer behavior outside
-the implemented scope. See the [hardware records](../hardware-verification.md)
+Prent defaults to 300 × 300 dpi. It also implements monochrome 300 × 600 dpi
+and black/red 300 × 300 dpi on supported models and media. See the [hardware records](../hardware-verification.md)
 for physical observations and the [source index](../protocol-references.md) for citations.
 
 ## 1. Job structure (common to all four references)
@@ -178,7 +177,7 @@ reproduced).
 The single literal run of head width + 1 bytes fits a 90-byte line (count byte 89). A 162-byte
 line cannot be one literal run: its count byte, 161, would read as a repeat run [D].
 
-**PackBits encoding in Prent.** `compression.py` encodes each full-head line on its
+**PackBits encoding in Prent.** The Rust raster encoder encodes each full-head line on its
 own: three or more identical bytes as a repeat run, everything else as literal runs, every run
 at most 128 bytes, never `80h`. A line whose encoding would be longer than the line is sent as
 literal runs: 91 bytes for 90, 164 bytes (two runs) for 162. In a compressed job an all-zero
@@ -211,7 +210,7 @@ driver's; the decoded raster is tested to be identical. PackBits remains unverif
 | QL-1100NWB | Unknown | — |
 
 For the driver’s current model support and application options, see
-[model capabilities](model-capabilities.md) and the [compression options](../../user/api.md#compression).
+[model capabilities](model-capabilities.md) and the [print options](../../user/api.md).
 
 ## 5. Two-colour printing
 
@@ -247,10 +246,11 @@ Not documented [U]:
 - Whether compression may be combined with `w`. The compression section mentions only the `g`
   command, and QL-800 has no compression at all.
 
-The manufacturer references document two-colour encoding for the QL-800 series. No model has
-documented two-colour **media**. Black-only printing on `62red` needs hardware verification on a
-QL-8xx before it can be offered. On every other model, `62red` has no documented
-basis.
+Prent implements `62red` for the QL-800 family, using DK-22251 and the 62 mm
+raster geometry. Black uses the high-energy plane and red the low-energy plane.
+Black-only images on this stock use an empty red plane. The driver rejects
+two-color compression, high resolution and explicit quality priority. Physical
+verification for these combinations is still limited.
 
 ## 6. Cutting
 
@@ -276,14 +276,15 @@ The newer references put no model restriction on these commands [M].
 Prent uses the documented cut controls to select no cutting, cutting after
 each label, interval cutting, or cutting at the end of the job. See
 [model-specific cutting limitations](model-capabilities.md) and
-[print options](../../user/user-guide.md#choose-printing-options).
+[print options](../../user/api.md).
 
 ## 7. High-resolution mode
 
 `ESC i K` bit 6 (`40h`): 600 dpi along the feed, 300 dpi across [M]. V6 limits it to
 QL-570/580N/700. The newer references do not restrict it, except that QL1100's resolution
 section lists 300 × 300 only. The references do not document lengths, margins or raster
-counts in this mode. Prent emits 300 × 300 dpi raster jobs.
+counts in this mode. For supported monochrome media, Prent scales the feed-axis
+geometry from the 300 dpi tables. See [model capabilities](model-capabilities.md).
 
 ## 8. Multi-page jobs and copies
 

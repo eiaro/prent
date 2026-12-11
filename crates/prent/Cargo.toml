@@ -1,0 +1,20 @@
+[package]
+name = "prent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Manufacturer-independent thermal label printer SDK"
+repository = "https://github.com/eiaro/prent"
+include = ["Cargo.toml", "README.md", "src/**/*.rs", "tests/*.rs", "examples/*.rs"]
+
+[dependencies]
+mdns-sd = { version = "0.22.1", default-features = false }
+snmp2 = { version = "0.5.3", default-features = false }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
+nusb = "0.2.9"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"

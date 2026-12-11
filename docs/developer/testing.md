@@ -1,33 +1,29 @@
 # Testing
 
-Run `uv run --locked pytest` from the repository root. Unit tests cover the
-SDK, image preparation, driver logic, and transport contracts. Protocol tests
-check exact bytes and fixture observations. Integration tests exercise mock
-transports, loopback TCP, and Linux named pipes where supported. Physical
-printer tests are deselected by default and excluded from CI.
-
-## Optional hardware smoke test
-
-The smoke procedure requires an explicitly selected bidirectional USB printer.
-Set `PRENT_HW_MODEL`, `PRENT_HW_CONNECTION`, and `PRENT_HW_MEDIA` for the attached
-printer and loaded continuous roll. For example, a QL-700 in printer mode can
-use `QL-700`, `usb://0x04f9:0x2042`, and `62` respectively. Use the actual
-connection and roll. The selected printer must be idle and free of errors.
+Run the workspace checks with Rust 1.95 or later:
 
 ```sh
-uv run --locked pytest -m "hardware and smoke" -s tests/hardware
+cargo fmt --all -- --check
+cargo check --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
-Invoking the command authorizes one four-label interval-cut job. The smoke test
-checks transmission and printer status before, during, and after the job. The
-current harness expects `printed` on a QL-700 with qualified completion, or
-`sent` on a model without qualified completion, plus complete packet evidence
-in either case. See the [recorded QL-700 smoke run](../reference/hardware-verification.md#ql-700-usb-completion)
-for the earlier bundle that expected `sent`. The test does not
-inspect the resulting labels. An unavailable status channel prevents a passing
-smoke test.
+Build and verify the installed Python package with CPython 3.11 or later:
 
-See the [bundle runbook](../../tests/hardware/bundle/README.md) for remote
-execution, targeted diagnostics, and result files. Record model, firmware
-when known, transport, media, options, revision, date, observed behavior, and
-limitations in the [hardware evidence record](../reference/hardware-verification.md).
+```sh
+uv sync --locked
+uv run --locked pytest
+uv build
+python .github/scripts/check_distribution.py dist
+```
+
+CI builds and installs five platform wheels plus the source distribution.
+The public suite uses mock I/O, loopback TCP and SNMP, and synthetic images.
+It needs neither private captures nor physical printers.
+
+To run the optional private OEM corpus, use `python tests/oem_conformance.py`
+with Pillow and the local capture directory. See the
+[Rust guide](../../crates/prent/README.md#local-oem-conformance) for filters and
+result definitions. Historical testing procedures are available in the
+[v0.1.0 tag](https://github.com/eiaro/prent/tree/v0.1.0).

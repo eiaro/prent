@@ -1,41 +1,39 @@
 # Supported printers and media
 
-Prent supports monochrome Brother QL raster printing at 300 × 300 dpi. The
-driver accepts the combinations below. Model and media IDs are case-sensitive.
+`brother_ql_raster` supports 18 documented models. Query `prent.models()` for
+model IDs and `prent.media(model)` for compatible stock. `ResolvedMedia`
+exposes nominal dimensions and tracking. The Rust driver's
+`media_geometry` reports the printable dimensions and head offset.
 
-## Media for every supported model
+| Raster family | Models |
+| --- | --- |
+| V6 | QL-500, QL-550, QL-560, QL-570, QL-580N, QL-650TD, QL-700, QL-1050, QL-1060N |
+| QL-600 | QL-600, QL-710W, QL-720NW |
+| QL-800 | QL-800, QL-810W, QL-820NWB |
+| QL-1100 | QL-1100, QL-1110NWB, QL-1115NWB |
 
-- Continuous: `12`, `29`, `38`, `50`, `54`, `62`
-- Die-cut: `17x54`, `17x87`, `23x23`, `29x90`, `39x48`, `52x29`, `62x29`, `62x100`
-- Round: `d12`, `d24`, `d58`
-
-## Models and additional media
-
-| Models | Additional media IDs |
-|---|---|
-| `QL-550`, `QL-570`, `QL-580N`, `QL-650TD`, `QL-700` | None |
-| `QL-800`, `QL-810W`, `QL-820NWB` | `29x42`, `54x29`, `60x86` |
-| `QL-1050`, `QL-1060N` | `102`, `102x51`, `102x152` |
-| `QL-1100`, `QL-1110NWB` | `102`, `103`, `29x42`, `60x86`, `102x51`, `102x152`, `103x164` |
-
-Use the connection type the printer exposes and the options it supports.
-See [model capabilities](../reference/brother-ql/model-capabilities.md) for
-cutting and compression limits. Two-colour and higher-resolution raster
-encoding are outside this release.
+The default resolution is 300 × 300 dpi. Monochrome 300 × 600 dpi is available
+on QL-570, QL-580N, QL-700, and the QL-600 and QL-800 families. The higher
+resolution applies along the feed axis. Black/red encoding at 300 × 300 dpi
+uses `62red` (DK-22251) on the QL-800 family. Two-color jobs cannot request
+PackBits compression or an explicit quality priority. Bidirectional USB
+preflight compares media type and dimensions. Status does not distinguish
+DK-22251 from regular 62 mm stock.
 
 ## Status and completion
 
-| Connection | Printer status and job errors | Successful transmission |
-|---|---|---|
-| TCP | Unavailable in the Brother driver | `sent` |
-| Bidirectional USB, QL-700 | Status queries and printer-reported job errors | `printed` when the printer reports completion for every page, then returns to receiving without an error. Incomplete or inconsistent completion evidence yields `sent` when the status channel stays healthy. |
-| Bidirectional USB, other models | Status queries and printer-reported job errors where supported | `sent` when no failure is reported and the status channel stays healthy |
-| Write-only USB or Linux printer device | Unavailable | `sent` |
+Bidirectional USB queries status before printing and requires a ready printer
+and matching media. During printing, it reads each page's documented completion
+and return-to-receiving sequence. A short observation window allows late printer
+faults to be reported before returning `PRINTED`. The protocol implementation
+covers all 18 models. Historical physical completion observations are for
+selected QL-700 configurations. [Hardware evidence](../reference/hardware-verification.md)
 
-## Physical verification
+Raw TCP and Linux device-file submissions report `SENT` after transmission
+through the selected transport. A TCP `SENT` result means acceptance by the
+local socket stack. An explicit TCP status query requires a raw endpoint that
+responds to Brother commands. An explicit device-file query requires a readable
+usblp interface. Write-only links cannot provide status or completion evidence.
 
-Selected QL-700 USB cases include continuous and die-cut labels, copies,
-multiple pages, and status observations. The QL-820NWB TCP records cover
-orientation diagnostics on 62 mm continuous media. Other combinations may
-have automated coverage. See [hardware verification](../reference/hardware-verification.md)
-for the exact test conditions and limitations.
+See [connection and platform requirements](../../README.md#transport-requirements)
+and the [Brother model capabilities](../reference/brother-ql/model-capabilities.md).

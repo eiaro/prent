@@ -78,7 +78,7 @@ and *P-touch Template Command Reference* 1.00 (see [archived future-protocol sou
 
 ## USB
 
-Standards used by the USB transport (`src/prent/transports/usb.py`). The transport
+Standards used by the USB transport (`crates/prent/src/transports/usb.rs`). The transport
 uses only the interface class, subclass and protocol codes and the bulk-endpoint requirements
 below; it implements no printer command.
 
@@ -89,7 +89,7 @@ below; it implements no printer command.
 Values used: `bInterfaceClass` 07h, `bInterfaceSubClass` 01h, `bInterfaceProtocol` 01h
 (unidirectional) and 02h (bidirectional); protocol 03h (IEEE 1284.4) is deliberately not used
 because its data is framed by IEEE 1284.4, and other values are not defined for raw printing in
-this revision. The transfer-type and direction bits of endpoint descriptors are read as PyUSB
+this revision. The transfer-type and direction bits of endpoint descriptors are read through nusb
 defines them (`usb.util.ENDPOINT_TYPE_BULK`, `usb.util.ENDPOINT_IN`).
 
 ## Black-box reference dataset

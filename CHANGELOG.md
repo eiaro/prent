@@ -5,6 +5,17 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0]
+
+- Support all 18 documented Brother QL models through the Rust core.
+- Add native USB and network printer discovery, with mDNS, bounded raw TCP
+  probing, and optional read-only SNMP identification.
+- Replace the Python protocol and transport implementation with typed PyO3
+  bindings. The package builds with Maturin and uses CPython's stable ABI.
+- Retire Python driver plugins, registry injection, and the PyUSB extra. Print
+  options use the Rust defaults unless explicitly set. See the
+  [migration notes](README.md#migration-from-v010).
+
 ## [0.1.0]
 
 ### Added
@@ -33,5 +44,6 @@ and [Semantic Versioning](https://semver.org/).
 - Two-colour printing, higher-resolution raster modes, and printer discovery
   are outside this release.
 
-[Unreleased]: https://github.com/eiaro/prent/compare/v0.1.0...main
+[Unreleased]: https://github.com/eiaro/prent/compare/v0.2.0...main
+[0.2.0]: https://github.com/eiaro/prent/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eiaro/prent/releases/tag/v0.1.0
