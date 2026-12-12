@@ -7,9 +7,7 @@ printer device files.
 
 ## Install
 
-The examples apply to Prent 0.2.0 built from this checkout. The
-published [v0.1.0 package](https://pypi.org/project/prent/0.1.0/) is the earlier
-Python implementation.
+The examples apply to Prent 0.2.1 built from this checkout.
 
 Build with Rust 1.95 or later and CPython 3.11 or later:
 
@@ -125,6 +123,11 @@ driver listens for late errors for up to 200 milliseconds.
   `file:///dev/usb/lp0` with appropriate permissions. Windows Print Spooler
   support is outside the MVP.
 
+For most Brother QL die-cut jobs, the OEM-compatible `0x84` flag checks
+width only. It disables both media-type and length checking. On raw TCP or
+unmonitored Linux usblp connections, check the loaded stock before sending.
+A same-width roll of the wrong type or length may be accepted.
+
 ## Migration from v0.1.0
 
 The top-level `Printer`, model and media queries, `prepare()`, `print(job)`,
@@ -139,8 +142,9 @@ from native status records and typed errors.
 
 ## Verification
 
-The OEM conformance run covers 562 Brother references with zero unexplained
-raster mismatches. Twelve OEM-only media combinations were checked separately
+The OEM comparison covers 562 Brother references. It reports 18 QL-650TD
+poster layouts separately because the driver treats their strips as one
+logical page. Twelve OEM-only media combinations are checked separately
 because the Rust driver does not generate jobs for them. QL-500 and QL-560
 have manual-based coverage. USB, discovery, and transport contracts are
 exercised in automated tests. See the historical

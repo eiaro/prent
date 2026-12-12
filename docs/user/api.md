@@ -1,6 +1,6 @@
 # Python API
 
-Prent 0.2.0 requires standard CPython 3.11 or newer. Install `prent[image]` to
+Prent 0.2.1 requires standard CPython 3.11 or newer. Install `prent[image]` to
 prepare image files, encoded bytes or Pillow images. USB, catalogs and
 discovery are part of the base package. See the [quick start](../../README.md).
 

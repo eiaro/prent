@@ -44,13 +44,7 @@ impl Family for Ql1100 {
     fn stocks(&self, profile: &Profile) -> Vec<Stock> {
         let mut stocks = WIDE.to_vec();
         stocks.extend(WIDE_EXTRA);
-        stocks.extend([
-            Stock::new("29x42", 29, 42, 306, 426, 50),
-            Stock {
-                status_length: 87,
-                ..Stock::new("60x86", 60, 86, 672, 944, 68)
-            },
-        ]);
+        stocks.extend([Stock::label_29x42(50), Stock::label_60x86(68, 87)]);
         if profile.id != "QL-1115NWB" {
             stocks.extend([
                 Stock {
@@ -70,10 +64,10 @@ impl Family for Ql1100 {
         common::initialize(out, 350);
     }
 
-    fn header(&self, _: &Profile, page: &Page, out: &mut Vec<u8>) {
+    fn header(&self, profile: &Profile, page: &Page, out: &mut Vec<u8>) {
         common::command(out, b'a', 1);
         common::command(out, b'!', 0);
-        page.info(out);
+        page.info(profile, out);
         page.automatic_cut(out);
         page.interval(out);
         page.expansion(out);

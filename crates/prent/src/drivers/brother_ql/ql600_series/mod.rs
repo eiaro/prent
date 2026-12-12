@@ -46,38 +46,18 @@ impl Family for Ql600 {
 
     fn stocks(&self, _: &Profile) -> Vec<Stock> {
         let mut stocks = NARROW.to_vec();
-        stocks.extend([
-            Stock::new("29x42", 29, 42, 306, 426, 6),
-            Stock {
-                status_length: 87,
-                // The OEM raster uses 944 rows. Preserve the manual's 954-row input limit.
-                min_rows: 944,
-                ..Stock::new("60x86", 60, 86, 672, 954, 24)
-            },
-        ]);
+        common::pad_small_round(&mut stocks);
+        stocks.extend([Stock::label_29x42(6), Stock::label_60x86(24, 87)]);
         stocks
     }
 
-    fn initialize(&self, _: &Profile, out: &mut Vec<u8>) {
-        common::initialize(out, 200);
+    fn initialize(&self, profile: &Profile, out: &mut Vec<u8>) {
+        common::initialize(out, if profile.id == "QL-600" { 400 } else { 200 });
+        common::command(out, b'a', 1);
     }
 
     fn header(&self, profile: &Profile, page: &Page, out: &mut Vec<u8>) {
-        common::command(out, b'a', 1);
-        page.info(out);
-        page.automatic_cut(out);
-        page.interval(out);
-        page.expansion(out);
-        page.feed(out);
-        if profile.compression {
-            page.compression(out);
-        }
-    }
-
-    fn finish(&self, profile: &Profile, out: &mut Vec<u8>) {
-        if profile.id == "QL-600" {
-            common::command(out, b'a', 0xff);
-        }
+        page.monochrome_header(profile, out);
     }
 
     fn status_layout(&self, _: &Profile) -> Layout {

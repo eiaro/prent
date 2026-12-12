@@ -19,6 +19,7 @@
 tests/fixtures/** -text
 
 # Keep local reference payloads out of source archives.
+tests/fixtures/brother_ql/supplemental/** export-ignore
 tests/fixtures/brother_ql/**/OEM.bin export-ignore
 tests/fixtures/brother_ql/**/input.ps export-ignore
 tests/fixtures/brother_ql/**/PRENT.bin export-ignore

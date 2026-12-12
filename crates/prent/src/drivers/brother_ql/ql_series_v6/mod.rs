@@ -101,7 +101,11 @@ impl Family for V6 {
 
     fn stocks(&self, profile: &Profile) -> Vec<Stock> {
         if profile.head_bytes == 90 {
-            return NARROW.to_vec();
+            let mut stocks = NARROW;
+            if matches!(profile.id, "QL-550" | "QL-700") {
+                common::pad_small_round(&mut stocks);
+            }
+            return stocks.to_vec();
         }
         let mut stocks = WIDE.to_vec();
         let mut wide = WIDE_EXTRA;
@@ -112,14 +116,42 @@ impl Family for V6 {
     }
 
     fn initialize(&self, profile: &Profile, out: &mut Vec<u8>) {
-        common::initialize(out, if profile.id == "QL-1050" { 350 } else { 200 });
+        // These V6 queues enter raster mode before initialization.
+        match profile.id {
+            "QL-570" | "QL-580N" | "QL-650TD" => {
+                out.resize(350, 0);
+                common::command(out, b'a', 1);
+                out.extend([0x1b, b'@']);
+            }
+            "QL-550" | "QL-1050" | "QL-1060N" => common::initialize(out, 350),
+            _ => common::initialize(out, 200),
+        }
     }
 
     fn header(&self, profile: &Profile, page: &Page, out: &mut Vec<u8>) {
-        if matches!(profile.id, "QL-580N" | "QL-650TD" | "QL-1050" | "QL-1060N") {
+        if profile.id == "QL-700" {
+            if !page.later {
+                common::command(out, b'a', 1);
+            }
+            page.monochrome_header(profile, out);
+            return;
+        }
+        if profile.head_bytes == 162 {
             common::command(out, b'a', 1);
         }
-        page.info(out);
+        page.info(profile, out);
+        if matches!(profile.id, "QL-570" | "QL-580N" | "QL-650TD") {
+            page.expansion(out);
+            if profile.cutter == Cutter::Interval {
+                page.interval(out);
+            }
+            page.automatic_cut(out);
+            page.feed(out);
+            if profile.id != "QL-570" {
+                page.compression(out);
+            }
+            return;
+        }
         if profile.cutter != Cutter::Manual {
             page.automatic_cut(out);
         }
@@ -130,7 +162,7 @@ impl Family for V6 {
             page.expansion(out);
         }
         page.feed(out);
-        if profile.compression {
+        if profile.compression || profile.id == "QL-550" {
             page.compression(out);
         }
     }

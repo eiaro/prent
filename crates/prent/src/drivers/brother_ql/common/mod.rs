@@ -85,6 +85,8 @@ pub(super) struct Stock {
     pub min_rows: u16,
     pub columns: u16,
     pub rows: u16,
+    /// Fixed blank rows before the image at 300 dpi, included in min_rows.
+    pub leading_rows: u16,
     /// Leading unused pins in byte order.
     pub offset: u16,
     pub round: bool,
@@ -107,11 +109,32 @@ impl Stock {
             wire_width: width,
             status_length: length,
             min_rows: rows,
+            leading_rows: 0,
             columns,
             rows,
             offset,
             round: false,
             two_color: false,
+        }
+    }
+
+    // The manual specifies 425 printable rows. The OEM accepts 426 and
+    // transmits one fixed blank row before the printable area.
+    pub const fn label_29x42(offset: u16) -> Self {
+        Self {
+            min_rows: 427,
+            leading_rows: 1,
+            ..Self::new("29x42", 29, 42, 306, 426, offset)
+        }
+    }
+
+    // The queues clip the first ten rows at 954. Keep the full manual
+    // limit and grow the raster beyond 944 rather than lose input.
+    pub const fn label_60x86(offset: u16, status_length: u8) -> Self {
+        Self {
+            status_length,
+            min_rows: 944,
+            ..Self::new("60x86", 60, 86, 672, 954, offset)
         }
     }
 
@@ -166,6 +189,8 @@ pub(super) const NARROW: [Stock; 18] = [
     Stock::new("d58", 58, 58, 618, 618, 51).round(),
 ];
 
+// QL-1100's 62 mm tables exceed or fall short of 1296 pins. Its captures
+// agree with V6 (56 + 696 + 544), including pin 84 rather than 85 on 23x23.
 pub(super) const WIDE: [Stock; 18] = {
     let mut table = NARROW;
     let offsets = [
@@ -179,10 +204,19 @@ pub(super) const WIDE: [Stock; 18] = {
     table
 };
 pub(super) const WIDE_EXTRA: [Stock; 3] = [
-    Stock::new("102", 102, 0, 1146, 0, 74),
+    Stock::new("102", 102, 0, 1164, 0, 56),
     Stock::new("102x51", 102, 51, 1164, 526, 56),
     Stock::new("102x152", 102, 152, 1164, 1660, 56),
 ];
+
+// These OEMs send the 35-dot round-label offset as blank raster rows
+// with zero commanded feed, independently of the 94-dot printable area.
+pub(super) fn pad_small_round(stocks: &mut [Stock]) {
+    if let Some(stock) = stocks.iter_mut().find(|stock| stock.id == "d12") {
+        stock.min_rows = 129;
+        stock.leading_rows = 35;
+    }
+}
 
 pub(super) trait Family: Sync {
     fn reference(&self) -> &'static str;
@@ -190,13 +224,13 @@ pub(super) trait Family: Sync {
     fn stocks(&self, profile: &Profile) -> Vec<Stock>;
     fn initialize(&self, profile: &Profile, out: &mut Vec<u8>);
     fn header(&self, profile: &Profile, page: &Page, out: &mut Vec<u8>);
-    fn finish(&self, _profile: &Profile, _out: &mut Vec<u8>) {}
     fn status_layout(&self, profile: &Profile) -> status::Layout;
 }
 
 pub(super) struct Page {
     pub stock: Stock,
     pub rows: u32,
+    pub leading_rows: u32,
     pub later: bool,
     pub quality: bool,
     pub margin: u16,
@@ -208,8 +242,15 @@ pub(super) struct Page {
 }
 
 impl Page {
-    pub fn info(&self, out: &mut Vec<u8>) {
-        let validity = if self.stock.length == 0 { 0x86 } else { 0x8e };
+    pub fn info(&self, profile: &Profile, out: &mut Vec<u8>) {
+        // All captured queues validate width on die-cuts except d12. Nominal
+        // length can differ from the sensor value. USB preflight checks both.
+        let validity = match self.stock.id {
+            _ if self.stock.length == 0 => 0x86,
+            "d12" => 0x8e,
+            _ if matches!(profile.id, "QL-500" | "QL-560") => 0x8e,
+            _ => 0x84,
+        };
         let quality = if self.quality { 0x40 } else { 0 };
         out.extend([
             0x1b,
@@ -222,6 +263,19 @@ impl Page {
         ]);
         out.extend(self.rows.to_le_bytes());
         out.extend([u8::from(self.later), 0]);
+    }
+
+    // Shared QL-700/600/800 monochrome sequence observed across the OEM
+    // queues. The second cut command must not re-enable an explicit no-cut.
+    pub fn monochrome_header(&self, profile: &Profile, out: &mut Vec<u8>) {
+        self.info(profile, out);
+        self.automatic_cut(out);
+        self.expansion(out);
+        self.interval(out);
+        self.automatic_cut(out);
+        self.feed(out);
+        command(out, b'J', 1);
+        self.compression(out);
     }
 
     pub fn automatic_cut(&self, out: &mut Vec<u8>) {

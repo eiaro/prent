@@ -60,7 +60,7 @@ fn documented_models_and_stock_catalogs_prepare_jobs_offline() {
                 .unwrap()
                 .payload()
                 .last(),
-            Some(if model.id == "QL-600" { &0xff } else { &0x1a })
+            Some(&0x1a)
         );
     }
     assert!(matches!(
@@ -83,11 +83,11 @@ fn documented_models_and_stock_catalogs_prepare_jobs_offline() {
 }
 
 #[test]
-fn family_sequences_have_documented_modes_head_width_and_initialization() {
+fn family_sequences_have_expected_modes_head_width_and_initialization() {
     let cases = [
-        ("QL-700", 200, 90, None, false),
+        ("QL-700", 200, 90, Some(1), false),
         ("QL-1050", 350, 162, Some(1), false),
-        ("QL-600", 200, 90, Some(1), false),
+        ("QL-600", 400, 90, Some(1), false),
         ("QL-800", 400, 90, Some(1), true),
         ("QL-1100", 350, 162, Some(1), true),
     ];
@@ -107,6 +107,63 @@ fn family_sequences_have_documented_modes_head_width_and_initialization() {
         let pin = if width == 90 { 311 } else { 355 };
         assert_eq!(row[pin / 8], 0x80 >> (pin % 8));
         assert_eq!(row.iter().map(|b| b.count_ones()).sum::<u32>(), 1);
+    }
+}
+
+#[test]
+fn ql650td_repeats_auto_cut_for_independent_pages() {
+    // The OEM 62X1 two-page capture repeats both controls. A 62X2 poster
+    // is one logical page and omits ESC i M on the continuation strip.
+    let printer = builder("QL-650TD", "62").build().unwrap();
+    let image = Image::from_rgb8(696, 800, vec![255; 696 * 800 * 3]).unwrap();
+    let job = printer
+        .prepare_pages(
+            &[image.clone(), image],
+            &PrintOptions {
+                cutting: Some(Cutting::AfterEachLabel),
+                ..PrintOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(job.page_ends().len(), 2);
+    let mut start = 0;
+    for (index, &end) in job.page_ends().iter().enumerate() {
+        let page = &job.payload()[start..end];
+        let info = command(page, b"\x1biz", 18);
+        assert_eq!(info[8], index as u8);
+        assert_eq!(&info[10..], b"\x1biK\x08\x1biM\x40");
+        assert_eq!(page.last(), Some(if index == 0 { &0x0c } else { &0x1a }));
+        start = end;
+    }
+}
+
+#[test]
+fn monochrome_headers_preserve_explicit_no_cut_on_every_page() {
+    for model in [
+        "QL-700",
+        "QL-600",
+        "QL-710W",
+        "QL-720NW",
+        "QL-800",
+        "QL-810W",
+        "QL-820NWB",
+    ] {
+        let printer = builder(model, "62").build().unwrap();
+        let options = PrintOptions {
+            cutting: Some(Cutting::None),
+            ..Default::default()
+        };
+        let job = printer
+            .prepare_pages(&[black(), black()], &options)
+            .unwrap();
+        let mut start = 0;
+        for &end in job.page_ends() {
+            let page = &job.payload()[start..end];
+            let control = b"\x1biM\x00\x1biK\x00\x1biM\x00\x1bid\x23\x00\x1biJ\x01M\x00";
+            assert!(page.windows(control.len()).any(|w| w == control), "{model}");
+            assert!(!page.windows(4).any(|w| w == b"\x1biM\x40"));
+            start = end;
+        }
     }
 }
 
@@ -221,16 +278,306 @@ fn fixed_stock_uses_print_dimensions_and_documented_feed_exception() {
         let job = printer.prepare(&black(), &PrintOptions::default()).unwrap();
         assert_eq!(
             command(job.payload(), b"\x1biz", 4),
-            &[0x8e, 0x0b, width, length]
+            &[
+                if stock == "d12" { 0x8e } else { 0x84 },
+                0x0b,
+                width,
+                length
+            ]
         );
         assert_eq!(command(job.payload(), b"\x1bid", 2), &[feed, 0]);
     }
 }
 
+// Independent documented input sizes with empirical wire offsets at 300 dpi.
+// V6 PDF pp. 7-12, QL-600/800/1100 PDFs pp. 17-24. Zero length denotes a roll.
+// Columns: id, width, length, 720-pin offset, 1296-pin offset (both wide families use 84 for 23x23).
+const COMMON_STOCK: &[(&str, usize, usize, usize, usize)] = &[
+    ("12", 106, 0, 29, 74),
+    ("29", 306, 0, 6, 50),
+    ("38", 413, 0, 12, 56),
+    ("50", 554, 0, 12, 56),
+    ("54", 590, 0, 0, 44),
+    ("62", 696, 0, 12, 56),
+    ("17x54", 165, 566, 0, 44),
+    ("17x87", 165, 956, 0, 44),
+    ("23x23", 236, 202, 42, 84),
+    ("29x90", 306, 991, 6, 50),
+    ("38x90", 413, 991, 12, 56),
+    ("39x48", 425, 495, 6, 50),
+    ("52x29", 578, 271, 0, 44),
+    ("62x29", 696, 271, 12, 56),
+    ("62x100", 696, 1109, 12, 56),
+    ("d12", 94, 94, 113, 156),
+    ("d24", 236, 236, 42, 85),
+    ("d58", 618, 618, 51, 94),
+];
+
+type StockCase = (&'static str, usize, usize, usize);
+
+fn manual_stock(family: &str, model: &str, head: usize) -> Vec<StockCase> {
+    let mut table: Vec<_> = COMMON_STOCK
+        .iter()
+        .map(|&(id, w, h, narrow, wide)| {
+            let pin = if head == 1296 { wide } else { narrow };
+            (id, w, h, pin)
+        })
+        .collect();
+    if head == 1296 {
+        table.extend([
+            ("102", 1164, 0, 56),
+            ("102x51", 1164, 526, 56),
+            ("102x152", 1164, 1660, 56),
+        ]);
+    }
+    if matches!(family, "R102" | "R101" | "R100") {
+        table.extend([
+            ("29x42", 306, 425, if head == 720 { 6 } else { 50 }),
+            ("60x86", 672, 954, if head == 720 { 24 } else { 68 }),
+        ]);
+    }
+    if family == "R101" {
+        table.extend([("54x29", 602, 271, 64), ("62red", 696, 0, 12)]);
+    }
+    if family == "R100" && model != "QL-1115NWB" {
+        table.extend([("103", 1200, 0, 38), ("103x164", 1200, 1822, 38)]);
+    }
+    table
+}
+
+fn check_stock(
+    model: &str,
+    (stock, width, length, offset): StockCase,
+    head: usize,
+    roll_limit: usize,
+    high_res: bool,
+) {
+    let driver = BrotherQlRasterDriver;
+    let printer = builder(model, stock).build().unwrap();
+    for scale in 1..=if high_res && stock != "62red" { 2 } else { 1 } {
+        let resolution = Resolution {
+            horizontal_dpi: NonZeroU16::new(300).unwrap(),
+            vertical_dpi: NonZeroU16::new(300 * scale as u16).unwrap(),
+        };
+        let geometry = driver
+            .media_geometry(model, &stock.into(), resolution)
+            .unwrap();
+        assert_eq!(usize::from(geometry.width_dots), width, "{model} {stock}");
+        assert_eq!(
+            geometry.length_dots,
+            (length != 0).then_some((if stock == "29x42" { 426 } else { length } * scale) as u32),
+            "{model} {stock}"
+        );
+        assert_eq!(
+            usize::from(geometry.leading_unused_head_dots),
+            offset,
+            "{model} {stock}"
+        );
+        let options = PrintOptions {
+            resolution: Some(resolution),
+            ..Default::default()
+        };
+        // Exercise the two roll limits separately to keep allocations small.
+        let check = |w: usize, h: usize| {
+            let mut pixels = vec![255; w * h * 3];
+            pixels[..3].fill(0);
+            pixels[(w * h - 1) * 3..].fill(0);
+            let image = Image::from_rgb8(w as u32, h as u32, pixels).unwrap();
+            let job = printer.prepare(&image, &options).unwrap();
+            let leading = match stock {
+                "29x42" => scale,
+                "d12"
+                    if matches!(
+                        model,
+                        "QL-550"
+                            | "QL-700"
+                            | "QL-600"
+                            | "QL-710W"
+                            | "QL-720NW"
+                            | "QL-800"
+                            | "QL-810W"
+                            | "QL-820NWB"
+                    ) =>
+                {
+                    35 * scale
+                }
+                _ => 0,
+            };
+            let total = match stock {
+                "29x42" => 427 * scale,
+                "60x86" => h.max(944 * scale),
+                "d12" => 94 * scale + leading,
+                _ => h,
+            };
+            assert_eq!(
+                command(job.payload(), b"\x1biz", 10)[4..8],
+                (total as u32).to_le_bytes(),
+                "{model} {stock}"
+            );
+            let bytes = head / 8;
+            let color = stock == "62red";
+            let header = if color {
+                [b'w', 1, 90]
+            } else {
+                [b'g', 0, bytes as u8]
+            };
+            let stride = (bytes + 3) * if color { 2 } else { 1 };
+            let rows = command(job.payload(), &header, stride * total - 3);
+            for n in (0..leading).chain(leading + h..total) {
+                assert!(rows[n * stride..n * stride + bytes].iter().all(|&b| b == 0));
+            }
+            let rows = &rows[leading * stride..];
+            for (y, pin) in [(0, offset + width - 1), (h - 1, offset + width - w)] {
+                let mut expected = vec![0; bytes];
+                expected[pin / 8] = 0x80 >> (pin % 8);
+                assert_eq!(
+                    &rows[y * stride..y * stride + bytes],
+                    expected,
+                    "{model} {stock}"
+                );
+            }
+        };
+        let height = if length == 0 { roll_limit } else { length };
+        if length == 0 {
+            check(width, 400 * scale);
+            check(1, height * scale);
+        } else {
+            check(width, height * scale);
+        }
+        if stock == "60x86" {
+            check(width, 900 * scale);
+        }
+        // Narrower OEM inputs keep their original physical pin coordinates.
+        match stock {
+            "54x29" => check(596, 271 * scale),
+            "102" => check(1146, 1000 * scale),
+            "d12" if model == "QL-800" => check(94, 70 * scale),
+            _ => {}
+        }
+        let limit = if stock == "29x42" {
+            check(width, 426 * scale);
+            426
+        } else {
+            height
+        };
+        for (w, h) in [(width + 1, 1), (1, limit * scale + 1)] {
+            let oversized = Image::from_rgb8(w as u32, h as u32, vec![0; w * h * 3]).unwrap();
+            assert!(
+                matches!(
+                    printer.prepare(&oversized, &options),
+                    Err(Error::InvalidConfiguration(_))
+                ),
+                "{model} {stock}"
+            );
+        }
+    }
+}
+
 #[test]
-fn ql600_family_accepts_oem_die_cut_rasters_without_inserting_blank_rows() {
+fn documented_printable_edges_survive_wire_order_and_feed() {
+    for (family, models, head, roll_limit, high_res) in [
+        (
+            "V6",
+            &["QL-500", "QL-550", "QL-560", "QL-650TD"][..],
+            720,
+            11811,
+            false,
+        ),
+        ("V6", &["QL-570", "QL-580N", "QL-700"], 720, 11811, true),
+        ("V6", &["QL-1050", "QL-1060N"], 1296, 35433, false),
+        ("R102", &["QL-600", "QL-710W", "QL-720NW"], 720, 11811, true),
+        (
+            "R101",
+            &["QL-800", "QL-810W", "QL-820NWB"],
+            720,
+            11811,
+            true,
+        ),
+        (
+            "R100",
+            &["QL-1100", "QL-1110NWB", "QL-1115NWB"],
+            1296,
+            35434,
+            false,
+        ),
+    ] {
+        for &model in models {
+            let table = manual_stock(family, model, head);
+            let driver = BrotherQlRasterDriver;
+            let profile = driver.models().iter().find(|p| p.id == model).unwrap();
+            let catalog = driver.compatible_media(profile);
+            assert_eq!(catalog.len(), table.len(), "{model}");
+            for case @ (stock, width, _, offset) in table {
+                assert!(
+                    catalog.iter().any(|m| m.spec == stock.into()),
+                    "{model} {stock}"
+                );
+                assert!(offset + width <= head);
+                check_stock(model, case, head, roll_limit, high_res);
+            }
+        }
+    }
+}
+
+#[test]
+fn short_images_have_fixed_leading_rows_and_trailing_blanks() {
+    // One mark on the first row and two on the last detect shifts and reversal.
+    let mut pixels = vec![255; 2 * 3 * 3];
+    pixels[..3].fill(0);
+    pixels[12..].fill(0);
+    let image = Image::from_rgb8(2, 3, pixels).unwrap();
+    for (model, stock, leading, total, bytes) in [
+        ("QL-550", "d12", 35, 129, 90),
+        ("QL-700", "d12", 35, 129, 90),
+        ("QL-600", "d12", 35, 129, 90),
+        ("QL-800", "d12", 35, 129, 90),
+        ("QL-1100", "d12", 0, 94, 162),
+        ("QL-600", "29x42", 1, 427, 90),
+        ("QL-800", "29x42", 1, 427, 90),
+        ("QL-1100", "29x42", 1, 427, 162),
+        ("QL-600", "60x86", 0, 944, 90),
+        ("QL-800", "60x86", 0, 944, 90),
+        ("QL-1100", "60x86", 0, 944, 162),
+    ] {
+        let printer = builder(model, stock).build().unwrap();
+        for &resolution in &printer.capabilities().resolutions {
+            let scale = usize::from(resolution.vertical_dpi.get() / 300);
+            let options = PrintOptions {
+                resolution: Some(resolution),
+                ..Default::default()
+            };
+            let job = printer.prepare(&image, &options).unwrap();
+            let rows = total * scale;
+            assert_eq!(
+                command(job.payload(), b"\x1biz", 10)[4..8],
+                (rows as u32).to_le_bytes()
+            );
+            let raster = command(
+                job.payload(),
+                &[b'g', 0, bytes as u8],
+                rows * (bytes + 3) - 3,
+            );
+            let marks: Vec<_> = raster
+                .chunks(bytes + 3)
+                .enumerate()
+                .filter_map(|(y, row)| {
+                    let count: u32 = row[..bytes].iter().map(|b| b.count_ones()).sum();
+                    (count != 0).then_some((y, count))
+                })
+                .collect();
+            assert_eq!(
+                marks,
+                [(leading * scale, 1), (leading * scale + 2, 2)],
+                "{model} {stock}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ql600_family_preserves_60x86_input_without_inserting_blank_rows() {
     for model in ["QL-600", "QL-710W", "QL-720NW"] {
-        for (stock, rows) in [("29x42", 426_u32), ("60x86", 944), ("60x86", 954)] {
+        for (stock, rows) in [("60x86", 944_u32), ("60x86", 954)] {
             let printer = builder(model, stock).build().unwrap();
             let image = Image::from_rgb8(1, rows, vec![0; rows as usize * 3]).unwrap();
             let job = printer.prepare(&image, &PrintOptions::default()).unwrap();
