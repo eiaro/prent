@@ -100,18 +100,21 @@ def decode(
         start = prefix["command_offset"]
         length = prefix["length"]
         zeros = prefix["leading_zeros"]
-        require(start == zeros and not any(data[:start]), "invalid job identifier preamble")
+        end = start + 132
         require(
-            data[start : start + 3] == b"\x1biU"
+            0 <= zeros <= start
+            and end <= length
+            and not any(data[:zeros])
+            and data[zeros : zeros + 1] != b"\x00"
+            and data[start : start + 3] == b"\x1biU"
             and data[length : length + 2] == b"\x1b@"
             and sha256(data[:length]).hexdigest() == prefix["sha256"],
             "job identifier does not match metadata digest",
         )
-        # The optional job ID occupies 132 bytes; preserve the invalidate
-        # run even when the queue places it after the identifier.
-        require(length == 132 + (350 if model in WIDE else 200), "unexpected job ID length")
-        require(not any(data[start + 132 : length]), "nonzero job ID padding")
-        data = data[:start] + data[start + 132 :]
+        # Remove only ESC i U and its payload. The invalidate run and any
+        # pre-initialization mode command remain in the first page header
+        # for byte comparison against this model's actual Prent sequence.
+        data = data[:start] + data[end:]
 
     while pos < len(data):
         code = take(1)[0]
@@ -395,13 +398,13 @@ def compare_page(
         leading = len(oem.rows) - len(rust.rows)
         require(
             len(oem.rows) == 1109
-            and leading > 0
+            and leading in (109, 309)
             and oem.rows == [bytes(len(rust.rows[0]))] * leading + rust.rows,
             f"legacy layout does not preserve pixels: {describe_raster(oem, rust)}",
         )
         differences.add(
-            f"OEM fixes the roll at 1109 rows, inserts {leading} leading blanks and ignores "
-            "the requested 3 mm margin. The same layout clips taller inputs. "
+            f"The captured 1109-row roll layout has {leading} leading blanks and zero feed "
+            "despite the requested 3 mm margin. The same layout clips taller inputs. "
             f"Prent sends 35 dots of margin at each end. Commanded leading placement differs "
             f"by {leading - 35} dots and trailing placement by 35 dots."
         )

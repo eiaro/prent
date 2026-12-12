@@ -385,8 +385,7 @@ fn check_stock(
             let image = Image::from_rgb8(w as u32, h as u32, pixels).unwrap();
             let job = printer.prepare(&image, &options).unwrap();
             let leading = match stock {
-                "29x42" => 427 * scale - h,
-                "60x86" => (944usize * scale).saturating_sub(h),
+                "29x42" => scale,
                 "d12"
                     if matches!(
                         model,
@@ -400,13 +399,19 @@ fn check_stock(
                             | "QL-820NWB"
                     ) =>
                 {
-                    129 * scale - h
+                    35 * scale
                 }
                 _ => 0,
             };
+            let total = match stock {
+                "29x42" => 427 * scale,
+                "60x86" => h.max(944 * scale),
+                "d12" => 94 * scale + leading,
+                _ => h,
+            };
             assert_eq!(
                 command(job.payload(), b"\x1biz", 10)[4..8],
-                ((h + leading) as u32).to_le_bytes(),
+                (total as u32).to_le_bytes(),
                 "{model} {stock}"
             );
             let bytes = head / 8;
@@ -417,8 +422,8 @@ fn check_stock(
                 [b'g', 0, bytes as u8]
             };
             let stride = (bytes + 3) * if color { 2 } else { 1 };
-            let rows = command(job.payload(), &header, stride * (h + leading) - 3);
-            for n in 0..leading {
+            let rows = command(job.payload(), &header, stride * total - 3);
+            for n in (0..leading).chain(leading + h..total) {
                 assert!(rows[n * stride..n * stride + bytes].iter().all(|&b| b == 0));
             }
             let rows = &rows[leading * stride..];
@@ -510,6 +515,61 @@ fn documented_printable_edges_survive_wire_order_and_feed() {
                 assert!(offset + width <= head);
                 check_stock(model, case, head, roll_limit, high_res);
             }
+        }
+    }
+}
+
+#[test]
+fn short_images_have_fixed_leading_rows_and_trailing_blanks() {
+    // One mark on the first row and two on the last detect shifts and reversal.
+    let mut pixels = vec![255; 2 * 3 * 3];
+    pixels[..3].fill(0);
+    pixels[12..].fill(0);
+    let image = Image::from_rgb8(2, 3, pixels).unwrap();
+    for (model, stock, leading, total, bytes) in [
+        ("QL-550", "d12", 35, 129, 90),
+        ("QL-700", "d12", 35, 129, 90),
+        ("QL-600", "d12", 35, 129, 90),
+        ("QL-800", "d12", 35, 129, 90),
+        ("QL-1100", "d12", 0, 94, 162),
+        ("QL-600", "29x42", 1, 427, 90),
+        ("QL-800", "29x42", 1, 427, 90),
+        ("QL-1100", "29x42", 1, 427, 162),
+        ("QL-600", "60x86", 0, 944, 90),
+        ("QL-800", "60x86", 0, 944, 90),
+        ("QL-1100", "60x86", 0, 944, 162),
+    ] {
+        let printer = builder(model, stock).build().unwrap();
+        for &resolution in &printer.capabilities().resolutions {
+            let scale = usize::from(resolution.vertical_dpi.get() / 300);
+            let options = PrintOptions {
+                resolution: Some(resolution),
+                ..Default::default()
+            };
+            let job = printer.prepare(&image, &options).unwrap();
+            let rows = total * scale;
+            assert_eq!(
+                command(job.payload(), b"\x1biz", 10)[4..8],
+                (rows as u32).to_le_bytes()
+            );
+            let raster = command(
+                job.payload(),
+                &[b'g', 0, bytes as u8],
+                rows * (bytes + 3) - 3,
+            );
+            let marks: Vec<_> = raster
+                .chunks(bytes + 3)
+                .enumerate()
+                .filter_map(|(y, row)| {
+                    let count: u32 = row[..bytes].iter().map(|b| b.count_ones()).sum();
+                    (count != 0).then_some((y, count))
+                })
+                .collect();
+            assert_eq!(
+                marks,
+                [(leading * scale, 1), (leading * scale + 2, 2)],
+                "{model} {stock}"
+            );
         }
     }
 }

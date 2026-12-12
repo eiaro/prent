@@ -123,6 +123,11 @@ driver listens for late errors for up to 200 milliseconds.
   `file:///dev/usb/lp0` with appropriate permissions. Windows Print Spooler
   support is outside the MVP.
 
+For most Brother QL die-cut jobs, the OEM-compatible `0x84` flag checks
+width only. It disables both media-type and length checking. On raw TCP or
+unmonitored Linux usblp connections, check the loaded stock before sending.
+A same-width roll of the wrong type or length may be accepted.
+
 ## Migration from v0.1.0
 
 The top-level `Printer`, model and media queries, `prepare()`, `print(job)`,

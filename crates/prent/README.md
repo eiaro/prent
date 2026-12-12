@@ -24,8 +24,9 @@ std::fs::write("PRENT.bin", job.payload())?;
 
 Use `prepare_pages` to encode separate images in page order. Copies repeat the
 page sequence. RGB8 input is in logical page order and RGBA8 is composited onto
-white. Width or height beyond the printable area is rejected. Short images receive trailing blank rows where needed, except for the
-leading padding described below. Query
+white. Width or height beyond the printable area is rejected. Each image
+starts immediately after any fixed leading rows. Blank rows needed to
+reach the minimum raster length follow the image. Query
 `BrotherQlRasterDriver::media_geometry` for raster dimensions and offsets. A
 second printer configuration can submit the job with the same registered driver
 instance, model and resolved media.
@@ -63,14 +64,16 @@ Pin zero is the first wire bit. Logical x increases toward lower pins.
 | `102` | 1164 wide, offset 56 | All five wide queues preserve 1164 columns at pin 56 and 1146 at pin 74. Both start at logical origin 1219. |
 | `54x29` | 602 x 271, offset 59 | All three QL-800 queues place 602 columns at pin 64 and 596 at 70. Prent keeps origin 665 for both. |
 | `23x23` | 236 x 202, offset 84 on V6 wide, 85 on QL-1100 | All five wide queues use pin 84. Keep that alignment. |
-| `29x42` | 306 x 425 | The OEM accepts 426 rows. Prent retains that input limit and sends 427 rows with leading blanks. A 425-row input has two blanks, a 426-row input has one. |
-| `60x86` | 672 x 954 | All nine queues discard ten marked rows at full height. Prent preserves them. Shorter inputs end at row 944 with leading padding. Inputs from 945 through 954 use their supplied length. |
-| `d12` | 94 x 94 | QL-550, QL-700 and the QL-600/800 families send 129 rows with leading blanks and zero feed. The extra 35 rows are outside the printable limit. Other captured models send 94 rows. QL-500/560 retain V6's 35-dot feed. |
+| `29x42` | 306 x 425 | Prent accepts up to 426 rows and sends 427. One fixed blank row precedes the image. A 425-row input also has one trailing blank. |
+| `60x86` | 672 x 954 | The nine captured layouts clipped ten marked rows at full height. Prent starts at row zero and pads inputs shorter than 944 rows at the end. Physical printing beyond 944 rows remains unverified. |
+| `d12` | 94 x 94 | QL-550, QL-700 and the QL-600/800 families send 35 fixed leading blanks within a 129-row raster and zero feed. Other captured models send 94 rows without leading blanks. QL-500/560 retain V6's 35-dot feed. |
 
-The `29x42` 425-row probes and `60x86` 900-row probes used QL-600,
-QL-800 and QL-1100, one per family. The short-input tests use the lab's
-bottom-aligned PostScript placement. The public boundary tests cover every
-catalog entry independently, including the derived 600 dpi feed lengths.
+The lab's PostScript generator anchored short images to the bottom of the
+test page. For example, it placed a 900-row image 44 rows into the
+944-row `60x86` area. Those 44 rows came from the test page, not a printer
+protocol offset. Prent places the 44 blank rows after the image. At 600 dpi
+along the feed, fixed offsets and raster lengths double. Source pixels are
+never scaled. The public boundary tests cover every catalog entry.
 The corpus does not establish 600 dpi output, two-color encoding or maximum
 continuous lengths. No physical placement is inferred from a capture.
 
@@ -201,14 +204,16 @@ checks the OEM source pixels and verifies rejection by Prent.
 - The manuals define type, width and length validity bits. All captured
   queues select width only for die-cuts except `d12`. Prent follows this
   because nominal lengths can differ from sensor values. Monitored
-  preflight checks actual stock separately. On unmonitored connections,
-  width alone cannot detect a wrong length.
+  preflight checks actual stock separately. The OEM-compatible `0x84`
+  flag disables both media-type and length checking. On raw TCP and
+  unmonitored Linux usblp connections, a same-width roll of the wrong
+  type or length may therefore print without a media mismatch error.
 - QL-800 queues disable automatic notifications and QL-1100 queues omit
   the command. Their manuals say the setting persists until power-off.
   Prent enables notifications explicitly to observe completion even after
   another host disabled them.
-- QL-550/570/580N/650TD roll jobs send zero feed and bottom-align into
-  1109 rows regardless of requested length. A QL-550 probe lost 91 of
+- QL-550/570/580N/650TD roll captures have zero feed and a fixed
+  1109-row raster with bottom-aligned PostScript input. A QL-550 probe lost 91 of
   1200 rows. A 10 mm margin probe on each model lost 82 of 800 rows.
   Prent uses the requested length and manual feed instead of clipping or
   adding a fixed-length blank region. This changes placement.

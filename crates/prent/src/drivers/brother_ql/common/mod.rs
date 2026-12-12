@@ -85,8 +85,8 @@ pub(super) struct Stock {
     pub min_rows: u16,
     pub columns: u16,
     pub rows: u16,
-    /// Place blank padding before the input, as in the corresponding OEM layouts.
-    pub pad_before: bool,
+    /// Fixed blank rows before the image at 300 dpi, included in min_rows.
+    pub leading_rows: u16,
     /// Leading unused pins in byte order.
     pub offset: u16,
     pub round: bool,
@@ -109,7 +109,7 @@ impl Stock {
             wire_width: width,
             status_length: length,
             min_rows: rows,
-            pad_before: false,
+            leading_rows: 0,
             columns,
             rows,
             offset,
@@ -118,24 +118,22 @@ impl Stock {
         }
     }
 
-    // The manuals allow 425 rows. The OEM page accepts 426 and transmits
-    // 427, bottom-aligned (one blank before 426, two before 425).
+    // The manual specifies 425 printable rows. The OEM accepts 426 and
+    // transmits one fixed blank row before the printable area.
     pub const fn label_29x42(offset: u16) -> Self {
         Self {
             min_rows: 427,
-            pad_before: true,
+            leading_rows: 1,
             ..Self::new("29x42", 29, 42, 306, 426, offset)
         }
     }
 
-    // A 900-row image starts at row 44 in all three OEM families.
     // The queues clip the first ten rows at 954. Keep the full manual
     // limit and grow the raster beyond 944 rather than lose input.
     pub const fn label_60x86(offset: u16, status_length: u8) -> Self {
         Self {
             status_length,
             min_rows: 944,
-            pad_before: true,
             ..Self::new("60x86", 60, 86, 672, 954, offset)
         }
     }
@@ -216,7 +214,7 @@ pub(super) const WIDE_EXTRA: [Stock; 3] = [
 pub(super) fn pad_small_round(stocks: &mut [Stock]) {
     if let Some(stock) = stocks.iter_mut().find(|stock| stock.id == "d12") {
         stock.min_rows = 129;
-        stock.pad_before = true;
+        stock.leading_rows = 35;
     }
 }
 
@@ -232,6 +230,7 @@ pub(super) trait Family: Sync {
 pub(super) struct Page {
     pub stock: Stock,
     pub rows: u32,
+    pub leading_rows: u32,
     pub later: bool,
     pub quality: bool,
     pub margin: u16,

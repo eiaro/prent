@@ -9,12 +9,16 @@ and [Semantic Versioning](https://semver.org/).
 
 - Accept 1164 columns on 102 mm rolls, 602 on 54 x 29 mm labels and
   954 rows on 60 x 86 mm labels. Preserve the OEM horizontal origins.
-- Match model-specific OEM leading padding on 12 mm round and 29 x 42 mm
-  labels. Align short 60 x 86 mm inputs to the end of the OEM raster.
+- Place short images immediately after fixed protocol padding and append
+  remaining blanks. At 300 dpi the affected 12 mm round labels have 35
+  leading rows, 29 x 42 mm labels have one and 60 x 86 mm labels have none.
+  Bottom alignment in supplemental captures came from the PostScript test
+  page. Physical printing beyond 944 rows on 60 x 86 mm stock is unverified.
 - Correct Brother QL initialization, page controls and media validity flags.
   Monitored submission still checks the loaded stock and requests completion
-  notifications. On unmonitored connections most die-cuts now request only
-  printer-side width checking, as in the OEM streams.
+  notifications. For most die-cuts, `0x84` disables media-type and length
+  checking. Raw TCP and unmonitored usblp jobs may accept incorrect stock
+  of the same width.
 - Separate binary matches from equivalent encodings, intentional deviations,
   unresolved comparisons, non-comparable layouts and unsupported jobs in the
   offline OEM report.

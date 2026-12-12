@@ -52,6 +52,7 @@ pub(in crate::drivers::brother_ql) fn encode(
     let mut page = Page {
         stock,
         rows: 0,
+        leading_rows: u32::from(stock.leading_rows) * scale,
         later: false,
         quality: options.quality == Some(PrintQuality::Quality),
         margin,
@@ -102,15 +103,13 @@ fn raster(page: &Page, profile: &Profile, image: &Image, threshold: u16, out: &m
     let head_bytes = usize::from(profile.head_bytes);
     let mut planes = [[0; 162]; 2];
     let mut compressed = Vec::with_capacity(head_bytes + 2);
-    let leading = if page.stock.pad_before {
-        page.rows - height
-    } else {
-        0
-    };
     for row_index in 0..page.rows {
         planes[0].fill(0);
         planes[1].fill(0);
-        if let Some(y) = row_index.checked_sub(leading).filter(|&y| y < height) {
+        if let Some(y) = row_index
+            .checked_sub(page.leading_rows)
+            .filter(|&y| y < height)
+        {
             let start = y as usize * stride;
             for (x, p) in image.rgb8()[start..start + stride]
                 .as_chunks::<3>()
