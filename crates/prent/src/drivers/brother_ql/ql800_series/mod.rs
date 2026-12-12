@@ -46,10 +46,13 @@ impl Family for Ql800 {
 
     fn stocks(&self, _: &Profile) -> Vec<Stock> {
         let mut stocks = NARROW.to_vec();
+        common::pad_small_round(&mut stocks);
         stocks.extend([
-            Stock::new("29x42", 29, 42, 306, 426, 6),
-            Stock::new("54x29", 54, 29, 596, 271, 70),
-            Stock::new("60x86", 60, 86, 672, 944, 24),
+            Stock::label_29x42(6),
+            // The 602-column lab job starts at pin 64, preserving pin
+            // 70 for 596 columns. The manual's symmetric 59 shifts both.
+            Stock::new("54x29", 54, 29, 602, 271, 64),
+            Stock::label_60x86(24, 86),
             // DK-22251 is the 62 mm black/red roll; see the media reference.
             Stock {
                 two_color: true,
@@ -64,9 +67,15 @@ impl Family for Ql800 {
     }
 
     fn header(&self, profile: &Profile, page: &Page, out: &mut Vec<u8>) {
-        common::command(out, b'a', 1);
-        common::command(out, b'!', 0);
-        page.info(out);
+        if !page.later || page.two_color {
+            common::command(out, b'a', 1);
+            common::command(out, b'!', 0);
+        }
+        if !page.two_color {
+            page.monochrome_header(profile, out);
+            return;
+        }
+        page.info(profile, out);
         page.automatic_cut(out);
         page.interval(out);
         page.expansion(out);

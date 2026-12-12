@@ -7,9 +7,7 @@ printer device files.
 
 ## Install
 
-The examples apply to Prent 0.2.0 built from this checkout. The
-published [v0.1.0 package](https://pypi.org/project/prent/0.1.0/) is the earlier
-Python implementation.
+The examples apply to Prent 0.2.1 built from this checkout.
 
 Build with Rust 1.95 or later and CPython 3.11 or later:
 
@@ -139,8 +137,9 @@ from native status records and typed errors.
 
 ## Verification
 
-The OEM conformance run covers 562 Brother references with zero unexplained
-raster mismatches. Twelve OEM-only media combinations were checked separately
+The OEM comparison covers 562 Brother references. It reports 18 QL-650TD
+poster layouts separately because the driver treats their strips as one
+logical page. Twelve OEM-only media combinations are checked separately
 because the Rust driver does not generate jobs for them. QL-500 and QL-560
 have manual-based coverage. USB, discovery, and transport contracts are
 exercised in automated tests. See the historical

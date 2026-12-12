@@ -5,6 +5,20 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1]
+
+- Accept 1164 columns on 102 mm rolls, 602 on 54 x 29 mm labels and
+  954 rows on 60 x 86 mm labels. Preserve the OEM horizontal origins.
+- Match model-specific OEM leading padding on 12 mm round and 29 x 42 mm
+  labels. Align short 60 x 86 mm inputs to the end of the OEM raster.
+- Correct Brother QL initialization, page controls and media validity flags.
+  Monitored submission still checks the loaded stock and requests completion
+  notifications. On unmonitored connections most die-cuts now request only
+  printer-side width checking, as in the OEM streams.
+- Separate binary matches from equivalent encodings, intentional deviations,
+  unresolved comparisons, non-comparable layouts and unsupported jobs in the
+  offline OEM report.
+
 ## [0.2.0]
 
 - Support all 18 documented Brother QL models through the Rust core.
@@ -44,6 +58,7 @@ and [Semantic Versioning](https://semver.org/).
 - Two-colour printing, higher-resolution raster modes, and printer discovery
   are outside this release.
 
-[Unreleased]: https://github.com/eiaro/prent/compare/v0.2.0...main
+[Unreleased]: https://github.com/eiaro/prent/compare/v0.2.1...main
+[0.2.1]: https://github.com/eiaro/prent/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/eiaro/prent/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eiaro/prent/releases/tag/v0.1.0

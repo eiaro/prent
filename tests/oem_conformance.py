@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -50,6 +50,7 @@ def unpack(data: bytes, width: int) -> bytes:
 
 @dataclass
 class Page:
+    header: bytes
     media: tuple[int, ...]
     index: int
     feed: int
@@ -68,6 +69,8 @@ def decode(
 ) -> tuple[list[Page], bool, bool]:
     """Decode only the monochrome raster command subset used in this corpus."""
     pos = 0
+    header_start = 0
+    header = b""
     width = 162 if model in WIDE else 90
     pages: list[Page] = []
     rows: list[bytes] = []
@@ -104,7 +107,11 @@ def decode(
             and sha256(data[:length]).hexdigest() == prefix["sha256"],
             "job identifier does not match metadata digest",
         )
-        pos = length
+        # The optional job ID occupies 132 bytes; preserve the invalidate
+        # run even when the queue places it after the identifier.
+        require(length == 132 + (350 if model in WIDE else 200), "unexpected job ID length")
+        require(not any(data[start + 132 : length]), "nonzero job ID padding")
+        data = data[:start] + data[start + 132 :]
 
     while pos < len(data):
         code = take(1)[0]
@@ -150,6 +157,8 @@ def decode(
             compression = take(1)[0]
             require(compression in (0, 2), "unknown compression")
         elif code in (ord("g"), ord("Z")):
+            if not rows:
+                header = data[header_start : pos - 1]
             require(info is not None and feed_seen, "raster without complete header")
             if code == ord("Z"):
                 require(compression == 2, "zero raster without PackBits")
@@ -174,6 +183,7 @@ def decode(
             )
             pages.append(
                 Page(
+                    header,
                     tuple(info[:4]),
                     info[8],
                     modes[ord("d")],
@@ -187,6 +197,7 @@ def decode(
                     code,
                 )
             )
+            header_start = pos
             info, rows, feed_seen = None, [], False
         else:
             raise ValueError(f"unknown opcode 0x{code:02x} at byte {pos - 1}")
@@ -234,8 +245,14 @@ def settings(meta: dict[str, Any]) -> list[str]:
     )
     interval = options.get("BrCutLabel", "1" if options.get("BrAutoTapeCut") == "ON" else "0")
     cut_end = str(int(options.get("BrCutAtEnd", options.get("BrAutoTapeCut", "OFF")) == "ON"))
-    compression = "2" if options.get("BrCompress") == "ON" else "default"
-    margin = "default" if options["BrMargin"] == "3" else str(int(options["BrMargin"]) * 1000)
+    compression = {None: "default", "ON": "2", "OFF": "0"}[options.get("BrCompress")]
+    # BrMargin applies to continuous rolls only. Pass even the 3 mm setting
+    # explicitly so changing a Prent default cannot change the operation.
+    margin = (
+        str(int(options["BrMargin"]) * 1000)
+        if meta["ppd_geometry"]["kind"] == "continuous"
+        else "default"
+    )
     quality = {"BrSpeed": "speed", "BrQuality": "quality"}[options["BrPriority"]]
     return [
         str(meta["requested_copies"]),
@@ -290,79 +307,107 @@ def compare_page(
     oem: Page,
     rust: Page,
     model: str,
-    media: str,
     reference_media: str,
     profile: str,
     number: int,
     images: list[Image.Image],
     differences: set[str],
 ) -> bool:
-    """Check the page and return whether the OEM retained all printable marks."""
-    flags, *stock = oem.media
-    rust_flags, *rust_stock = rust.media
-    require(stock == rust_stock, f"media OEM {stock}, Rust {rust_stock}")
-    if flags != rust_flags:
-        require(
-            (flags, rust_flags) == (0x84, 0x8E) and stock[0] == 0x0B,
-            f"print information flags OEM {flags:#x}, Rust {rust_flags:#x}",
-        )
-        differences.add(
-            "OEM enables width checking only; Prent also checks die-cut type and length."
-        )
+    """Check controls and placement and return whether all marks survived."""
+    require(oem.media == rust.media, "print information flags or stock differ")
+    require(oem.compression == rust.compression, "compression selection differs")
     require(
         oem.index == rust.index and oem.mode == rust.mode and oem.expanded == rust.expanded,
         "page index, command mode, resolution, color, or cut-at-end mismatch",
     )
-    if oem.notification != rust.notification:
-        require(
-            model in QL800 and (oem.notification, rust.notification) == (1, 0),
-            "unexpected automatic notification mode",
-        )
+    # Preserve every control byte, including repeated commands and ordering.
+    # Each allowed edit below requires independent evidence of its purpose.
+    header = oem.header
+    if model in QL800 | QL1100:
+        if model in QL800 and number == 0:
+            require(oem.notification == 1, "unexpected OEM notification mode")
+            header = header.replace(b"\x1bi!\x01", b"\x1bi!\x00", 1)
+        elif model in QL1100:
+            header = header.replace(b"\x1bia\x01", b"\x1bia\x01\x1bi!\x00", 1)
+        require(rust.notification == 0, "completion notifications disabled")
         differences.add(
-            "OEM disables automatic status notifications; Prent enables them for job status."
+            "Prent explicitly enables persistent status notifications for monitored completion."
         )
-    if oem.auto_cut != rust.auto_cut:
+    if profile == "no-cut":
+        require(not rust.auto_cut and not rust.expanded & 8, "Prent violates no-cut")
+        if model in QL600 | {"QL-820NWB"}:
+            require(oem.auto_cut and oem.interval == 0, "unexpected OEM no-cut sequence")
+            header = header.replace(b"\x1biA\x00\x1biM\x40", b"\x1biM\x00", 1)
+            differences.add("OEM re-enables automatic cutting despite the no-cut request.")
+        elif model in QL1100:
+            require(not oem.auto_cut and oem.interval == 0, "unexpected cut interval")
+            header = header.replace(b"\x1biA\x00", b"", 1)
+            differences.add("Omit zero cut interval while automatic cutting is disabled.")
+    else:
+        require((oem.auto_cut, oem.interval) == (rust.auto_cut, rust.interval), "cutting differs")
+    if len(oem.rows) != len(rust.rows):
+        header = header.replace(
+            b"\x1biz" + bytes(oem.media) + len(oem.rows).to_bytes(4, "little"),
+            b"\x1biz" + bytes(oem.media) + len(rust.rows).to_bytes(4, "little"),
+            1,
+        )
+    legacy_roll = model in LEGACY and oem.media[1] == 0x0A and (oem.feed, rust.feed) == (0, 35)
+    if legacy_roll:
+        header = header.replace(b"\x1bid\x00\x00", b"\x1bid\x23\x00", 1)
+    poster_continuation = (
+        number > 0 and bool(re.fullmatch(r"\d+X[234]", reference_media)) and model != "QL-550"
+    )
+    if poster_continuation and model == "QL-650TD":
+        # Separate operations. Validate both complete continuation headers
+        # independently; do not infer cutter persistence from the last ESC i M.
+        info = b"\x1biz" + bytes(rust.media) + len(rust.rows).to_bytes(4, "little") + b"\x01\x00"
+        common = info + b"\x1biK\x08"
+        tail = b"\x1bid\x23\x00M\x00"
+        require(legacy_roll and header == common + tail, "unexpected OEM poster controls")
         require(
-            profile == "no-cut"
-            and model in QL600 | {"QL-820NWB"}
-            and (oem.auto_cut, oem.interval, rust.auto_cut, rust.expanded & 8)
-            == (True, 0, False, 0),
-            "unexpected auto-cut mismatch",
+            rust.header == common + b"\x1biM\x40" + tail, "unexpected independent page controls"
         )
-        differences.add("OEM re-enables auto-cut with interval zero; Prent explicitly disables it.")
-    elif rust.auto_cut:
-        require(
-            oem.interval == rust.interval, f"cut interval OEM {oem.interval}, Rust {rust.interval}"
-        )
-
-    if model in LEGACY and stock[0] == 0x0A and (oem.feed, rust.feed) == (0, 35):
+    else:
+        if poster_continuation:
+            # V6 PDF p.21, QL-600 pp.37-38, QL-800 pp.38-39. Interval
+            # one cannot accumulate a partial count. Both reset and carry
+            # give the same expansion bits. Never apply this to other modes.
+            require(
+                model in QL600 | QL800 | {"QL-570", "QL-580N", "QL-700"}
+                and oem.auto_cut
+                and oem.interval == 1
+                and oem.expanded == 8,
+                "omitted non-default poster controls",
+            )
+            if model in LEGACY:
+                short, full = b"\x1biM\x40", b"\x1biK\x08\x1biA\x01\x1biM\x40"
+            else:
+                short, full = b"\x1biM\x40\x1biM\x40", b"\x1biM\x40\x1biK\x08\x1biA\x01\x1biM\x40"
+            require(header.count(short) == 1, "unexpected poster continuation controls")
+            header = header.replace(short, full, 1)
+            differences.add(
+                "Auto-cut is explicitly on for every strip. The omitted interval "
+                "and expansion equal both the preceding and default settings "
+                "(every label, cut at end, 300 dpi, monochrome)."
+            )
+        require(header == rust.header, "unaccounted control bytes or command order")
+    if legacy_roll:
         leading = len(oem.rows) - len(rust.rows)
         require(
             len(oem.rows) == 1109
-            and leading in (109, 309)
+            and leading > 0
             and oem.rows == [bytes(len(rust.rows[0]))] * leading + rust.rows,
             f"legacy layout does not preserve pixels: {describe_raster(oem, rust)}",
         )
         differences.add(
-            f"OEM inserts {leading} leading blank rows and sends zero feed; "
+            f"OEM fixes the roll at 1109 rows, inserts {leading} leading blanks and ignores "
+            "the requested 3 mm margin. The same layout clips taller inputs. "
             f"Prent sends 35 dots of margin at each end. Commanded leading placement differs "
             f"by {leading - 35} dots and trailing placement by 35 dots."
         )
         return True
     require(oem.feed == rust.feed, f"feed OEM {oem.feed} dots, Rust {rust.feed} dots")
     if oem.rows == rust.rows:
-        return True
-
-    leading = 0
-    if media == "12Dia" and model in QL600 | QL800 | {"QL-550", "QL-700"}:
-        leading = 35
-    elif media == "29x42" and model in QL600 | QL800 | QL1100:
-        leading = 1
-    if leading and oem.rows == [bytes(len(rust.rows[0]))] * leading + rust.rows:
-        differences.add(
-            f"OEM inserts {leading} leading blank raster rows on {media} with identical feed. "
-            f"That shifts the marks by {leading} dots; Prent uses the printable origin."
-        )
         return True
     if model in QL800 and reference_media == "50X2":
         # This OEM landscape path rotates the source 90 degrees, skips its first
@@ -406,7 +451,7 @@ def unsupported_reference(model: str, media: str) -> str | None:
     return None
 
 
-def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
+def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str, str]:
     folder = FIXTURES / entry["path"]
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
     model, profile, reference_media = (entry[key] for key in ("model", "profile", "media"))
@@ -433,8 +478,9 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
         input=b"".join(image.convert("RGB").tobytes() for image in images),
         capture_output=True,
     )
-    if result.returncode == 0 and result.stdout == oem:
-        return "EXACT", [], "BIT_EXACT"
+    poster = re.fullmatch(r"\d+X([234])", reference_media) if model == "QL-650TD" else None
+    if result.returncode == 0 and result.stdout == oem and not poster:
+        return "EXACT", [], "BIT_EXACT", "IDENTICAL"
     try:
         expected, oem_mode, oem_reset = decode(oem, model, meta["pages"][0]["job_id_prefix"])
     except ValueError as error:
@@ -453,23 +499,38 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
                 "unsupported stock capture raster does not match the input",
             )
             return (
-                "OEM DIFFERENCE",
+                "NO_JOB",
                 [explanation + " OEM raster verified; public API rejects the stock."],
                 "UNSUPPORTED_MEDIA",
+                "NOT_APPLICABLE",
             )
         raise ValueError(stderr)
 
     actual, rust_mode, rust_reset = decode(result.stdout, model)
     differences = set()
-    require(
-        oem_mode == rust_mode or (model in {"QL-550", "QL-570", "QL-700"} and not rust_mode),
-        "unexpected difference in raster mode selection",
-    )
-    require(
-        oem_reset == rust_reset or (model == "QL-600" and rust_reset),
-        "unexpected difference in final raster mode reset",
-    )
-
+    require((oem_mode, oem_reset) == (rust_mode, rust_reset), "command mode sequence differs")
+    if poster:
+        require(
+            meta["requested_pages"] == meta["requested_copies"] == 1
+            and meta["effective_options"]["PageSize"] == reference_media
+            and meta["effective_options"]["BrAutoTapeCut"] == "ON"
+            and len(expected) == int(poster[1])
+            and len(actual) == len(images)
+            and expected[0].header.count(b"\x1biM\x40") == 1
+            and all(p.header.count(b"\x1biM\x40") == 1 for p in actual)
+            and all(p.expanded == 8 for p in expected + actual),
+            "unexpected QL-650TD input layout or cutter scope",
+        )
+        differences.add(
+            "One OEM source page is tiled across strips with auto-cut set once. "
+            "Prent receives separate pages and repeats auto-cut on each, as in "
+            "the independent OEM multipage capture. Strip checks are diagnostic only."
+        )
+    identifier = meta["pages"][0]["job_id_prefix"]
+    if identifier:
+        differences.add("Digest-verified optional OEM job identifier omitted.")
+    if any(page.compression for page in expected):
+        differences.add("PackBits streams compared after lossless decoding.")
     lost_copies = profile == "three-copies" and len(expected) == 1 and len(actual) == 3
     poster_overflow = reference_media == "12X4" and len(expected) == 4 and len(actual) == 5
     require(
@@ -477,6 +538,19 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
         f"page count OEM {len(expected)}, Rust {len(actual)}",
     )
     if lost_copies:
+        first_header = actual[0].header
+        start = (
+            first_header.index(b"\x1biz") if model not in QL1100 else first_header.index(b"\x1bia")
+        )
+        later = bytearray(first_header[start:])
+        later[later.index(b"\x1biz") + 11] = 1
+        require(
+            all(
+                p.header == later and p.end == end
+                for p, end in zip(actual[1:], (0x0C, 0x1A), strict=True)
+            ),
+            "unexpected copy controls",
+        )
         require(
             meta["requested_copies"] == 3
             and len(images) == 1
@@ -486,7 +560,9 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
         differences.add("OEM emits one page for three requested copies; Prent emits all three.")
     if poster_overflow:
         require(
-            images[-1].width == 3
+            actual[-1].header == actual[-2].header
+            and actual[-1].end == 0x1A
+            and images[-1].width == 3
             and ImageChops.invert(images[-1].convert("L")).getbbox()
             and matches_image(actual[-1], images[-1], 29 + 106 - images[-1].width),
             "poster overflow page does not preserve the input marks",
@@ -496,7 +572,8 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
             "Prent retains them on an additional label."
         )
     require(
-        [p.index for p in actual] == [0] + [1] * (len(actual) - 1)
+        [p.end for p in actual] == [12] * (len(actual) - 1) + [26]
+        and [p.index for p in actual] == [0] + [1] * (len(actual) - 1)
         and [p.index for p in expected] == [0] + [1] * (len(expected) - 1),
         "incorrect first/subsequent page flags",
     )
@@ -512,7 +589,6 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
                 oem_page,
                 rust_page,
                 model,
-                media,
                 reference_media,
                 profile,
                 number,
@@ -522,10 +598,37 @@ def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
             all_marks_retained &= marks_retained
         except ValueError as error:
             raise ValueError(f"page {number + 1}: {error}") from error
+    # Compare commanded layout independently of normalized image content.
+    if len(expected) != len(actual):
+        placement = "PAGE_COUNT_DIFFERS"
+    elif not all_marks_retained:
+        placement = "OEM_CLIPPING"
+    elif all(a.feed == b.feed and a.rows == b.rows for a, b in zip(expected, actual, strict=True)):
+        placement = "IDENTICAL"
+    else:
+        placement = "SHIFTED"
+    if poster:
+        status = "NON_COMPARABLE"
+    elif placement != "IDENTICAL" or model in QL800 | QL1100 or profile == "no-cut":
+        require(differences, "no evidence for binary difference")
+        status = "INTENTIONAL"
+    else:
+        # Page controls have been compared byte-for-byte above, except for
+        # the proven default poster commands. Include all decoded fields here.
+        require(
+            differences
+            and all(
+                replace(a, header=b"") == replace(b, header=b"")
+                for a, b in zip(expected, actual, strict=True)
+            ),
+            "unaccounted binary difference",
+        )
+        status = "EQUIVALENT"
     return (
-        "OEM DIFFERENCE" if differences else "EQUIVALENT",
+        status,
         sorted(differences),
         "BIT_EXACT" if all_marks_retained else "OEM_CLIPPING",
+        placement,
     )
 
 
@@ -576,39 +679,36 @@ def main() -> int:
     results = []
     for entry in filtered:
         try:
-            status, details, raster = compare(entry, executable)
+            status, details, raster, placement = compare(entry, executable)
         except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
-            status, details, raster = "FAIL", [str(error)], "UNVERIFIED"
+            placement = "UNVERIFIED"
+            status, details, raster = "UNRESOLVED", [str(error)], "UNVERIFIED"
         results.append(
             {
                 "reference": entry["path"],
                 "model": entry["model"],
                 "status": status,
+                "binary_identical": status == "EXACT"
+                if status != "NO_JOB" and placement != "UNVERIFIED"
+                else None,
+                "input_layout": "EXPLICIT_STRIPS"
+                if re.fullmatch(r"\d+X[234]", entry["media"])
+                else "DIRECT",
                 "details": details,
                 "raster": raster,
+                "placement": placement,
             }
         )
     args.results.parent.mkdir(parents=True, exist_ok=True)
     args.results.write_text(json.dumps(results, separators=(",", ":")) + "\n", encoding="utf-8")
-    comparisons = [result for result in results if result["raster"] != "UNSUPPORTED_MEDIA"]
-    for model in sorted({result["model"] for result in comparisons}):
-        print(
-            model,
-            dict(Counter(result["status"] for result in comparisons if result["model"] == model)),
-        )
-    counts = Counter(result["status"] for result in comparisons)
-    raster_counts = Counter(result["raster"] for result in results)
-    print(f"{len(results)} references processed. Comparisons:", dict(counts))
-    print(
-        f"{raster_counts['BIT_EXACT'] + raster_counts['OEM_CLIPPING']} verified Rust jobs:",
-        f"{raster_counts['BIT_EXACT']} bit-exact printable content,",
-        f"{raster_counts['OEM_CLIPPING']} with verified OEM clipping.",
-    )
-    print(
-        f"{raster_counts['UNSUPPORTED_MEDIA']} unsupported media references.",
-        f"Results: {args.results}",
-    )
-    return int(bool(counts["FAIL"]))
+    comparisons = [
+        result for result in results if result["status"] not in {"NO_JOB", "NON_COMPARABLE"}
+    ]
+    print(f"{len(results)} references processed:", dict(Counter(r["status"] for r in results)))
+    print("Commanded placement:", dict(Counter(r["placement"] for r in comparisons)))
+    print("Image content:", dict(Counter(r["raster"] for r in comparisons)))
+    print(f"Results: {args.results}")
+    return int(any(r["status"] == "UNRESOLVED" for r in results))
 
 
 if __name__ == "__main__":

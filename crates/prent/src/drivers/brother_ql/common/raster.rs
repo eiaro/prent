@@ -86,9 +86,6 @@ pub(in crate::drivers::brother_ql) fn encode(
             );
             let last = page_ends.len() + 1 == total_pages;
             payload.push(if last { 0x1a } else { 0x0c });
-            if last {
-                family.finish(profile, &mut payload);
-            }
             page_ends.push(payload.len());
         }
     }
@@ -105,10 +102,15 @@ fn raster(page: &Page, profile: &Profile, image: &Image, threshold: u16, out: &m
     let head_bytes = usize::from(profile.head_bytes);
     let mut planes = [[0; 162]; 2];
     let mut compressed = Vec::with_capacity(head_bytes + 2);
-    for y in 0..page.rows {
+    let leading = if page.stock.pad_before {
+        page.rows - height
+    } else {
+        0
+    };
+    for row_index in 0..page.rows {
         planes[0].fill(0);
         planes[1].fill(0);
-        if y < height {
+        if let Some(y) = row_index.checked_sub(leading).filter(|&y| y < height) {
             let start = y as usize * stride;
             for (x, p) in image.rgb8()[start..start + stride]
                 .as_chunks::<3>()

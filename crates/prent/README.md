@@ -24,9 +24,8 @@ std::fs::write("PRENT.bin", job.payload())?;
 
 Use `prepare_pages` to encode separate images in page order. Copies repeat the
 page sequence. RGB8 input is in logical page order and RGBA8 is composited onto
-white. Width or height beyond the printable area is rejected. Smaller images
-begin at the logical origin and blank dots fill the remainder of each fixed
-label or the model's minimum continuous length. Query
+white. Width or height beyond the printable area is rejected. Short images receive trailing blank rows where needed, except for the
+leading padding described below. Query
 `BrotherQlRasterDriver::media_geometry` for raster dimensions and offsets. A
 second printer configuration can submit the job with the same registered driver
 instance, model and resolved media.
@@ -54,9 +53,38 @@ provides no printable geometry. QL-570 compression is disabled because the V6
 manual's supported-value list excludes it. QL-600 raster width follows the
 manual's pin and compression tables (90 bytes).
 
-The [protocol references](../../docs/reference/protocol-references.md) document
-the four manuals. The [geometry findings](../../docs/archive/brother-ql/model-and-media-investigation.md#94-raster-geometry-from-the-driver-output)
-explain OEM-derived geometry for 54 × 29, 29 × 42, 60 × 86, and wide 102 mm stock.
+The [four manuals](../../docs/reference/protocol-references.md) give the
+initial limits. The following corrections use the original queue captures
+and separate boundary jobs in prent-lab. Values are dots at 300 dpi.
+Pin zero is the first wire bit. Logical x increases toward lower pins.
+
+| Stock | Manual | Observed and implemented layout |
+| --- | --- | --- |
+| `102` | 1164 wide, offset 56 | All five wide queues preserve 1164 columns at pin 56 and 1146 at pin 74. Both start at logical origin 1219. |
+| `54x29` | 602 x 271, offset 59 | All three QL-800 queues place 602 columns at pin 64 and 596 at 70. Prent keeps origin 665 for both. |
+| `23x23` | 236 x 202, offset 84 on V6 wide, 85 on QL-1100 | All five wide queues use pin 84. Keep that alignment. |
+| `29x42` | 306 x 425 | The OEM accepts 426 rows. Prent retains that input limit and sends 427 rows with leading blanks. A 425-row input has two blanks, a 426-row input has one. |
+| `60x86` | 672 x 954 | All nine queues discard ten marked rows at full height. Prent preserves them. Shorter inputs end at row 944 with leading padding. Inputs from 945 through 954 use their supplied length. |
+| `d12` | 94 x 94 | QL-550, QL-700 and the QL-600/800 families send 129 rows with leading blanks and zero feed. The extra 35 rows are outside the printable limit. Other captured models send 94 rows. QL-500/560 retain V6's 35-dot feed. |
+
+The `29x42` 425-row probes and `60x86` 900-row probes used QL-600,
+QL-800 and QL-1100, one per family. The short-input tests use the lab's
+bottom-aligned PostScript placement. The public boundary tests cover every
+catalog entry independently, including the derived 600 dpi feed lengths.
+The corpus does not establish 600 dpi output, two-color encoding or maximum
+continuous lengths. No physical placement is inferred from a capture.
+
+The QL-1100 manual's margin totals for `62`, `62x29` and `62x100` conflict
+with the 1296-pin head. Prent keeps the OEM and V6 layout of 56 unused
+pins, 696 printable pins and 544 unused pins in wire order. The QL-800
+manual lists 62 × 60 and 62 × 75 mm page sizes without corresponding pin
+or status entries. These remain outside the catalog, as does the QL-1100
+status-only 90 mm roll.
+
+On `60x86`, Prent sends 945 to 954 rows as supplied. Print
+information specifies 60 × 86 mm with zero feed. Status reports 60 × 87 mm
+on the QL-600 and QL-1100 families and 60 × 86 mm on the QL-800 family.
+
 DK-22251 uses 62 mm raster geometry with black in the high-energy plane and red
 in the low-energy plane. Two-color status identification is undocumented.
 [Brother DK-22251](https://www.brother.in/en/supplies/supplies-detail/dk-22251)
@@ -147,22 +175,75 @@ exits nonzero if any reference fails. Ordinary Cargo tests require no captures
 or printers. The private manifest, inputs, companion files and payloads are
 excluded from Git and source distributions.
 
-The corpus covers 16 models. QL-500 and QL-560 retain manual-based coverage.
-Twelve OEM queue profiles use stock combinations outside the documented Prent
-catalog. For these profiles the runner verifies the OEM raster against the
-source pixels and checks that the public API rejects the stock. The results
-identify these as OEM differences with no corresponding Rust payload and count
-them separately. The raster subtotal distinguishes jobs that match bit for bit
-after accounting for layout and copy differences from jobs where the OEM clips
-verified printable marks.
+The 38 supplemental lab captures are stored separately under the ignored
+`tests/fixtures/brother_ql/supplemental/0.2.1/` directory. Its private
+manifest indexes the original inputs, settings and output by relative path
+and SHA-256. They are excluded from the standard comparison counts.
 
-For other OEM differences, the report records the specific command or layout
-effect. In particular, 0-dot OEM feed with leading blank raster rows on legacy
-continuous jobs does not give the same commanded leading or trailing placement
-as Prent's 35-dot margins. Extra leading rows on 12 mm round and 29 ? 42 mm
-labels also shift the marks despite equal feed commands. Poster input is split
-into explicit pages, preserving marks at the boundary even where OEM output
-clips them. The OEM status-notification and die-cut media-check flags differ
-from Prent's settings. OEM copy suppression and conflicting auto-cut settings
-are also reported. Capture comparisons do not establish physical printer
-behavior for undocumented settings.
+The 562 references cover 16 models. QL-500 and QL-560 have manual-based
+coverage. The report compares entire streams first, then accounts for each
+header, decoded row, feed, cut command and page boundary. It reports
+`EXACT`, `EQUIVALENT`, `INTENTIONAL`, `UNRESOLVED`, `NON_COMPARABLE` or `NO_JOB`. Unresolved
+comparisons cause a nonzero exit. Image content and commanded placement
+are separate diagnostics. For the 12 unsupported profiles, the runner
+checks the OEM source pixels and verifies rejection by Prent.
+
+### Command differences
+
+- The V6 queues differ from the generic initialization flow in invalidate
+  length and mode order. Prent follows the observed per-model sequences.
+  QL-600 emits 400 invalidate bytes and ends at the print command, as
+  captured, without the manual's trailing mode reset. QL-700 and the
+  QL-600/800 monochrome queues share a repeated cut command, ESC i J
+  with value 1 and an explicit compression selector even when off.
+  The purpose of ESC i J is undocumented. Two-color jobs retain the manual
+  sequence.
+- The manuals define type, width and length validity bits. All captured
+  queues select width only for die-cuts except `d12`. Prent follows this
+  because nominal lengths can differ from sensor values. Monitored
+  preflight checks actual stock separately. On unmonitored connections,
+  width alone cannot detect a wrong length.
+- QL-800 queues disable automatic notifications and QL-1100 queues omit
+  the command. Their manuals say the setting persists until power-off.
+  Prent enables notifications explicitly to observe completion even after
+  another host disabled them.
+- QL-550/570/580N/650TD roll jobs send zero feed and bottom-align into
+  1109 rows regardless of requested length. A QL-550 probe lost 91 of
+  1200 rows. A 10 mm margin probe on each model lost 82 of 800 rows.
+  Prent uses the requested length and manual feed instead of clipping or
+  adding a fixed-length blank region. This changes placement.
+- For no-cut jobs, four queues re-enable auto-cut with interval zero.
+  The manuals allow intervals 1 through 255. Prent keeps auto-cut off
+  and omits the invalid interval. It also emits all requested copies
+  when the queue suppresses them.
+- X2 through X4 jobs are compared as explicit roll-width pages, recorded
+  as `EXPLICIT_STRIPS`. The OEM 12X4 path loses three marked columns
+  and the QL-800 50X2 path rotates and clips a row. Prent preserves
+  orientation and overflow. These differences affect the output.
+- Independent pages repeat their controls in the lab. Poster continuations
+  sometimes omit the interval and expansion. Only with explicit auto-cut
+  on each strip, interval one, cut at end, monochrome and 300 dpi do both
+  retained and default values agree (V6 PDF p.21, QL-600 pp.37-38,
+  QL-800 pp.38-39).
+- Other equivalent encodings are restricted to a digest-checked optional
+  job identifier and losslessly decoded PackBits with unchanged settings.
+
+### QL-650TD poster and independent page boundaries
+
+All 18 X2–X4 captures request one source page, one copy and automatic
+cutting. Across six roll widths the OEM sends ESC i K (cut at end) on
+all 54 strips and ESC i M (auto-cut on) only on the first strip of each
+job. The 36 continuation strips omit ESC i M.
+
+The independent 62X1 capture requests two source pages. Its queue settings
+match the 62X2 poster except for PageSize. Both jobs use first/subsequent
+page flags 0/1 and terminators 0C/1A. Their first headers match exactly.
+The only second-header difference is the extra ESC i M after ESC i K in
+the independent job. Prent repeats both commands for each explicit page,
+matching that operation. The legacy roll feed difference described above
+still applies.
+
+The runner reports these posters as `NON_COMPARABLE`. It checks the strip
+rasters, headers and boundaries for regressions, but excludes the 18 jobs
+from equivalence and placement totals. The captures establish command
+scope. They do not establish how many physical cuts occur.
