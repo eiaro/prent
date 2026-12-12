@@ -1,0 +1,615 @@
+"""Offline OEM conformance for the public Rust Brother QL API."""
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageChops, ImageOps
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests/fixtures/brother_ql"
+WIDE = {"QL-1050", "QL-1060N", "QL-1100", "QL-1110NWB", "QL-1115NWB"}
+LEGACY = {"QL-550", "QL-570", "QL-580N", "QL-650TD"}
+V6 = LEGACY | {"QL-700", "QL-1050", "QL-1060N"}
+QL600 = {"QL-600", "QL-710W", "QL-720NW"}
+QL800 = {"QL-800", "QL-810W", "QL-820NWB"}
+QL1100 = WIDE - V6
+
+
+def require(condition: object, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def unpack(data: bytes, width: int) -> bytes:
+    row = bytearray()
+    pos = 0
+    while pos < len(data):
+        count = data[pos]
+        pos += 1
+        if count < 128:
+            size = count + 1
+            require(pos + size <= len(data), "truncated PackBits literal")
+            row.extend(data[pos : pos + size])
+            pos += size
+        else:
+            require(count > 128 and pos < len(data), "invalid PackBits repeat")
+            row.extend(bytes([data[pos]]) * (257 - count))
+            pos += 1
+        require(len(row) <= width, "oversize PackBits row")
+    return bytes(row)
+
+
+@dataclass
+class Page:
+    media: tuple[int, ...]
+    index: int
+    feed: int
+    mode: int
+    expanded: int
+    auto_cut: bool
+    interval: int
+    notification: int
+    compression: int
+    rows: list[bytes]
+    end: int
+
+
+def decode(
+    data: bytes, model: str, prefix: dict[str, Any] | None = None
+) -> tuple[list[Page], bool, bool]:
+    """Decode only the monochrome raster command subset used in this corpus."""
+    pos = 0
+    width = 162 if model in WIDE else 90
+    pages: list[Page] = []
+    rows: list[bytes] = []
+    info = None
+    initialized = False
+    selected_mode = False
+    reset_mode = False
+    feed_seen = False
+    modes = {
+        ord("a"): 0 if model in (QL600 - {"QL-600"}) | QL800 | QL1100 else 1,
+        ord("!"): 0,
+        ord("M"): 0,
+        ord("A"): 1,
+        ord("K"): 0,
+        ord("d"): 0,
+    }
+    compression = 0
+
+    def take(count: int) -> bytes:
+        nonlocal pos
+        require(pos + count <= len(data), f"truncated command at byte {pos}")
+        chunk = data[pos : pos + count]
+        pos += count
+        return chunk
+
+    if prefix:
+        start = prefix["command_offset"]
+        length = prefix["length"]
+        zeros = prefix["leading_zeros"]
+        require(start == zeros and not any(data[:start]), "invalid job identifier preamble")
+        require(
+            data[start : start + 3] == b"\x1biU"
+            and data[length : length + 2] == b"\x1b@"
+            and sha256(data[:length]).hexdigest() == prefix["sha256"],
+            "job identifier does not match metadata digest",
+        )
+        pos = length
+
+    while pos < len(data):
+        code = take(1)[0]
+        if pages and pages[-1].end == 0x1A:
+            require(
+                model == "QL-600" and not reset_mode and code == 0x1B and take(3) == b"i\x61\xff",
+                "unexpected bytes after final print",
+            )
+            reset_mode = True
+            continue
+        if code == 0:
+            require(not rows and info is None and not pages, "unexpected invalidate")
+        elif code == 0x1B:
+            require(not rows, "control command inside raster")
+            tag = take(1)
+            if tag == b"@":
+                require(not initialized and not pages and info is None, "unexpected initialization")
+                initialized = True
+                continue
+            require(tag == b"i", f"unknown ESC command at byte {pos - 2}")
+            command = take(1)[0]
+            if command == ord("z"):
+                require(initialized and info is None, "unexpected print information")
+                info = take(10)
+                require(info[9] == 0 and info[8] in (0, 1), "invalid print information trailer")
+                require(info[0] & ~0xCE == 0, "unknown print-information flags")
+            elif command == ord("J"):
+                require(
+                    take(1) == b"\x01" and model in QL600 | QL800 | {"QL-700"},
+                    "unrecognized OEM ESC i J variant",
+                )
+            else:
+                require(command in modes, f"unknown ESC i command 0x{command:02x}")
+                value = int.from_bytes(take(2 if command == ord("d") else 1), "little")
+                modes[command] = value
+                if command == ord("a"):
+                    require(value == 1, "unexpected raster mode")
+                    selected_mode = True
+                if command == ord("d"):
+                    feed_seen = True
+        elif code == ord("M"):
+            require(info is not None and not rows, "compression command outside header")
+            compression = take(1)[0]
+            require(compression in (0, 2), "unknown compression")
+        elif code in (ord("g"), ord("Z")):
+            require(info is not None and feed_seen, "raster without complete header")
+            if code == ord("Z"):
+                require(compression == 2, "zero raster without PackBits")
+                row = bytes(width)
+            else:
+                channel, length = take(2)
+                require(channel == 0, "unexpected raster channel")
+                row = take(length)
+                if compression == 2:
+                    row = unpack(row, width)
+            require(len(row) == width, f"decoded row width {len(row)} != {width}")
+            rows.append(row)
+        elif code in (0x0C, 0x1A):
+            if info is None or not rows:
+                raise ValueError("empty page or missing print information")
+            require(len(rows) == int.from_bytes(info[4:8], "little"), "declared row count mismatch")
+            require(
+                modes[ord("M")] in (0, 0x40)
+                and modes[ord("K")] & ~0x48 == 0
+                and modes[ord("!")] in (0, 1),
+                "unrecognized mode bits",
+            )
+            pages.append(
+                Page(
+                    tuple(info[:4]),
+                    info[8],
+                    modes[ord("d")],
+                    modes[ord("a")],
+                    modes[ord("K")],
+                    bool(modes[ord("M")]),
+                    modes[ord("A")],
+                    modes[ord("!")],
+                    compression,
+                    rows,
+                    code,
+                )
+            )
+            info, rows, feed_seen = None, [], False
+        else:
+            raise ValueError(f"unknown opcode 0x{code:02x} at byte {pos - 1}")
+    require(pages and pages[-1].end == 0x1A and info is None, "missing final print")
+    return pages, selected_mode, reset_mode
+
+
+def load_images(folder: Path, meta: dict[str, Any], media: str) -> tuple[str, list[Image.Image]]:
+    images = []
+    for name in meta["input_images"]:
+        with Image.open(folder / name) as image:
+            require(
+                image.mode == "1" and list(image.size) == meta["input_dimensions_px"],
+                "unexpected input image mode or dimensions",
+            )
+            images.append(image.copy())
+    require(len(images) == meta["requested_pages"], "wrong number of input images")
+
+    layout = re.fullmatch(r"(\d+)X([234])", media)
+    if layout:
+        media, sections = layout.groups()
+        width = {"12": 106, "29": 306, "38": 413, "50": 554, "54": 590, "62": 696}[media]
+        require(len(images) == 1, "poster layout expects one source image")
+        source = images[0]
+        # The poster is wider than its physical roll. Pass explicit roll-width strips.
+        images = [
+            source.crop((x, 0, min(x + width, source.width), source.height))
+            for x in range(0, source.width, width)
+        ]
+        require(int(sections) <= len(images) <= int(sections) + 1, "invalid poster strip count")
+    return media, images
+
+
+def settings(meta: dict[str, Any]) -> list[str]:
+    options = meta["effective_options"]
+    require(
+        options["BrMirror"] == "OFF"
+        and options["BrHalftonePattern"] == "BrBinary"
+        and options["BrBrightness"] == options["BrContrast"] == "0"
+        and options["number-up"] == "1"
+        and options["orientation-requested"] == "3"
+        and options["print-scaling"] == "none"
+        and options.get("Resolution", "Normal") == "Normal",
+        "unsupported reference input transformation",
+    )
+    interval = options.get("BrCutLabel", "1" if options.get("BrAutoTapeCut") == "ON" else "0")
+    cut_end = str(int(options.get("BrCutAtEnd", options.get("BrAutoTapeCut", "OFF")) == "ON"))
+    compression = "2" if options.get("BrCompress") == "ON" else "default"
+    margin = "default" if options["BrMargin"] == "3" else str(int(options["BrMargin"]) * 1000)
+    quality = {"BrSpeed": "speed", "BrQuality": "quality"}[options["BrPriority"]]
+    return [
+        str(meta["requested_copies"]),
+        interval,
+        cut_end,
+        compression,
+        margin,
+        quality,
+        *map(str, meta["resolution_dpi"]),
+    ]
+
+
+def raster_image(page: Page) -> Image.Image:
+    # The wire uses one bits for marks. Pillow mode 1 uses zero bits for black.
+    raw = b"".join(page.rows)
+    return Image.frombytes("1", (len(page.rows[0]) * 8, len(page.rows)), raw.translate(INVERT))
+
+
+INVERT = bytes(range(255, -1, -1))
+
+
+def describe_raster(oem: Page, rust: Page) -> str:
+    first, second = raster_image(oem), raster_image(rust)
+    a, b = [ImageChops.invert(image).getbbox() for image in (first, second)]
+    if a and b and a[2] - a[0] == b[2] - b[0] and a[3] - a[1] == b[3] - b[1]:
+        left, right = first.crop(a), second.crop(b)
+        transforms = {
+            "same": right,
+            "mirror X": ImageOps.mirror(right),
+            "mirror Y": ImageOps.flip(right),
+            "rotate 180": right.rotate(180),
+        }
+        errors = {
+            key: ImageChops.difference(left, value).histogram()[255]
+            for key, value in transforms.items()
+        }
+        return f"marks OEM {a}, Rust {b}; pixel errors {errors}"
+    return f"marks OEM {a}, Rust {b}"
+
+
+def matches_image(page: Page, image: Image.Image, pin: int, leading: int = 0) -> bool:
+    canvas = Image.new("1", (len(page.rows[0]) * 8, len(page.rows)), 1)
+    require(
+        pin >= 0 and pin + image.width <= canvas.width and leading + image.height <= canvas.height,
+        "input exceeds comparison canvas",
+    )
+    canvas.paste(ImageOps.mirror(image), (pin, leading))
+    return canvas.convert("L").tobytes() == raster_image(page).convert("L").tobytes()
+
+
+def compare_page(
+    oem: Page,
+    rust: Page,
+    model: str,
+    media: str,
+    reference_media: str,
+    profile: str,
+    number: int,
+    images: list[Image.Image],
+    differences: set[str],
+) -> bool:
+    """Check the page and return whether the OEM retained all printable marks."""
+    flags, *stock = oem.media
+    rust_flags, *rust_stock = rust.media
+    require(stock == rust_stock, f"media OEM {stock}, Rust {rust_stock}")
+    if flags != rust_flags:
+        require(
+            (flags, rust_flags) == (0x84, 0x8E) and stock[0] == 0x0B,
+            f"print information flags OEM {flags:#x}, Rust {rust_flags:#x}",
+        )
+        differences.add(
+            "OEM enables width checking only; Prent also checks die-cut type and length."
+        )
+    require(
+        oem.index == rust.index and oem.mode == rust.mode and oem.expanded == rust.expanded,
+        "page index, command mode, resolution, color, or cut-at-end mismatch",
+    )
+    if oem.notification != rust.notification:
+        require(
+            model in QL800 and (oem.notification, rust.notification) == (1, 0),
+            "unexpected automatic notification mode",
+        )
+        differences.add(
+            "OEM disables automatic status notifications; Prent enables them for job status."
+        )
+    if oem.auto_cut != rust.auto_cut:
+        require(
+            profile == "no-cut"
+            and model in QL600 | {"QL-820NWB"}
+            and (oem.auto_cut, oem.interval, rust.auto_cut, rust.expanded & 8)
+            == (True, 0, False, 0),
+            "unexpected auto-cut mismatch",
+        )
+        differences.add("OEM re-enables auto-cut with interval zero; Prent explicitly disables it.")
+    elif rust.auto_cut:
+        require(
+            oem.interval == rust.interval, f"cut interval OEM {oem.interval}, Rust {rust.interval}"
+        )
+
+    if model in LEGACY and stock[0] == 0x0A and (oem.feed, rust.feed) == (0, 35):
+        leading = len(oem.rows) - len(rust.rows)
+        require(
+            len(oem.rows) == 1109
+            and leading in (109, 309)
+            and oem.rows == [bytes(len(rust.rows[0]))] * leading + rust.rows,
+            f"legacy layout does not preserve pixels: {describe_raster(oem, rust)}",
+        )
+        differences.add(
+            f"OEM inserts {leading} leading blank rows and sends zero feed; "
+            f"Prent sends 35 dots of margin at each end. Commanded leading placement differs "
+            f"by {leading - 35} dots and trailing placement by 35 dots."
+        )
+        return True
+    require(oem.feed == rust.feed, f"feed OEM {oem.feed} dots, Rust {rust.feed} dots")
+    if oem.rows == rust.rows:
+        return True
+
+    leading = 0
+    if media == "12Dia" and model in QL600 | QL800 | {"QL-550", "QL-700"}:
+        leading = 35
+    elif media == "29x42" and model in QL600 | QL800 | QL1100:
+        leading = 1
+    if leading and oem.rows == [bytes(len(rust.rows[0]))] * leading + rust.rows:
+        differences.add(
+            f"OEM inserts {leading} leading blank raster rows on {media} with identical feed. "
+            f"That shifts the marks by {leading} dots; Prent uses the printable origin."
+        )
+        return True
+    if model in QL800 and reference_media == "50X2":
+        # This OEM landscape path rotates the source 90 degrees, skips its first
+        # rotated row, and splits at the horizontal midpoint of the rotated image.
+        source = Image.new("1", (sum(image.width for image in images), images[0].height), 1)
+        for i, image in enumerate(images):
+            source.paste(image, (i * images[0].width, 0))
+        rotated = source.transpose(Image.Transpose.ROTATE_90)
+        strip_width, origin = 554, 12
+        require(
+            rotated.size == (1000, 1108) and len(oem.rows) == 1107,
+            "unexpected 50 mm landscape poster dimensions",
+        )
+        left = number * (rotated.width // 2)
+        right = min(rotated.width, left + strip_width - (54 if number == 0 else 0))
+        strip = rotated.crop((left, 1, right, rotated.height))
+        require(
+            matches_image(oem, strip, origin + (0 if number == 0 else 54))
+            and matches_image(rust, images[number], origin),
+            "landscape poster raster differs beyond the verified transform: "
+            + describe_raster(oem, rust),
+        )
+        differences.add(
+            "OEM rotates the 50X2 poster 90 degrees and clips one row, then splits "
+            "the rotated image across two labels. Prent preserves the source orientation."
+        )
+        omitted = rotated.crop((left, 0, right, 1)).convert("L")
+        return ImageChops.invert(omitted).getbbox() is None
+    raise ValueError(f"raster {len(oem.rows)}/{len(rust.rows)} rows: {describe_raster(oem, rust)}")
+
+
+def unsupported_reference(model: str, media: str) -> str | None:
+    if model in {"QL-1050", "QL-1060N"} and media in {"90", "103", "103x164"}:
+        return "V6 does not identify this OEM queue stock for these models."
+    if model == "QL-700" and media in {"29x42", "60x86"}:
+        return "V6 does not identify this OEM queue stock for QL-700."
+    if model == "QL-1115NWB" and media in {"DT90X1", "DT102X1", "DT102x51", "DT102x152"}:
+        return (
+            "OEM exposes a separate DT stock profile; Prent does not infer support from the queue."
+        )
+    return None
+
+
+def compare(entry: dict[str, Any], exe: str) -> tuple[str, list[str], str]:
+    folder = FIXTURES / entry["path"]
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    model, profile, reference_media = (entry[key] for key in ("model", "profile", "media"))
+    require(
+        all(meta[key] == entry[key] for key in ("model", "media", "profile", "path")),
+        "manifest and metadata disagree",
+    )
+    media, images = load_images(folder, meta, reference_media)
+    for name in [*meta["input_images"], "input.ps", "OEM.bin"]:
+        require(
+            sha256((folder / name).read_bytes()).hexdigest() == meta["sha256"][name],
+            f"capture digest mismatch for {name}",
+        )
+    oem = (folder / "OEM.bin").read_bytes()
+    require(len(oem) == entry["capture_bytes"], "OEM capture length mismatch")
+    result = subprocess.run(  # noqa: S603 - launch the example built by Cargo
+        [
+            exe,
+            model,
+            media,
+            *settings(meta),
+            *(f"{image.width}x{image.height}" for image in images),
+        ],
+        input=b"".join(image.convert("RGB").tobytes() for image in images),
+        capture_output=True,
+    )
+    if result.returncode == 0 and result.stdout == oem:
+        return "EXACT", [], "BIT_EXACT"
+    try:
+        expected, oem_mode, oem_reset = decode(oem, model, meta["pages"][0]["job_id_prefix"])
+    except ValueError as error:
+        raise ValueError(f"OEM decode: {error}") from error
+    require(len(expected) == entry["pages"], "manifest page count mismatch")
+    if result.returncode:
+        stderr = result.stderr.decode().strip()
+        explanation = unsupported_reference(model, media)
+        if explanation and stderr == f'Error: UnsupportedMedia("{media}")':
+            require(len(expected) == len(images) == 1, "unsupported stock layout differs")
+            (observation,) = meta["pages"][0]["pixel_comparison_by_input_page"]
+            pin, leading, _, _ = observation["active_bounds"]
+            require(
+                observation["orientation"] == "mirror-horizontal"
+                and matches_image(expected[0], images[0], pin, leading),
+                "unsupported stock capture raster does not match the input",
+            )
+            return (
+                "OEM DIFFERENCE",
+                [explanation + " OEM raster verified; public API rejects the stock."],
+                "UNSUPPORTED_MEDIA",
+            )
+        raise ValueError(stderr)
+
+    actual, rust_mode, rust_reset = decode(result.stdout, model)
+    differences = set()
+    require(
+        oem_mode == rust_mode or (model in {"QL-550", "QL-570", "QL-700"} and not rust_mode),
+        "unexpected difference in raster mode selection",
+    )
+    require(
+        oem_reset == rust_reset or (model == "QL-600" and rust_reset),
+        "unexpected difference in final raster mode reset",
+    )
+
+    lost_copies = profile == "three-copies" and len(expected) == 1 and len(actual) == 3
+    poster_overflow = reference_media == "12X4" and len(expected) == 4 and len(actual) == 5
+    require(
+        len(expected) == len(actual) or lost_copies or poster_overflow,
+        f"page count OEM {len(expected)}, Rust {len(actual)}",
+    )
+    if lost_copies:
+        require(
+            meta["requested_copies"] == 3
+            and len(images) == 1
+            and all(page.rows == actual[0].rows for page in actual[1:]),
+            "Rust copies do not reproduce the original page",
+        )
+        differences.add("OEM emits one page for three requested copies; Prent emits all three.")
+    if poster_overflow:
+        require(
+            images[-1].width == 3
+            and ImageChops.invert(images[-1].convert("L")).getbbox()
+            and matches_image(actual[-1], images[-1], 29 + 106 - images[-1].width),
+            "poster overflow page does not preserve the input marks",
+        )
+        differences.add(
+            "OEM clips three marked columns beyond four 106-dot strips; "
+            "Prent retains them on an additional label."
+        )
+    require(
+        [p.index for p in actual] == [0] + [1] * (len(actual) - 1)
+        and [p.index for p in expected] == [0] + [1] * (len(expected) - 1),
+        "incorrect first/subsequent page flags",
+    )
+    all_marks_retained = not poster_overflow
+    for number, (oem_page, rust_page) in enumerate(zip(expected, actual, strict=False)):
+        require(
+            oem_page.end == rust_page.end
+            or ((lost_copies or poster_overflow) and number == len(expected) - 1),
+            f"page {number + 1}: wrong print terminator",
+        )
+        try:
+            marks_retained = compare_page(
+                oem_page,
+                rust_page,
+                model,
+                media,
+                reference_media,
+                profile,
+                number,
+                images,
+                differences,
+            )
+            all_marks_retained &= marks_retained
+        except ValueError as error:
+            raise ValueError(f"page {number + 1}: {error}") from error
+    return (
+        "OEM DIFFERENCE" if differences else "EQUIVALENT",
+        sorted(differences),
+        "BIT_EXACT" if all_marks_retained else "OEM_CLIPPING",
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model")
+    parser.add_argument("--media")
+    parser.add_argument("--profile")
+    parser.add_argument("--reference", help="manifest path, e.g. QL-600/62/three-pages")
+    parser.add_argument("--results", type=Path, default=ROOT / "target/oem-conformance.json")
+    args = parser.parse_args()
+    entries = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))["entries"]
+    filtered = [
+        entry
+        for entry in entries
+        if all(
+            value is None or entry[key].casefold() == value.casefold()
+            for key, value in (
+                ("model", args.model),
+                ("media", args.media),
+                ("profile", args.profile),
+                ("path", args.reference),
+            )
+        )
+    ]
+    if not filtered:
+        parser.error("no references match the filters")
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        parser.error("Cargo must be on PATH")
+    build = subprocess.run(  # noqa: S603 - Cargo was resolved from PATH
+        [cargo, "build", "-p", "prent", "--example", "oem_prepare", "--message-format=json"],
+        cwd=ROOT,
+        capture_output=True,
+    )
+    if build.returncode:
+        for line in build.stdout.splitlines():
+            message = json.loads(line)
+            if message["reason"] == "compiler-message":
+                print(message["message"]["rendered"], file=sys.stderr)
+        print(build.stderr.decode(), file=sys.stderr)
+        return build.returncode
+    executable = next(
+        message["executable"]
+        for line in build.stdout.splitlines()
+        if (message := json.loads(line)).get("executable")
+    )
+    results = []
+    for entry in filtered:
+        try:
+            status, details, raster = compare(entry, executable)
+        except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
+            status, details, raster = "FAIL", [str(error)], "UNVERIFIED"
+        results.append(
+            {
+                "reference": entry["path"],
+                "model": entry["model"],
+                "status": status,
+                "details": details,
+                "raster": raster,
+            }
+        )
+    args.results.parent.mkdir(parents=True, exist_ok=True)
+    args.results.write_text(json.dumps(results, separators=(",", ":")) + "\n", encoding="utf-8")
+    comparisons = [result for result in results if result["raster"] != "UNSUPPORTED_MEDIA"]
+    for model in sorted({result["model"] for result in comparisons}):
+        print(
+            model,
+            dict(Counter(result["status"] for result in comparisons if result["model"] == model)),
+        )
+    counts = Counter(result["status"] for result in comparisons)
+    raster_counts = Counter(result["raster"] for result in results)
+    print(f"{len(results)} references processed. Comparisons:", dict(counts))
+    print(
+        f"{raster_counts['BIT_EXACT'] + raster_counts['OEM_CLIPPING']} verified Rust jobs:",
+        f"{raster_counts['BIT_EXACT']} bit-exact printable content,",
+        f"{raster_counts['OEM_CLIPPING']} with verified OEM clipping.",
+    )
+    print(
+        f"{raster_counts['UNSUPPORTED_MEDIA']} unsupported media references.",
+        f"Results: {args.results}",
+    )
+    return int(bool(counts["FAIL"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

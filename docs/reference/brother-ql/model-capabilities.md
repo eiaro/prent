@@ -1,25 +1,20 @@
 # Brother QL model capabilities
 
-For accepted model/media pairs, see [Supported printers and media](../../user/supported-printers-and-media.md).
-The model and media tables in `prent.drivers.brother_ql_raster` provide the
-runtime catalogue. Query `Printer.printable_area` and `Printer.capabilities`
-for the selected target.
+Query `prent.model(model).capabilities` and `prent.media(model)` for the runtime
+catalog. The Rust driver's `media_geometry` gives printable dimensions and head
+offset. Nominal stock dimensions and printable dimensions differ. Continuous
+length limits and fixed-label padding vary by model and stock.
 
-- Resolution is 300 × 300 dpi for encoded jobs. Quality priority changes the
-  device setting while retaining the same raster resolution.
-- The selected media determines the printable width and, for fixed-size
-  labels, printable length. The encoder aligns those dots in the model's
-  full raster row. Nominal roll dimensions and printable dimensions differ.
-- The driver pads short continuous labels to 150 dots and validates maximum
-  length against the model. Fixed-size labels use their exact printable length.
-- The QL-550 and QL-650TD cannot cut at intervals greater than one label.
-  The interval field accepts up to 255 labels on models that support it.
-- PackBits is available for QL-580N, QL-810W, QL-820NWB,
-  QL-1050, QL-1060N, QL-1100, and QL-1110NWB. Use the reported compression capability
-  at runtime.
-- Two-colour and higher-resolution raster encoding are outside the release.
+- All models support 300 × 300 dpi. QL-570, QL-580N, QL-700, and the QL-600 and
+  QL-800 families also support monochrome 300 × 600 dpi. Quality priority is
+  separate from resolution.
+- The QL-800 family encodes black/red `62red` stock at 300 × 300 dpi. Two-color
+  mode excludes compression and explicit quality priority.
+- PackBits is available for QL-580N, QL-1050, QL-1060N, QL-710W, QL-720NW,
+  QL-810W, QL-820NWB, and the QL-1100 family.
+- The cutter capabilities vary. QL-500 has a manual cutter, and QL-550 and
+  QL-650TD do not implement programmable cutting intervals. Drivers validate
+  the requested mode and interval.
 
-See [raster commands](raster-protocol.md) for feed, alignment, model-specific
-command fields, and source references. The
-[geometry investigation](../../archive/brother-ql/model-and-media-investigation.md)
-preserves derivations and source comparisons.
+See [supported printers and media](../../user/supported-printers-and-media.md)
+and the [raster reference](raster-protocol.md) for protocol details.

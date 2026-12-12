@@ -1,60 +1,149 @@
 # Prent
 
-Prent is a typed Python SDK for thermal label printers. It prepares Pillow images,
-encodes print jobs, and submits them to supported Brother QL printers over USB,
-raw TCP, or a Linux printer device file. Use it to print monochrome labels on
-continuous, die-cut, and round media, with options for copies and cutting.
+Prent is a synchronous Rust and Python SDK for thermal label printers. It
+supports 18 documented Brother QL models through the `brother_ql_raster`
+driver. It prepares jobs offline and connects over USB, raw TCP, or Linux
+printer device files.
 
 ## Install
 
-Prent requires Python 3.11 or newer. Install Prent with the image preparation extra:
+The examples apply to Prent 0.2.0 built from this checkout. The
+published [v0.1.0 package](https://pypi.org/project/prent/0.1.0/) is the earlier
+Python implementation.
+
+Build with Rust 1.95 or later and CPython 3.11 or later:
 
 ```sh
-python -m pip install "prent[image]==0.1.0"
+python -m pip install ".[image]"
 ```
 
-For USB printing, include both extras (`prent[image,usb]`).
+Install a built wheel with `python -m pip install "<wheel path>[image]"`.
+The `image` extra provides Pillow for file paths, encoded bytes, and Pillow
+images. Catalogs, discovery, and status can be used without Pillow. Wheels
+target the CPython 3.11 stable ABI for standard CPython builds.
 
-## Print a label
-
-This example uses a QL-820NWB with 62 mm continuous media. Replace the example
-address with your printer's address before submitting.
+## Discover and choose media
 
 ```python
-from PIL import Image, ImageDraw
+import prent
 
-from prent import CutMode, Printer, PrintOptions
+print([profile.id for profile in prent.models()])
+print(prent.model("QL-700").capabilities.resolutions)
+print([stock.identifier for stock in prent.media("QL-700")])
+print(prent.media("QL-700", "62").dimensions.width_um)
 
-printer = Printer(
-    driver="brother_ql_raster",
-    model="QL-820NWB",
-    media="62",
-    connection="tcp://192.0.2.10:9100",
+devices = prent.discover(transport="usb")
+for device in devices:
+    if device.model == "QL-700" and device.connection:
+        printer = prent.Printer.from_discovered(device, media="62")
+        break
+
+network_devices = prent.discover(
+    transport="tcp", network="10.0.1.0/24", timeout=3.0
 )
-image = Image.new("L", (printer.printable_area.width_dots, 240), "white")
-draw = ImageDraw.Draw(image)
-draw.rectangle((20, 20, image.width - 21, image.height - 21), outline="black", width=4)
-draw.text((40, 40), "Prent test label", fill="black")
-
-job = printer.prepare(image, PrintOptions(cut=CutMode.EACH_LABEL))
-result = printer.print(job)
-print(result.outcome)
 ```
 
-Over TCP, `sent` means transmission completed. Check the printer for physical
-output. Prent submits the job once.
+Discovery uses local mDNS by default. An explicit IPv4 CIDR enables bounded
+TCP probing. An open port alone leaves the model unidentified. IPP and LPD
+advertisements carry identification evidence. Printing uses a confirmed raw
+TCP endpoint. Pass `snmp_community=` to opt in to read-only SNMPv2c.
+`discover_report(DiscoveryOptions(...))` also exposes warnings.
 
-## Supported printers
+## Print, prepare, and inspect
 
-QL-550, QL-570, QL-580N, QL-650TD, QL-700, QL-800, QL-810W, QL-820NWB,
-QL-1050, QL-1060N, QL-1100, and QL-1110NWB. Supported media and options vary by
-model. Physical evidence covers selected QL-700 USB and QL-820NWB TCP cases.
+```python
+from pathlib import Path
+import prent
 
-- [User guide](https://github.com/eiaro/prent/blob/main/docs/user/user-guide.md)
-- [Supported printers and media](https://github.com/eiaro/prent/blob/main/docs/user/supported-printers-and-media.md)
-- [API reference](https://github.com/eiaro/prent/blob/main/docs/user/api.md)
-- [Troubleshooting](https://github.com/eiaro/prent/blob/main/docs/user/troubleshooting.md)
-- [Developer documentation](https://github.com/eiaro/prent/blob/main/docs/README.md)
+printer = prent.Printer(
+    model="QL-700",
+    media="62",
+    connection="usb://0x04f9:0x2042",
+)
+result = printer.print("label.png")
 
-Prent is independently maintained under the [MIT License](https://github.com/eiaro/prent/blob/main/LICENSE).
-Brother is a trademark of its owner. Prent is independent of Brother.
+copies = prent.PrintOptions(copies=3, cut=prent.CutMode.EACH_LABEL)
+result = printer.print("label.png", copies)
+
+job = printer.prepare_pages(["first.png", "second.png"])
+Path("PRENT.bin").write_bytes(job.payload)
+result = printer.print(job)
+```
+
+Omit `connection` for an offline-only printer. `prepare()` and
+`prepare_pages()` never open a connection. Images retain their source
+dimensions and orientation. Rust composites alpha onto white and encodes the
+selected media and print options. Use `PrintOptions` to select cutting,
+compression, resolution, feed margins, color, and other model-supported
+settings. Unspecified options use the Rust driver's defaults.
+
+## Status and failures
+
+```python
+try:
+    status = printer.status()
+    print(status.state, [condition.kind for condition in status.conditions])
+    result = printer.print("label.png")
+    if result.outcome in (prent.PrintOutcome.UNKNOWN, prent.PrintOutcome.FAILED):
+        print(result.detail)
+except prent.PrentError as error:
+    print(error)
+```
+
+`Sent` records transport acceptance. On TCP it means all bytes were accepted
+by the local socket stack. Delivery and physical printing are unconfirmed.
+`Printed` requires Brother completion evidence on bidirectional USB.
+All 18 models implement the manual-based completion sequence. Physical evidence
+covers selected QL-700 configurations. `Failed` records a known failure.
+`Unknown` means the outcome is ambiguous.
+Inspect the printer or job before deciding whether to submit again. Prent
+does not automatically replay jobs.
+
+### Timeouts
+
+The ordinary I/O timeout is 5 seconds and can be set with `Printer(timeout=...)`.
+`connect_timeout` can override the connection timeout. Each write is bounded by
+the I/O timeout and accepted bytes refresh the 30-second progress budget.
+Monitored Brother pages tolerate individual read timeouts. A valid printing
+phase, cooling start or finish, or page completion refreshes the page budget
+once per milestone. After the final completion and return to receiving, the
+driver listens for late errors for up to 200 milliseconds.
+
+## Transport requirements
+
+- **USB** uses a unique VID/PID or an explicit serial such as
+  `usb://0x04f9:0x2042/000A6G808554`. Linux needs access to the USB device
+  node. Opt in to release a busy kernel interface with
+  `detach_usb_kernel_driver=True`. Windows needs WinUSB on the selected
+  interface. Replacing an OEM USB driver with WinUSB can make Brother
+  software or the existing print queue stop working with that interface.
+  macOS needs the interface to be available to IOKit.
+- **Raw TCP** uses a printer or print server that accepts raw raster bytes,
+  for example `tcp://192.168.1.100:9100` or `tcp://printer.local:9100`.
+  `status()` requires a device that responds to Brother status requests.
+- **Device file** uses a Linux character device such as
+  `file:///dev/usb/lp0` with appropriate permissions. Windows Print Spooler
+  support is outside the MVP.
+
+## Migration from v0.1.0
+
+The top-level `Printer`, model and media queries, `prepare()`, `print(job)`,
+`print_image()`, and `status()` remain the main entry points. Use
+`list_media(driver, model)` or `media(model)` for a model-specific media
+catalog. The Rust-backed package replaces the Python driver and transport
+submodules, entry-point plugins, and Python registry and mock-injection
+interfaces. Print options use integer luminance thresholds, native enum
+values, and explicit units. Set options explicitly if your application
+relied on the old default cutter or compression behavior. Details now come
+from native status records and typed errors.
+
+## Verification
+
+The OEM conformance run covers 562 Brother references with zero unexplained
+raster mismatches. Twelve OEM-only media combinations were checked separately
+because the Rust driver does not generate jobs for them. QL-500 and QL-560
+have manual-based coverage. USB, discovery, and transport contracts are
+exercised in automated tests. See the historical
+[hardware evidence](docs/reference/hardware-verification.md) for physical
+checks and the [Rust guide](crates/prent/README.md) for local conformance and
+native API details.

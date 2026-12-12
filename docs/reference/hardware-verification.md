@@ -1,7 +1,7 @@
 # Hardware verification
 
 These records describe specific physical observations. The maintainer accepted the existing evidence for the v0.1.0 scope.
-See [testing](../developer/testing.md) for opt-in procedures.
+The records describe earlier builds and selected hardware configurations.
 
 | Model and transport | Observed | Scope |
 |---|---|---|
@@ -17,7 +17,7 @@ protocol tests are described in the [fixture README](../../tests/fixtures/brothe
 
 ## QL-700 USB completion
 
-The maintainer qualified [completion reporting over bidirectional USB](brother-ql/status-and-transports.md#ql-700-completion-evidence)
+The maintainer qualified [completion reporting over bidirectional USB](brother-ql/status-and-transports.md#usb-completion-evidence)
 for QL-700 using the following physical evidence.
 
 - Earlier USB runs on `47f9eb85eada` matched completion reports to printed

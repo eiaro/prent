@@ -149,7 +149,7 @@ cooling pauses.
 QL800 and QL1100 define `ESC i !` to switch automatic status notification on (default) or off
 [M]. V6 and QL600 have no such command. The references also say not to send `ESC i S` while
 printing [M]. So with notification switched off, there is no documented way to learn the
-outcome during printing [D]. Prent leaves the device notification setting alone.
+outcome during printing [D]. Prent enables notifications in QL-800 and QL-1100 family jobs.
 
 <a name="2-print-completion-evidence-q-10-tc-st-02-mg-05"></a>
 
@@ -299,42 +299,41 @@ The references describe USB endpoints, not operating-system interfaces. Writing 
 through `/dev/usb/lpN` sends it to the OUT endpoint through the kernel printer driver. That
 follows from Linux behaviour, not from these references [D]. Whether status can be **read**
 through the device file, so that the IN endpoint's 32-byte packets reach the reader, is **not
-documented**. Prent’s [device-file transport](../../developer/transport-development.md#device-file-transport)
-is write-only.
+documented**. The Linux transport reports read support only if the active usblp interface is
+bidirectional. With a readable link, clients can request status explicitly.
 
 ## 6. Serial
 
 Serial flows, the baud-rate command and serial-only compression (QL-650TD) are documented in V6,
-QL600, QL800 and QL1100. They are out of scope for Prent v0.1.0 (AGENTS.md §8) and were not
-analysed further.
+QL600, QL800 and QL1100. Serial transport is outside the Rust MVP.
 
 ## 7. Implementation in Prent
 
-On bidirectional USB, the driver checks for pre-job status, can poll between
-parts of a job write, and reads job status evidence after submission. A printer
-error during transmission interrupts the job. A broken status channel can leave
-the outcome unknown. TCP and Linux device-file submissions do not read Brother
-status. See [status and completion](../../user/supported-printers-and-media.md#status-and-completion)
-for released model and transport behavior.
+Explicit status queries are available on readable connections, including TCP
+endpoints that answer Brother commands and readable Linux printer device files.
+Raw TCP and Linux device-file submissions run without automatic status
+monitoring. TCP `Sent` means the local socket stack accepted the bytes.
 
-### QL-700 completion evidence
+### USB completion evidence
 
-For a QL-700 on bidirectional USB, the driver counts page completions after
-the reply to its pre-job status request. The return to receiving must follow
-the last page completion. The driver waits up to the completion timeout
-(default 30 seconds after transmission) for the evidence to settle.
+On bidirectional USB, the driver requests status before sending job bytes.
+The reply must identify the expected model and report ready state and matching
+stock. Preflight errors, including a missing reply, prevent transmission.
 
-| Evidence | Outcome |
-|---|---|
-| Exactly one completion per page, then receiving, with no intervening printer error | `printed` |
-| Missing or surplus completions, or no return to receiving | `sent` if transmission completed and the status channel stayed healthy |
-| Printer error before the evidence settles | `failed` with `INTERRUPTED` if the error stopped transmission, or `COMPLETED` if transmission finished. Some pages may have printed. |
-| Broken status channel or malformed packets while monitoring the job | `unknown` |
+All documented models use the same manual-based completion policy. After
+writing a page, wait for its printing-completed packet and the following
+receiving phase before sending the next page. The ordinary 5-second timeout
+bounds each I/O call. Read timeouts can recur until the 30-second progress
+deadline. The first printing phase, cooling start and finish, and page
+completion each refresh that deadline. Invalid packets and repeated
+notifications cannot keep a stalled job alive.
 
-A printer error before the job is submitted raises `PrinterError` with
-`NOT_STARTED`. If the pre-job request times out without a reply or a reported
-error, the driver can send the job without completion monitoring.
+After the final page, observe status for up to 200 ms. A reported fault during
+submission or settling gives `Failed`. A clean sequence gives `Printed`.
+Surplus completion packets or an unexpected busy phase during settling prevent
+a clean result and can leave `Sent`. A broken status channel, malformed
+packet, or missing completion when the progress deadline expires leaves
+`Unknown` with the underlying error. The driver never resends an ambiguous job.
 
-The qualification covers QL-700 on bidirectional USB. See the
-[physical evidence and its limits](../hardware-verification.md#ql-700-usb-completion)
-and [open questions](open-questions.md) for deferred investigations.
+Physical verification covers selected QL-700 setups.
+[Hardware evidence](../hardware-verification.md#ql-700-usb-completion)
