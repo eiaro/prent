@@ -21,6 +21,11 @@ The `image` extra provides Pillow for file paths, encoded bytes, and Pillow
 images. Catalogs, discovery, and status can be used without Pillow. Wheels
 target the CPython 3.11 stable ABI for standard CPython builds.
 
+## Development CLI
+
+Run `python tools/prent_cli.py --help` from a checkout with the image
+extra installed. See [printer selection, patterns and confirmation](tools/README.md).
+
 ## Discover and choose media
 
 ```python
@@ -125,18 +130,28 @@ job = printer.prepare("label.png")  # offline
 
 Supply one finished monochrome design at nominal 180 dpi. Image width
 is the feed length in dots, with the left column first. Image height
-is 1–50 dots across the tape. Row zero maps to head dot 44 and row y
-to dot 44 + y on the nominal 128-dot head. Shorter images keep the same
+is 1–50 dots across the tape. Row zero maps to head dot 36 and row y
+to dot 36 + y on the nominal 128-dot head. Shorter images keep the same
 origin. Prent applies no scaling, centering or rotation. The only selectable
 option is luminance threshold (default 128). Profile 00 is fixed.
 
-The 20 leading and 130 trailing blank columns and dots 44–93 reproduce
-one 480 × 50 Windows GDI reference. These are provisional settings.
-Physical margins, usable limits and repeatability remain uncalibrated.
-An independent prototype printed on 9 mm tape with some line gaps.
-Prent's verification is offline and uses mocked USB. Linux, Windows and
-macOS have native USB transports subject to the requirements below.
-Live Rhino operation on each platform remains unqualified.
+**Physical placement evidence for 9 mm tape:** the OEM origin 44 placed
+a 50-dot frame at 44–93 and clipped its lower border. A 40-dot frame at
+44–83 printed completely. A head comb estimated the tape window near
+30–91. A 120 × 50 frame at 36–85 then printed completely with clearance
+at both tape edges. This supports the corrected 36 origin. Minor
+discontinuities at one consistent head position remain, suggesting a
+possible weak thermal element. Cassette variation and mechanical
+tolerances are unqualified. The OEM capture comparison remains pinned
+separately to origin 44. Neither it nor the corrected output claims
+binary identity between those placements.
+
+Windows WinUSB discovery, bidirectional status and native Rust printing
+worked on the tested original 6000. Submission of a 480 × 50 job took
+7.239 seconds. Physical completion time remains unknown.
+Use the keypad cutter. Neither a standalone ESC E nor ESC E after a
+complete job produced a cut. Other tape widths and platforms remain
+unqualified for this model.
 
 Use `printer.status()` for diagnostics and `printer.print(job)` for submission.
 The five stages are preamble, ESC A exchange, profile and image, ESC A
@@ -157,9 +172,9 @@ buffers and stays below the native 64 KiB ceiling. In two prototype runs,
 86 columns took 526–572 ms to write and the next poll took 737–818 ms.
 Allowing both upper values per 86 columns suggests about 2.6 seconds
 for 160 columns, leaving headroom under the default 5-second timeout.
-The driver assumes the printer retains the ESC B offset and ESC D length
-across USB bulk transfers. This assumption, the mechanical pacing estimate
-and the transfer limits remain unverified on hardware. Shorter timeouts can still fail.
+Segmented transfers worked on the tested labels. This supports persistence
+of ESC B and ESC D across those transfers. The pacing estimate and limits
+remain provisional. Shorter timeouts can still fail.
 No total label length limit is imposed by this policy.
 
 ## Transport requirements

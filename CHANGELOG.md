@@ -6,10 +6,12 @@ and [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - Add experimental original DYMO Rhino 6000 support for 9 mm tape over
-  bidirectional USB in Rust and Python. The concatenated byte stream is
-  binary-identical to capture 19. USB transfer boundaries differ because
-  Prent splits the image at 160 columns or 1,024 bytes and sends the
-  original 130-column trailer in one transfer.
+  bidirectional USB in Rust and Python. The independent OEM reference at
+  origin 44 remains binary-identical to capture 19; physical testing supports
+  production placement at origin 36, which therefore differs in raster
+  placement. USB transfer boundaries differ because Prent splits the image
+  at 160 columns or 1,024 bytes and sends the original 130-column trailer
+  in one transfer. Add the development-only `tools/prent_cli.py` utility.
 - Add optional USB Printer Class port status to `Transport` and a
   `MediaNotReady` condition for ambiguous cassette or cover states.
 

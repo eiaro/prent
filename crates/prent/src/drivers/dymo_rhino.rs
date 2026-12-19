@@ -1,6 +1,6 @@
 //! Experimental original DYMO Rhino 6000. Image x advances along the tape,
-//! y increases from head dot 44. Placement and feed reproduce capture 19
-//! for 9 mm media and are provisional outside that reference.
+//! y increases from head dot 36. The original OEM capture is tested
+//! independently at dot 44 in the developer calibration module.
 use std::{sync::OnceLock, time::Duration};
 
 use crate::{
@@ -16,6 +16,9 @@ use crate::{
 pub struct DymoRhinoRasterDriver;
 
 const MODEL: &str = "Rhino 6000";
+// Physical test showed a complete 50-dot frame with tape-edge clearance.
+// Mechanical tolerances and other 9 mm cassettes remain unqualified.
+const FIRST_DOT: usize = 36;
 const USB: (u16, u16) = (0x0922, 0x0016);
 const PREAMBLE: [u8; 16] = [0; 16];
 const QUERY: &[u8] = b"\x1bA";
@@ -113,28 +116,7 @@ impl Driver for DymoRhinoRasterDriver {
             ));
         }
         let threshold = options.threshold.unwrap_or(128);
-        let mut payload = PREAMBLE.to_vec();
-        payload.extend(QUERY);
-        payload.extend(b"\x1bC\0");
-        let mut encoder = ColumnEncoder::default();
-        for _ in 0..20 {
-            encoder.column(&[0; 16], |bytes| payload.extend_from_slice(bytes));
-        }
-        raster(&mut payload, image, threshold, &mut encoder);
-        payload.extend(QUERY);
-        // Preserve the reference's repeated zero-length command at EndDoc.
-        for count in TRAILER {
-            payload.extend(BLANK);
-            payload.extend(std::iter::repeat_n(SYN, count));
-        }
-        Ok(EncodedJob {
-            page_ends: vec![payload.len()],
-            payload,
-            options: PrintOptions {
-                threshold: Some(threshold),
-                ..Default::default()
-            },
-        })
+        Ok(encode_job(raster(image, threshold, FIRST_DOT), threshold))
     }
 
     fn preflight(
@@ -225,19 +207,46 @@ impl ColumnEncoder {
     }
 }
 
-fn raster(out: &mut Vec<u8>, image: &Image, threshold: u16, encoder: &mut ColumnEncoder) {
+fn encode_job(columns: impl IntoIterator<Item = [u8; 16]>, threshold: u16) -> EncodedJob {
+    let mut payload = PREAMBLE.to_vec();
+    payload.extend(QUERY);
+    payload.extend(b"\x1bC\0");
+    let mut encoder = ColumnEncoder::default();
+    for _ in 0..20 {
+        encoder.column(&[0; 16], |bytes| payload.extend_from_slice(bytes));
+    }
+    for line in columns {
+        encoder.column(&line, |bytes| payload.extend_from_slice(bytes));
+    }
+    payload.extend(QUERY);
+    // Preserve the reference's repeated zero-length command at EndDoc.
+    for count in TRAILER {
+        payload.extend(BLANK);
+        payload.extend(std::iter::repeat_n(SYN, count));
+    }
+    EncodedJob {
+        page_ends: vec![payload.len()],
+        payload,
+        options: PrintOptions {
+            threshold: Some(threshold),
+            ..Default::default()
+        },
+    }
+}
+
+fn raster(image: &Image, threshold: u16, first_dot: usize) -> impl Iterator<Item = [u8; 16]> + '_ {
     let width = image.dimensions_px().0 as usize;
-    for x in 0..width {
+    (0..width).map(move |x| {
         let mut line = [0u8; 16];
         for (y, row) in image.rgb8().chunks_exact(width * 3).enumerate() {
             let i = 3 * x;
             if crate::image::luminance([row[i], row[i + 1], row[i + 2]]) < u32::from(threshold) {
-                let dot = 44 + y;
+                let dot = first_dot + y;
                 line[dot / 8] |= 1 << (dot % 8);
             }
         }
-        encoder.column(&line, |bytes| out.extend_from_slice(bytes));
-    }
+        line
+    })
 }
 
 fn port(t: &mut dyn Transport, timeout: Duration) -> Result<u8, Error> {
@@ -336,3 +345,6 @@ fn poll(t: &mut dyn Transport, timeout: Duration) -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod calibration;

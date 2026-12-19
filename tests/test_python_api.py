@@ -168,7 +168,7 @@ def test_rhino_offline() -> None:
     job = printer.prepare(image)
     assert job.driver_id == "dymo_rhino_raster"
     assert job.options.threshold == 128
-    assert job.payload[44:-138] == b"\x16\x1bB\x0b\x1bD\x01\x16\x20"
+    assert job.payload[44:-138] == b"\x16\x1bB\x0a\x1bD\x01\x16\x20"
     assert printer.prepare(image, prent.PrintOptions(threshold=127)).payload[44:-138] == b"\x16\x16"
     with pytest.raises(prent.UnsupportedCapabilityError):
         printer.prepare(image, prent.PrintOptions(cut=prent.CutMode.END_OF_JOB))

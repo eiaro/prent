@@ -14,9 +14,21 @@ The Rust implementation uses the functional findings of
 `rhino6000-handoff-v2.zip` reference. The independent prototype supplied
 9 mm printing and timing observations. Windows GDI capture 19 supplied
 placement, feed and the complete 5,465-byte comparison, including the
-second zero-length command after 75 trailer columns. The Rust driver
-has been verified offline. No OEM code, private fixtures or prototype
+second zero-length command after 75 trailer columns. Windows WinUSB tests
+demonstrated native printing, discovery, status and segmented transfers on
+the tested labels. No OEM code, private fixtures or prototype
 runtime dependencies are distributed.
+
+The 9 mm comb indicated an approximate window of dots 30–91. The OEM
+44–93 frame clipped its lower border, while 44–83 was intact. A physical
+120 × 50 frame at 36–85 printed completely with clearance at both tape
+edges. This supports production origin 36 for the tested 9 mm cassette.
+Minor discontinuities at one consistent head position suggest a possible
+weak thermal element. Cassette variation and mechanical tolerances remain
+unqualified. Corrected production output therefore differs in placement
+from capture 19. Its independent golden comparison remains pinned to
+OEM origin 44 and unchanged image bytes.
+See the [cutter findings and separate 6500 evidence](reference/rhino-cut.md).
 
 To repeat the optional test, extract `tests/fixtures/gdi-9mm` from the
 handoff outside the repository. Set `RHINO_GDI_DIR` to that directory
@@ -34,9 +46,15 @@ with Image.open(root / "source.png") as image:
     (root / "source.rgb").write_bytes(image.convert("RGB").tobytes())
 ```
 
-Run `cargo test --locked -p prent --test dymo_rhino gdi_reference -- --ignored`.
-The mock decodes each transfer with persistent offset and length and
-compares all head dots and the concatenated writes against the reference.
+Run `cargo test --locked -p prent --lib oem_placement_reference -- --ignored`
+for the binary-identical reference at the original OEM origin 44. The
+production driver uses origin 36, which physical evidence supports, so its
+stream is intentionally different in raster placement.
+Run `cargo test --locked -p prent --test dymo_rhino gdi_reference -- --ignored`
+for the production submission path.
+The production-path mock decodes each transfer with persistent offset and
+length and checks every head dot and image pixel at origin 36. The separate
+OEM reference test verifies binary identity at origin 44.
 
 ## Policy summary
 

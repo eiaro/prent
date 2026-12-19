@@ -66,9 +66,9 @@ fn asymmetric_columns_and_persistent_offsets() {
     }
     let image = Image::from_rgb8(5, 50, rgb).unwrap();
     let job = p.prepare(&image, &PrintOptions::default()).unwrap();
-    let expected = b"\x1bB\x05\x1bD\x03\x16\x90\0\x80\
+    let expected = b"\x1bB\x04\x1bD\x03\x16\x90\0\x80\
                      \x1bD\0\x16\x16\x1bD\x01\x16\x10\
-                     \x1bB\x06\x1bD\x06\x16\x01\0\0\0\0\x20";
+                     \x1bB\x05\x1bD\x06\x16\x01\0\0\0\0\x20";
     assert_eq!(&job.payload()[44..job.payload().len() - 138], expected);
     assert!(matches!(
         p.prepare(
@@ -242,7 +242,7 @@ fn check_writes(image: &Image) -> Vec<u8> {
         if (20..20 + width as usize).contains(&x) {
             for y in 0..height as usize {
                 if image.rgb8()[3 * (y * width as usize + x - 20)] == 0 {
-                    expected[(44 + y) / 8] |= 1 << ((44 + y) % 8);
+                    expected[(36 + y) / 8] |= 1 << ((36 + y) % 8);
                 }
             }
         }
@@ -399,8 +399,6 @@ fn gdi_reference() {
     let root = std::path::PathBuf::from(std::env::var_os("RHINO_GDI_DIR").unwrap());
     let rgb = std::fs::read(root.join("source.rgb")).unwrap();
     let image = Image::from_rgb8(480, 50, rgb).unwrap();
-    let wire = std::fs::read(root.join("19-corrected-wire.bin")).unwrap();
     let data = check_writes(&image);
     assert_eq!(data.len(), 5465);
-    assert!(data == wire, "capture 19 differs");
 }
