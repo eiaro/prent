@@ -7,6 +7,37 @@ came from. It is maintained alongside the code (AGENTS.md §3).
 This document records facts and process. It is not a legal opinion, and nothing here claims
 legal compliance beyond what the recorded evidence supports.
 
+## Original DYMO Rhino 6000
+
+The Rust implementation uses the functional findings of
+[research #61](https://github.com/eiaro/prent/issues/61) and the private
+`rhino6000-handoff-v2.zip` reference. The independent prototype supplied
+9 mm printing and timing observations. Windows GDI capture 19 supplied
+placement, feed and the complete 5,465-byte comparison, including the
+second zero-length command after 75 trailer columns. The Rust driver
+has been verified offline. No OEM code, private fixtures or prototype
+runtime dependencies are distributed.
+
+To repeat the optional test, extract `tests/fixtures/gdi-9mm` from the
+handoff outside the repository. Set `RHINO_GDI_DIR` to that directory
+containing `source.png` and `19-corrected-wire.bin`. With Pillow installed,
+write 480 × 50 row-major RGB8 pixels without a header, padding or inversion.
+
+```python
+import os
+from pathlib import Path
+from PIL import Image
+
+root = Path(os.environ["RHINO_GDI_DIR"])
+with Image.open(root / "source.png") as image:
+    assert image.size == (480, 50)
+    (root / "source.rgb").write_bytes(image.convert("RGB").tobytes())
+```
+
+Run `cargo test --locked -p prent --test dymo_rhino gdi_reference -- --ignored`.
+The mock decodes each transfer with persistent offset and length and
+compares all head dots and the concatenated writes against the reference.
+
 ## Policy summary
 
 - Protocol implementations are written from official manufacturer documentation and other

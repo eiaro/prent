@@ -119,9 +119,7 @@ fn raster(page: &Page, profile: &Profile, image: &Image, threshold: u16, out: &m
             {
                 let red =
                     page.two_color && p[0] >= 128 && p[0].saturating_sub(p[1].max(p[2])) >= 64;
-                let luma =
-                    (299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2]) + 500)
-                        / 1000;
+                let luma = crate::image::luminance(*p);
                 if red || luma < u32::from(threshold) {
                     // Map logical x into the head's wire order. Feed order remains unchanged.
                     let pin = usize::from(page.stock.offset + page.stock.columns - 1) - x;

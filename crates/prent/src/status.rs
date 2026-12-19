@@ -14,6 +14,8 @@ pub enum PrinterState {
 #[non_exhaustive]
 pub enum PrinterCondition {
     NoMedia,
+    /// Media unavailable or cover open, with no more specific evidence.
+    MediaNotReady,
     EndOfMedia,
     CutterJam,
     InUse,

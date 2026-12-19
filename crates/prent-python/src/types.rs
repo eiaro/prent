@@ -431,6 +431,7 @@ impl PrinterCondition {
     fn kind(&self) -> &'static str {
         use status::PrinterCondition::*;
         match self.0 {
+            MediaNotReady => "media_not_ready",
             NoMedia => "no_media",
             EndOfMedia => "end_of_media",
             CutterJam => "cutter_jam",

@@ -1,5 +1,9 @@
 use crate::Error;
 
+pub(crate) fn luminance([r, g, b]: [u8; 3]) -> u32 {
+    (299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) + 500) / 1000
+}
+
 /// Row-major RGB8 pixels. RGBA input is composited onto white on construction.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Image {

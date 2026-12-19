@@ -154,7 +154,7 @@ fn pipes(device: &Device, selected: Option<u8>) -> io::Result<Pipes> {
 
 pub(super) struct UsbTransport {
     endpoint: Connection,
-    // nusb endpoints keep their interface claim alive.
+    interface: nusb::Interface,
     input: Option<Endpoint<Bulk, In>>,
     output: Endpoint<Bulk, Out>,
     unread: io::Cursor<Vec<u8>>,
@@ -219,6 +219,7 @@ impl UsbTransport {
         super::positive(timeout.saturating_sub(start.elapsed()))?;
         Ok(Self {
             endpoint: connection,
+            interface,
             input,
             output,
             unread: io::Cursor::default(),
@@ -233,6 +234,33 @@ fn completion(completion: Completion) -> io::Result<Completion> {
 }
 
 impl Transport for UsbTransport {
+    fn usb_port_status(&mut self, timeout: Duration) -> io::Result<u8> {
+        use nusb::transfer::{ControlIn, ControlType, Recipient};
+        super::positive(timeout)?;
+        let reply = self
+            .interface
+            .control_in(
+                ControlIn {
+                    control_type: ControlType::Class,
+                    recipient: Recipient::Interface,
+                    request: 1,
+                    value: 0,
+                    index: self.interface.interface_number().into(),
+                    length: 1,
+                },
+                timeout,
+            )
+            .wait()
+            .map_err(io::Error::from)?;
+        match reply.as_slice() {
+            [byte] => Ok(*byte),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid GET_PORT_STATUS length",
+            )),
+        }
+    }
+
     fn connection(&self) -> Option<&Connection> {
         Some(&self.endpoint)
     }
@@ -251,7 +279,7 @@ impl Transport for UsbTransport {
         if self.write_timed_out {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let bytes = &bytes[..bytes.len().min(64 * 1024)];
+        let bytes = &bytes[..bytes.len().min(super::USB_WRITE_LIMIT)];
         let mut buffer = self.output.allocate(bytes.len());
         buffer.extend_from_slice(bytes);
         self.output.submit(buffer);

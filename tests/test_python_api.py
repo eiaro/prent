@@ -13,9 +13,9 @@ import prent
 
 
 def test_native_catalog_and_errors() -> None:
-    assert len(prent.models()) == 18
+    assert len(prent.models()) == 19
     assert prent.__version__ == sys.modules["prent._native"].__version__
-    assert prent.list_drivers() == ("brother_ql_raster",)
+    assert prent.list_drivers() == ("brother_ql_raster", "dymo_rhino_raster")
     profile = prent.model("QL-700")
     assert profile.manufacturer == "Brother"
     assert prent.PrintOption.COPIES in profile.capabilities.selectable_options
@@ -157,3 +157,20 @@ def test_single_image_direct_print_without_an_endpoint() -> None:
     printer = prent.Printer(model="QL-700", media="62")
     with pytest.raises(prent.TransportError, match="connection"):
         printer.print(png.getvalue())
+
+
+def test_rhino_offline() -> None:
+    printer = prent.Printer(model="Rhino 6000", media="9")
+    assert prent.model("Rhino 6000").manufacturer == "DYMO"
+    assert prent.media("Rhino 6000", "9").dimensions.width_um == 9000
+    image = Image.new("L", (2, 50), 255)
+    image.putpixel((1, 49), 127)
+    job = printer.prepare(image)
+    assert job.driver_id == "dymo_rhino_raster"
+    assert job.options.threshold == 128
+    assert job.payload[44:-138] == b"\x16\x1bB\x0b\x1bD\x01\x16\x20"
+    assert printer.prepare(image, prent.PrintOptions(threshold=127)).payload[44:-138] == b"\x16\x16"
+    with pytest.raises(prent.UnsupportedCapabilityError):
+        printer.prepare(image, prent.PrintOptions(cut=prent.CutMode.END_OF_JOB))
+    with pytest.raises(prent.ConfigurationError):
+        printer.prepare(Image.new("1", (1, 51)))

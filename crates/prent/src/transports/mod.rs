@@ -10,6 +10,8 @@ mod tcp;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod usb;
 
+pub(crate) const USB_WRITE_LIMIT: usize = 64 * 1024;
+
 /// Opens the native transport corresponding to the connection URI.
 #[derive(Clone, Debug, Default)]
 pub struct NativeTransportFactory {
