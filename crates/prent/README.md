@@ -25,9 +25,11 @@ std::fs::write("PRENT.bin", job.payload())?;
 For the experimental original DYMO Rhino 6000, register
 `prent::drivers::dymo_rhino::DymoRhinoRasterDriver` and select
 `.model("Rhino 6000").media("9")`. Supply one image at nominal 180 dpi,
-with x along feed and y from head dot 44 through at most 93. The fixed
-20/130 blank columns reproduce one reference, with physical margins
-unverified. Use bidirectional USB `usb://0x0922:0x0016` and manual cutting.
+with x along feed and y from head dot 36 through at most 85. The fixed
+20/130 blank columns reproduce one reference. The tested 9 mm cassette
+clipped the lower border at 44–93 and preserved the frame at 44–83.
+Physical testing of a 120 × 50 frame supports the corrected 36–85 placement.
+Use bidirectional USB `usb://0x0922:0x0016` and manual cutting.
 Submission requires `Transport::usb_port_status` and returns at most
 `Sent` on success.
 

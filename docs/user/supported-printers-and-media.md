@@ -6,7 +6,13 @@ Select model `Rhino 6000`, driver `dymo_rhino_raster` and catalog media
 `9` for continuous 9 mm tape. Only the original USB device `0922:0016`
 is supported. Use manual cutting and a single finished image at nominal
 180 dpi. Width runs along feed and height is 1–50 dots starting at head
-dot 44. The placement and 20/130 blank feed steps come from one reference.
+dot 36. The 20/130 blank feed steps and OEM origin 44 come from the OEM
+reference. Physical testing supports the corrected origin 36: a 120 × 50
+frame at dots 36–85 printed fully with tape-edge clearance, while the OEM
+50-dot placement at 44–93 clipped its lower border. A 40-dot frame at
+44–83 printed fully. Minor discontinuities at one head position may
+indicate a weak thermal element. Cassette variation and mechanical
+tolerances remain unqualified.
 Only luminance threshold is selectable. `Ready` cannot verify tape width,
 mechanical condition or completion. See the [Rhino usage and timing
 notes](../../README.md#experimental-dymo-rhino-6000).

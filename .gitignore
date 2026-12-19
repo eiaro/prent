@@ -37,6 +37,7 @@ Thumbs.db
 
 # Local hardware-test output (raster dumps may contain label contents)
 tests/hardware/output/
+/job.bin
 
 # Local Brother QL OEM reference corpus.
 /tests/fixtures/brother_ql/manifest.json

@@ -46,6 +46,7 @@ module-name = "prent._native"
 python-source = "src"
 features = ["extension-module"]
 exclude = [
+    "tools/**",
     "rhino6000-handoff*.zip",
     "tests/**", "temp/**", "**/OEM.bin", "**/input.ps", "**/PRENT.bin",
     "**/__pycache__/**", "**/*.pyd", "**/*.so", "**/*.dylib",
@@ -53,6 +54,7 @@ exclude = [
 include = [{ path = "LICENSE", format = "sdist" }]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 minversion = "8.3"
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-config", "--import-mode=importlib"]
