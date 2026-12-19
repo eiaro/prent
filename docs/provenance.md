@@ -23,6 +23,12 @@ semantics. No manual content or third-party implementation is distributed.
 | BRO-PT-E550 v1.02 | Project maintainer, 2026-12-20 | Functional facts under decision 5 |
 | BRO-PT-P900 v1.02 | Project maintainer, 2026-12-20 | Functional facts under decision 5 |
 
+The maintainer also approved the [supplemental Brother sources](reference/protocol-references.md#bro-pt-speed)
+on 2026-12-20 under decision 5. The public specification pages, 2016
+catalogue and Cube Plus product sheet supply numeric speed and resolution
+facts for completion timing and capability reporting. No redistribution
+rights are assumed for those materials.
+
 The maintainer supplied independent Bluetooth HCI observations from the OEM app
 on a Pixel 7 Pro, 2026-12-19/20, PT-P300BT with 9 mm tape. Firmware and app
 versions were unavailable. Synthetic text and a known RGB frame established

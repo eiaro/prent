@@ -37,6 +37,7 @@ def test_native_catalog_and_errors() -> None:
 def test_ptouch_firmware_finishing() -> None:
     printer = prent.Printer(model="PT-P300BT", media="9")
     image = Image.new("1", (160, 50), 1)
+    assert prent.model("PT-P300BT").capabilities.resolutions == [prent.Resolution(180, 180)]
     baseline = printer.prepare(image)
     assert baseline.options.trim_marks
     assert baseline.options.final_feed

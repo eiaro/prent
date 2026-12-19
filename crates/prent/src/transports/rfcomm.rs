@@ -6,26 +6,46 @@ use std::{
     num::NonZeroU16,
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::Devices::Communication::{
     GetCommState, SetCommState, SetCommTimeouts, COMMTIMEOUTS, DCB,
 };
+use windows_sys::Win32::System::IO::CancelSynchronousIo;
 
 struct Serial(File, Connection);
 
 pub(super) fn open(port: NonZeroU16, timeout: Duration) -> io::Result<Box<dyn Transport>> {
-    // A Bluetooth connection can block inside CreateFile. A late result is
-    // dropped by the disconnected channel and can never transmit a job.
+    connect_with_timeout(timeout, move || connect(port)).map(|s| Box::new(s) as Box<dyn Transport>)
+}
+
+// Windows can block in CreateFile. Only the caller can use the opened port.
+// A result arriving after the timeout is dropped by the disconnected channel.
+fn connect_with_timeout<T: Send + 'static>(
+    timeout: Duration,
+    connect: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let start = Instant::now();
     let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::Builder::new().spawn(move || {
-        let _ = tx.send(connect(port));
+    let worker = std::thread::Builder::new().spawn(move || {
+        if start.elapsed() < timeout {
+            let _ = tx.send(connect());
+        } else {
+            let _ = tx.send(Err(io::ErrorKind::TimedOut.into()));
+        }
     })?;
-    let serial = rx.recv_timeout(timeout).map_err(|e| match e {
-        mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-        mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe,
-    })??;
-    Ok(Box::new(serial))
+    match rx.recv_timeout(timeout.saturating_sub(start.elapsed())) {
+        Ok(result) => result,
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // SAFETY: the JoinHandle owns the thread handle throughout this call.
+            // Best effort: the operation may have finished or be non-cancellable.
+            unsafe {
+                CancelSynchronousIo(worker.as_raw_handle());
+            }
+            Err(io::ErrorKind::TimedOut.into())
+        }
+    }
 }
 
 fn connect(port: NonZeroU16) -> io::Result<Serial> {
@@ -90,5 +110,26 @@ impl Transport for Serial {
     fn write(&mut self, b: &[u8], timeout: Duration) -> io::Result<usize> {
         self.deadline(timeout)?;
         self.0.write(b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_open_drops_the_resource_without_a_retry() {
+        let (release, wait) = mpsc::channel::<()>();
+        let (resource, closed) = mpsc::channel::<()>();
+        let result = connect_with_timeout(Duration::from_millis(25), move || {
+            let _ = wait.recv();
+            Ok(resource)
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        drop(release);
+        assert_eq!(
+            closed.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
     }
 }

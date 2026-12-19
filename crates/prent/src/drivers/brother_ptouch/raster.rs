@@ -1,4 +1,6 @@
-use super::{Cutting, EncodedJob, Error, Family::*, Image, PrintOptions, Profile, Tape};
+use super::{
+    Cutter, Cutting, EncodedJob, Error, Family::*, Image, PrintOptions, Profile, StatusMode, Tape,
+};
 use crate::{drivers::brother::ptouch_packbits, image::luminance};
 
 pub(super) fn encode(
@@ -26,7 +28,7 @@ pub(super) fn encode(
         out.extend(b"\x1bia\x01\x1b@");
     } else {
         out.extend(b"\x1b@\x1bia\x01");
-        if p.family == E550 || p.id == "PT-P910BT" {
+        if p.status_mode == StatusMode::QueryAndEnable {
             out.extend(b"\x1bi!\x00");
         }
     }
@@ -53,14 +55,14 @@ pub(super) fn encode(
     } else {
         out.extend(b"\x1biM");
         out.push(if auto { 64 } else { 0 });
-        if auto && (p.family == P900 || (p.family == E550 && p.id != "PT-P710BT")) {
+        if auto && p.cutter == Cutter::FullAndHalf {
             out.extend(b"\x1biA\x01");
         }
         out.extend(b"\x1biK");
         out.push(advanced);
     }
     out.extend(b"\x1bid");
-    out.extend([if p.family == P300Bt { 28 } else { 14 }, 0, b'M', 2]);
+    out.extend([p.margin_dots(), 0, b'M', 2]);
 
     let bytes = if p.family == P900 { 70 } else { 16 };
     let opcode = if p.family == H500 { b'g' } else { b'G' };

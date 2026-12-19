@@ -57,6 +57,13 @@ pub struct FeedMargins {
 }
 
 /// Unspecified values delegate to the driver. Darkness is a percentage from 0 to 100.
+/// Use struct update syntax to leave unrequested settings at their defaults.
+///
+/// ```
+/// use prent::PrintOptions;
+/// let options = PrintOptions { threshold: Some(128), ..PrintOptions::default() };
+/// assert_eq!(options.final_feed, None);
+/// ```
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PrintOptions {
     pub copies: Option<NonZeroU16>,

@@ -161,6 +161,8 @@ fn finishing_is_model_specific() {
 #[derive(Clone)]
 struct Fragments {
     input: io::Cursor<Vec<u8>>,
+    readable: bool,
+    fail_at: Option<usize>,
     output: Arc<Mutex<Vec<u8>>>,
 }
 impl TransportFactory for Fragments {
@@ -170,16 +172,23 @@ impl TransportFactory for Fragments {
 }
 impl Transport for Fragments {
     fn capabilities(&self) -> TransportCapabilities {
-        TransportCapabilities { readable: true }
+        TransportCapabilities {
+            readable: self.readable,
+        }
     }
     fn read(&mut self, b: &mut [u8], timeout: Duration) -> io::Result<usize> {
-        assert!(!timeout.is_zero());
+        assert!(self.readable && !timeout.is_zero());
         let n = b.len().min(3);
         self.input.read(&mut b[..n])
     }
     fn write(&mut self, b: &[u8], _: Duration) -> io::Result<usize> {
-        let n = b.len().min(7);
-        self.output.lock().unwrap().extend(&b[..n]);
+        let mut out = self.output.lock().unwrap();
+        let remaining = self.fail_at.unwrap_or(usize::MAX) - out.len();
+        if remaining == 0 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let n = b.len().min(7).min(remaining);
+        out.extend(&b[..n]);
         Ok(n)
     }
 }
@@ -193,13 +202,24 @@ fn packet(event: u8, phase: u8) -> [u8; 32] {
     data
 }
 fn session(input: Vec<u8>) -> (Printer, Arc<Mutex<Vec<u8>>>) {
+    mock("PT-P300BT", input, true, None)
+}
+
+fn mock(
+    model: &str,
+    input: Vec<u8>,
+    readable: bool,
+    fail_at: Option<usize>,
+) -> (Printer, Arc<Mutex<Vec<u8>>>) {
     let output = Arc::new(Mutex::new(vec![]));
     let factory = Fragments {
         input: io::Cursor::new(input),
+        readable,
+        fail_at,
         output: output.clone(),
     };
-    let p = builder("PT-P300BT", "9")
-        .connection("rfcomm://COM6")
+    let p = builder(model, "9")
+        .connection("tcp://localhost:9100")
         .transport_factory(Arc::new(factory))
         .build()
         .unwrap();
@@ -262,5 +282,148 @@ fn mismatched_or_faulted_printer_stops_before_job() {
     );
     for uri in ["rfcomm://COM0", "rfcomm://COM6/other", "rfcomm://6"] {
         assert!(Connection::parse(uri).is_err());
+    }
+}
+
+#[test]
+fn documented_commands_and_status_by_model() {
+    // P710BT has no documented discriminator. Use a synthetic non-catalogue byte.
+    for (model, code, query, enable, interval, wide) in [
+        ("PT-H500", 0x64, true, false, false, false),
+        ("PT-E500", 0x65, true, false, false, false),
+        ("PT-P700", 0x67, true, false, false, false),
+        ("PT-E550W", 0x66, false, false, true, false),
+        ("PT-P750W", 0x68, false, false, true, false),
+        ("PT-P710BT", 0xfe, true, true, false, false),
+        ("PT-P900", 0x71, true, false, true, true),
+        ("PT-P900W", 0x69, true, false, true, true),
+        ("PT-P900W", 0x6f, true, false, true, true),
+        ("PT-P950NW", 0x70, true, false, true, true),
+        ("PT-P910BT", 0x78, true, true, true, true),
+    ] {
+        let mut input = Vec::new();
+        for event in if query { &[5, 0, 1][..] } else { &[1][..] } {
+            let mut data = packet(*event, u8::from(*event != 0));
+            data[4] = code;
+            input.extend(data);
+        }
+        let (printer, output) = mock(model, input, true, None);
+        assert_eq!(printer.capabilities().status, query, "{model}");
+        if !query {
+            assert!(matches!(printer.status(), Err(Error::StatusUnavailable)));
+            assert!(output.lock().unwrap().is_empty());
+        }
+        let image = frame(300, if wide { 106 } else { 50 });
+        let options = PrintOptions {
+            cutting: Some(Cutting::AfterEachLabel),
+            final_feed: Some(false),
+            half_cut: interval.then_some(true),
+            ..Default::default()
+        };
+        let job = printer.prepare(&image, &options).unwrap();
+        let mut header = vec![0; if wide { 200 } else { 100 }];
+        header.extend(b"\x1b@\x1bia\x01");
+        if enable {
+            header.extend(b"\x1bi!\0");
+        }
+        header.extend(b"\x1biz\x84\0\x09\0\x2c\x01\0\0");
+        header.extend([if wide { 2 } else { 0 }, 0]);
+        header.extend(b"\x1biM\x40");
+        if interval {
+            header.extend(b"\x1biA\x01");
+        }
+        header.extend(b"\x1biK");
+        header.push(if interval { 4 } else { 0 });
+        header.extend(b"\x1bid\x0e\0M\x02");
+        assert!(job.payload().starts_with(&header), "{model}");
+        assert_eq!(
+            printer.submit(&job).unwrap().outcome,
+            PrintOutcome::Printed,
+            "{model}"
+        );
+        let mut expected = if query { b"\x1biS".to_vec() } else { vec![] };
+        expected.extend(job.payload());
+        assert_eq!(*output.lock().unwrap(), expected, "{model}");
+    }
+}
+
+#[test]
+fn write_only_and_interrupted_submissions_preserve_evidence() {
+    let (printer, output) = mock("PT-H500", vec![], false, None);
+    let image = frame(160, 50);
+    let job = printer.prepare(&image, &Default::default()).unwrap();
+    assert_eq!(printer.submit(&job).unwrap().outcome, PrintOutcome::Sent);
+    assert_eq!(*output.lock().unwrap(), job.payload());
+
+    let (printer, output) = mock("PT-P300BT", vec![], false, None);
+    assert!(matches!(
+        printer.print_image(&image, &Default::default()),
+        Err(Error::StatusUnavailable)
+    ));
+    assert!(output.lock().unwrap().is_empty());
+
+    let reply = packet(0, 0);
+    let (printer, output) = mock("PT-P300BT", [reply, reply].concat(), true, Some(23));
+    let result = printer.print_image(&image, &Default::default()).unwrap();
+    assert_eq!(result.outcome, PrintOutcome::Unknown);
+    let Some(Error::AmbiguousSubmission(cause)) = result.detail else {
+        panic!("missing write failure")
+    };
+    assert!(matches!(*cause,Error::Transport(ref e) if e.kind()==io::ErrorKind::TimedOut));
+    assert_eq!(output.lock().unwrap().len(), 23);
+}
+
+#[test]
+fn completion_survives_truncated_cleanup_and_stale_events_do_not_confirm_printing() {
+    let reply = packet(0, 0);
+    let completed = packet(1, 1);
+    let mut input = [reply, reply, packet(6, 1), completed].concat();
+    input.extend(&packet(6, 0)[..10]);
+    let (printer, _) = session(input);
+    let result = printer
+        .print_image(&frame(160, 50), &Default::default())
+        .unwrap();
+    assert_eq!(result.outcome, PrintOutcome::Printed);
+    assert!(
+        matches!(result.detail,Some(Error::Transport(e)) if e.kind()==io::ErrorKind::UnexpectedEof)
+    );
+    let (printer, _) = session([reply, reply, completed].concat());
+    assert_eq!(
+        printer
+            .print_image(&frame(160, 50), &Default::default())
+            .unwrap()
+            .outcome,
+        PrintOutcome::Unknown
+    );
+}
+
+#[test]
+fn documented_faults_and_interleaved_notifications() {
+    let mut notification = packet(5, 0);
+    notification[4] = 0x71;
+    let mut reply = packet(0, 0);
+    reply[4] = 0x71;
+    let (p, output) = mock("PT-P900", [notification, reply].concat(), true, None);
+    assert_eq!(
+        p.status().unwrap().state,
+        prent::status::PrinterState::Ready
+    );
+    assert_eq!(*output.lock().unwrap(), b"\x1biS");
+
+    for (field, flag) in [(7, 0x21), (8, 1), (9, 4)] {
+        let mut fault = packet(1, 1);
+        fault[4] = 0x71;
+        fault[field] = flag;
+        let (p, _) = mock("PT-P900", [reply, notification, fault].concat(), true, None);
+        let result = p
+            .print_image(&frame(160, 106), &Default::default())
+            .unwrap();
+        assert_eq!(result.outcome, PrintOutcome::Failed);
+        assert!(matches!(result.detail, Some(Error::Protocol(_))));
+    }
+    for code in [0x69, 0x6f] {
+        reply[4] = code;
+        let (p, _) = mock("PT-P710BT", reply.to_vec(), true, None);
+        assert!(matches!(p.status(), Err(Error::Protocol(_))));
     }
 }

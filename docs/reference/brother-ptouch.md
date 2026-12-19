@@ -1,4 +1,6 @@
-# Brother P-touch raster
+# Experimental Brother P-touch raster
+
+Physical validation of Prent submissions is pending for all models.
 
 Register `prent::drivers::brother_ptouch::BrotherPtouchRasterDriver` in a Rust
 registry. Python registers `brother_ptouch_raster` by default. Preparation is
@@ -36,6 +38,15 @@ or uppercase G (E550). The 360 dpi family uses 560 bits, starting from
 the right margin in the pin diagram, 200 invalidate bytes and page flag 2
 for a single page. The detailed P900 command definitions take precedence
 over the conflicting opcode summary and generic 180 dpi example.
+The manual cross-check covered both families' printed pages 5, 17-20
+and 24. H500 uses 100 invalidate bytes, page flag 0 and 16-byte expanded
+columns (pp. 32, 37). P900 uses 70-byte expanded columns. Its detailed
+G command on p. 40 gives 0x47 despite 0x67 on p. 22. Page 34 explicitly
+selects flag 2 for one page. The first byte is on the right in the p. 20
+diagram, so the 3.5 mm profile starts at bit 264, leaving 248 bits after
+the 48 printable dots. Both families use little-endian transfer lengths.
+The 14-dot margin corresponds to about 2 mm at 180 dpi and 1 mm at
+360 dpi. P900 status byte 7 is an extended error code (pp. 24, 31).
 No OEM or physical verification is claimed for these ten models.
 
 Only single-page monochrome PackBits jobs are enabled. The default luminance
@@ -45,8 +56,9 @@ draft mode and multiple copies are outside this implementation.
 
 Motor cutting defaults off. Select end-of-job or each-label cutting for a
 single full cut. Half cut is available on E550W, P750W and the P900 family.
-P710BT omits the interval command and half cut. Disabling final feed requires
-cutting off. Unsupported options are rejected.
+P710BT omits the interval command and half cut. Chain printing (final feed
+off) is independent of the motor and half-cut flags. Chaining suppresses
+the final feed and cut even with cutting enabled.
 
 ## PT-P300BT observations
 
@@ -62,8 +74,9 @@ of three produced 40 different records and a 36-byte shortfall in capture 02.
 Both `trim_marks` and `final_feed` default on. The former controls firmware
 marks (mode bit 6), the latter advances tape (advanced bit 3). Either can
 be disabled separately. Both off together is unverified and rejected.
-There is no motor cut or image overlay. No general length limit or selectable
-dpi is inferred from these observations.
+There is no motor cut or image overlay. No general length limit is inferred
+from the captures. The [Brother catalogue](protocol-references.md#bro-pt-speed)
+establishes the single 180 dpi resolution.
 
 ## Submission and evidence
 
@@ -73,10 +86,23 @@ and service discovery are external. There is no native RFCOMM backend on
 other platforms. A Rust transport factory can provide a bidirectional stream.
 USB and TCP remain available for printers exposing those interfaces.
 
-Readable sessions check status and cassette before sending. The P710BT
-manual omits its model byte. The driver rejects zero and known other model
+On an open timeout Prent requests [cancellation of the Windows worker's synchronous I/O](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelsynchronousio).
+Windows may finish the open later. The worker drops any late handle without
+writing. An immediate retry may see a busy port until Windows releases it.
+DTR and RTS are off. Their effect on the virtual port still needs a live check.
+
+Readable sessions check status and cassette before sending where supported.
+BRO-PT-E550 p. 22 excludes the status request on E550W and P750W.
+Their status capability is false. They skip preflight and can still report
+completion or faults on readable transports. Page 5 separately excludes
+the automatic notification command on both. Only P710BT and P910BT
+receive an explicit notification enable command (BRO-PT-P900 pp. 5, 33).
+
+The P710BT manual omits its model byte. The driver rejects zero and known other model
 codes but cannot positively identify it. For P900W the manual pairs the
-character o with 0x69. The driver checks the numeric field pending evidence.
+character o (0x6F) with 0x69. The driver accepts either for a selected
+P900W and excludes both from the P710BT fallback. Which byte the printer
+returns remains unverified.
 Unknown error flags are preserved. Write-only documented endpoints return
 Sent. P300BT requires bidirectional I/O, a printing phase and a completion
 event. After completion it waits for reception-ready and sends the observed
@@ -84,6 +110,15 @@ mode 0xFF trailer, whose further effect is unknown. Cleanup errors remain
 in the Printed result. Explicit faults during printing yield Failed.
 Communication loss before completion yields Unknown with its cause.
 Never automatically retry an uncertain submission.
+
+After transmission the completion deadline allows 30 seconds for startup
+and pauses plus three times the nominal travel time. Travel includes the
+raster columns and both margins at the model's normal dpi and
+[maximum normal speed](protocol-references.md#bro-pt-speed). The factor of
+three accounts for the P900 family's 60 to 20 mm/s power-source variation
+and provides headroom on other models. A maximum-length H500 job gets
+about 130 seconds. Notifications do not renew the deadline. Individual
+reads remain bounded by the configured I/O timeout.
 
 ### Verification on 2026-12-20
 
@@ -100,9 +135,9 @@ uses localhost for replay. It never opens a printer.
   establish frame clearance, trim marks and the effect of disabling feed.
   Printing can complete while the tape is still behind the cutter.
   **Native Windows SPP and physical Rust submission await code review.**
-- Rust workspace tests passed (53 passed, 4 ignored), as did formatting,
+- Rust workspace tests passed (60 passed, 4 ignored), as did formatting,
   check, Clippy with warnings denied, Python (20 passed), Ruff and mypy.
   The Windows wheel and source distribution passed the archive allowlist.
-- The QL comparison processed 562 references. The existing classifications
+- The QL comparison processed 562 references with zero unresolved discrepancies. The existing classifications
   were 172 exact, 72 equivalent, 288 intentional deviations, 18 non-comparable
   and 12 without a job. Only the exact group was binary-identical.

@@ -1,6 +1,6 @@
 use super::{
-    Error, Family::*, MediaTracking, PreparedJob, PrintResult, PrinterStatus, Profile, Transport,
-    PROFILES,
+    Error, Family::*, MediaTracking, PreparedJob, PrintResult, PrinterStatus, Profile, StatusMode,
+    Transport, PROFILES,
 };
 use crate::{
     status::{LoadedMedia, PrinterCondition as C, PrinterState},
@@ -47,9 +47,10 @@ fn read(
     if data[..4] != [0x80, 32, b'B', b'0'] || data[5] != b'0' {
         return Err(Error::Protocol("invalid P-touch status header".into()));
     }
-    let model_ok = match p.code {
-        Some(code) => code == data[4],
-        None => data[4] != 0 && !PROFILES.iter().any(|other| other.code == Some(data[4])),
+    let model_ok = if p.codes.is_empty() {
+        data[4] != 0 && !PROFILES.iter().any(|other| other.codes.contains(&data[4]))
+    } else {
+        p.codes.contains(&data[4])
     };
     if !model_ok {
         return Err(Error::Protocol(format!(
@@ -116,7 +117,7 @@ pub(super) fn query(
     p: &Profile,
     timeout: Duration,
 ) -> Result<Packet, Error> {
-    if !t.capabilities().readable {
+    if p.status_mode == StatusMode::NotificationsOnly || !t.capabilities().readable {
         return Err(Error::StatusUnavailable);
     }
     write_all(t, b"\x1biS", timeout)?;
@@ -138,7 +139,9 @@ pub(super) fn preflight(
     j: &PreparedJob,
     timeout: Duration,
 ) -> Result<(), Error> {
-    if !t.capabilities().readable && p.family != P300Bt {
+    if p.status_mode == StatusMode::NotificationsOnly
+        || (!t.capabilities().readable && p.family != P300Bt)
+    {
         return Ok(());
     }
     let tape = p.tape(j.media())?;
@@ -162,20 +165,38 @@ pub(super) fn preflight(
     Ok(())
 }
 
+// The prepared print-information record carries the exact column count.
+// Read it before transmission so malformed metadata cannot make a job ambiguous.
+fn completion_budget(p: &Profile, payload: &[u8]) -> Result<Duration, Error> {
+    let info = payload
+        .windows(3)
+        .position(|bytes| bytes == b"\x1biz")
+        .and_then(|pos| payload.get(pos + 7..pos + 11))
+        .ok_or(Error::IncompatibleJob)?;
+    let columns = u32::from_le_bytes(info.try_into().unwrap());
+    let dots = u64::from(columns) + 2 * u64::from(p.margin_dots());
+    // 25,400 micrometres/inch. Allow three times the nominal duration
+    // (P900 battery operation can drop from 60 to 20 mm/s), plus the
+    // normal progress allowance for startup, finishing and pauses.
+    let millis = (dots * 25_400 * 3).div_ceil(u64::from(p.dpi()) * u64::from(p.max_mm_per_second));
+    Ok(PRINT_PROGRESS_TIMEOUT + Duration::from_millis(millis))
+}
+
 pub(super) fn submit(
     t: &mut dyn Transport,
     p: &Profile,
     j: &PreparedJob,
     timeout: Duration,
 ) -> Result<PrintResult, Error> {
+    let budget = completion_budget(p, j.payload())?;
     write_all(t, j.payload(), timeout)?;
     if !t.capabilities().readable {
         return Ok(PrintResult::sent());
     }
-    let mut start = Instant::now();
+    let start = Instant::now();
     let mut printing = false;
     loop {
-        let packet = read(t, p, start, PRINT_PROGRESS_TIMEOUT, timeout)?;
+        let packet = read(t, p, start, budget, timeout)?;
         if packet.status.state == PrinterState::Fault {
             return Ok(PrintResult {
                 outcome: PrintOutcome::Failed,
@@ -188,7 +209,6 @@ pub(super) fn submit(
         match packet.event {
             6 if packet.printing && !printing => {
                 printing = true;
-                start = Instant::now();
             }
             1 if (printing && packet.printing) || p.family != P300Bt => break,
             5 | 6 => (),
@@ -217,4 +237,35 @@ fn finish(t: &mut dyn Transport, p: &Profile, timeout: Duration) -> Result<(), E
     }
     // Observed OEM session trailer. Its further effects are undocumented.
     write_all(t, b"\x1bia\xff", timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drivers::brother_ptouch::lookup;
+
+    #[test]
+    fn print_time_scales_with_columns_without_capping_long_jobs() {
+        for (model, columns, expected_ms) in [
+            ("PT-H500", 7058, 129_992),
+            ("PT-P710BT", 7058, 179_987),
+            ("PT-P900", 14145, 80_000),
+            ("PT-P910BT", 14145, 179_998),
+            ("PT-P300BT", 20000, 454_519),
+        ] {
+            let p = lookup(model).unwrap();
+            let budget = |n: u32| {
+                let mut info = b"\x1biz\x84\0\x09\0".to_vec();
+                info.extend(n.to_le_bytes());
+                completion_budget(p, &info).unwrap()
+            };
+            assert_eq!(
+                budget(columns),
+                Duration::from_millis(expected_ms),
+                "{model}"
+            );
+            assert!(budget(columns) > budget(160));
+            assert!(budget(u32::MAX) > budget(columns));
+        }
+    }
 }
