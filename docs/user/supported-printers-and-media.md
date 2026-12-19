@@ -1,5 +1,18 @@
 # Supported printers and media
 
+## DYMO Rhino 6000 (experimental)
+
+Select model `Rhino 6000`, driver `dymo_rhino_raster` and catalog media
+`9` for continuous 9 mm tape. Only the original USB device `0922:0016`
+is supported. Use manual cutting and a single finished image at nominal
+180 dpi. Width runs along feed and height is 1–50 dots starting at head
+dot 44. The placement and 20/130 blank feed steps come from one reference.
+Only luminance threshold is selectable. `Ready` cannot verify tape width,
+mechanical condition or completion. See the [Rhino usage and timing
+notes](../../README.md#experimental-dymo-rhino-6000).
+
+## Brother QL
+
 `brother_ql_raster` supports 18 documented models. Query `prent.models()` for
 model IDs and `prent.media(model)` for compatible stock. `ResolvedMedia`
 exposes nominal dimensions and tracking. The Rust driver's

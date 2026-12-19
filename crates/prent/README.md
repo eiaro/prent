@@ -22,7 +22,16 @@ std::fs::write("PRENT.bin", job.payload())?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Use `prepare_pages` to encode separate images in page order. Copies repeat the
+For the experimental original DYMO Rhino 6000, register
+`prent::drivers::dymo_rhino::DymoRhinoRasterDriver` and select
+`.model("Rhino 6000").media("9")`. Supply one image at nominal 180 dpi,
+with x along feed and y from head dot 44 through at most 93. The fixed
+20/130 blank columns reproduce one reference, with physical margins
+unverified. Use bidirectional USB `usb://0x0922:0x0016` and manual cutting.
+Submission requires `Transport::usb_port_status` and returns at most
+`Sent` on success.
+
+For Brother QL, use `prepare_pages` to encode separate images in page order. Copies repeat the
 page sequence. RGB8 input is in logical page order and RGBA8 is composited onto
 white. Width or height beyond the printable area is rejected. Each image
 starts immediately after any fixed leading rows. Blank rows needed to

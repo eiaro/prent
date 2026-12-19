@@ -193,6 +193,12 @@ pub struct TransportCapabilities {
 
 /// An open binary connection. Implementors release all resources on drop.
 pub trait Transport {
+    /// USB Printer Class GET_PORT_STATUS on the claimed interface.
+    /// The default returns [io::ErrorKind::Unsupported] without performing I/O.
+    fn usb_port_status(&mut self, _timeout: Duration) -> io::Result<u8> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     fn capabilities(&self) -> TransportCapabilities;
     /// The configured endpoint, when known to the caller.
     fn connection(&self) -> Option<&Connection> {

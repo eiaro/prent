@@ -28,6 +28,9 @@ pub(crate) fn registry() -> Arc<DriverRegistry> {
             registry
                 .register(Arc::new(BrotherQlRasterDriver))
                 .expect("unique built-in driver");
+            registry
+                .register(Arc::new(prent::drivers::dymo_rhino::DymoRhinoRasterDriver))
+                .expect("unique built-in driver");
             Arc::new(registry)
         })
         .clone()

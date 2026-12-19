@@ -1,3 +1,6 @@
+# Private research
+rhino6000-handoff*.zip
+
 # Byte-compiled and cached files
 __pycache__/
 *.py[cod]

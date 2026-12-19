@@ -133,6 +133,10 @@ impl Transport for SubmissionTransport<'_> {
     fn connection(&self) -> Option<&Connection> {
         self.connection
     }
+    fn usb_port_status(&mut self, timeout: Duration) -> io::Result<u8> {
+        self.inner.usb_port_status(timeout)
+    }
+
     fn capabilities(&self) -> TransportCapabilities {
         self.inner.capabilities()
     }

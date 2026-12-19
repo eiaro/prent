@@ -5,6 +5,14 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Add experimental original DYMO Rhino 6000 support for 9 mm tape over
+  bidirectional USB in Rust and Python. The concatenated byte stream is
+  binary-identical to capture 19. USB transfer boundaries differ because
+  Prent splits the image at 160 columns or 1,024 bytes and sends the
+  original 130-column trailer in one transfer.
+- Add optional USB Printer Class port status to `Transport` and a
+  `MediaNotReady` condition for ambiguous cassette or cover states.
+
 ## [0.2.1]
 
 - Accept 1164 columns on 102 mm rolls, 602 on 54 x 29 mm labels and

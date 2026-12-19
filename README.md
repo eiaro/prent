@@ -2,8 +2,9 @@
 
 Prent is a synchronous Rust and Python SDK for thermal label printers. It
 supports 18 documented Brother QL models through the `brother_ql_raster`
-driver. It prepares jobs offline and connects over USB, raw TCP, or Linux
-printer device files.
+driver and the original DYMO Rhino 6000 through the experimental
+`dymo_rhino_raster` driver. It prepares jobs offline. Available transports
+depend on the driver.
 
 ## Install
 
@@ -106,6 +107,60 @@ Monitored Brother pages tolerate individual read timeouts. A valid printing
 phase, cooling start or finish, or page completion refreshes the page budget
 once per milestone. After the final completion and return to receiving, the
 driver listens for late errors for up to 200 milliseconds.
+
+## Experimental DYMO Rhino 6000
+
+Use a working 9 mm cassette and cut manually. The original model uses
+bidirectional USB `0922:0016`. The 6000+, other widths and heat-shrink
+media are outside this profile. Check the cassette and cover yourself.
+
+```python
+import prent
+
+printer = prent.Printer(
+    model="Rhino 6000", media="9", connection="usb://0x0922:0x0016", timeout=10
+)
+job = printer.prepare("label.png")  # offline
+```
+
+Supply one finished monochrome design at nominal 180 dpi. Image width
+is the feed length in dots, with the left column first. Image height
+is 1–50 dots across the tape. Row zero maps to head dot 44 and row y
+to dot 44 + y on the nominal 128-dot head. Shorter images keep the same
+origin. Prent applies no scaling, centering or rotation. The only selectable
+option is luminance threshold (default 128). Profile 00 is fixed.
+
+The 20 leading and 130 trailing blank columns and dots 44–93 reproduce
+one 480 × 50 Windows GDI reference. These are provisional settings.
+Physical margins, usable limits and repeatability remain uncalibrated.
+An independent prototype printed on 9 mm tape with some line gaps.
+Prent's verification is offline and uses mocked USB. Linux, Windows and
+macOS have native USB transports subject to the requirements below.
+Live Rhino operation on each platform remains unqualified.
+
+Use `printer.status()` for diagnostics and `printer.print(job)` for submission.
+The five stages are preamble, ESC A exchange, profile and image, ESC A
+exchange, and trailer. USB readiness is checked before the preamble,
+image and trailer and once after the trailer. Image transfers split only
+between columns without extra polls. The 130-column trailer stays in one
+136-byte transfer. Port 0x30 means
+`media_not_ready` and can indicate an open cover or missing cassette.
+`Ready` means the observed status bytes permit transmission. It cannot
+confirm loaded tape width, mechanical health or physical completion.
+Success yields `Sent`. A short write, timeout or unexpected status after
+transmission starts yields `Unknown`. Inspect the printer before proceeding.
+Never send the flattened payload directly.
+
+Each raster transfer carries at most 160 columns (including blank feed)
+and 1,024 bytes. The byte budget allows two typical 506-byte prototype
+buffers and stays below the native 64 KiB ceiling. In two prototype runs,
+86 columns took 526–572 ms to write and the next poll took 737–818 ms.
+Allowing both upper values per 86 columns suggests about 2.6 seconds
+for 160 columns, leaving headroom under the default 5-second timeout.
+The driver assumes the printer retains the ESC B offset and ESC D length
+across USB bulk transfers. This assumption, the mechanical pacing estimate
+and the transfer limits remain unverified on hardware. Shorter timeouts can still fail.
+No total label length limit is imposed by this policy.
 
 ## Transport requirements
 
