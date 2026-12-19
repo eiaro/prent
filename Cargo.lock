@@ -318,6 +318,7 @@ dependencies = [
  "mdns-sd",
  "nusb",
  "snmp2",
+ "windows-sys",
 ]
 
 [[package]]

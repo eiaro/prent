@@ -31,6 +31,11 @@ pub(crate) fn registry() -> Arc<DriverRegistry> {
             registry
                 .register(Arc::new(prent::drivers::dymo_rhino::DymoRhinoRasterDriver))
                 .expect("unique built-in driver");
+            registry
+                .register(Arc::new(
+                    prent::drivers::brother_ptouch::BrotherPtouchRasterDriver,
+                ))
+                .expect("unique built-in driver");
             Arc::new(registry)
         })
         .clone()

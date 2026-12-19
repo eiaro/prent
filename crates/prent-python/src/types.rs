@@ -44,7 +44,7 @@ value_enum!(PrinterState, status::PrinterState, { Ready => "READY", Busy => "BUS
 value_enum!(PrintOption, options::PrintOption, {
     Copies => "COPIES", Cutting => "CUTTING", Compression => "COMPRESSION",
     Resolution => "RESOLUTION", FeedMargins => "FEED_MARGINS", Speed => "SPEED",
-    Darkness => "DARKNESS", Color => "COLOR", Threshold => "THRESHOLD", Quality => "QUALITY"
+    Darkness => "DARKNESS", Color => "COLOR", TrimMarks => "TRIM_MARKS", FinalFeed => "FINAL_FEED", HalfCut => "HALF_CUT", Threshold => "THRESHOLD", Quality => "QUALITY"
 });
 
 #[pyclass(module = "prent._native", frozen, eq, from_py_object)]
@@ -117,7 +117,7 @@ impl PrintOptions {
     #[new]
     #[pyo3(signature = (*, copies=None, cut=None, cut_interval=None, compression=None,
         resolution=None, feed_margins=None, speed_mm_per_second=None, darkness_percent=None,
-        color=None, threshold=None, priority=None))]
+        color=None, threshold=None, trim_marks=None, final_feed=None, half_cut=None, priority=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         copies: Option<NonZeroU16>,
@@ -130,6 +130,9 @@ impl PrintOptions {
         darkness_percent: Option<u8>,
         color: Option<ColorMode>,
         threshold: Option<u16>,
+        trim_marks: Option<bool>,
+        final_feed: Option<bool>,
+        half_cut: Option<bool>,
         priority: Option<PrintPriority>,
     ) -> PyResult<Self> {
         use options::Cutting;
@@ -155,10 +158,25 @@ impl PrintOptions {
             darkness_percent,
             color: color.map(Into::into),
             threshold,
+            trim_marks,
+            final_feed,
+            half_cut,
             quality: priority.map(Into::into),
         }))
     }
 
+    #[getter]
+    fn trim_marks(&self) -> Option<bool> {
+        self.0.trim_marks
+    }
+    #[getter]
+    fn final_feed(&self) -> Option<bool> {
+        self.0.final_feed
+    }
+    #[getter]
+    fn half_cut(&self) -> Option<bool> {
+        self.0.half_cut
+    }
     #[getter]
     fn copies(&self) -> Option<u16> {
         self.0.copies.map(NonZeroU16::get)

@@ -56,6 +56,9 @@ class PrintOption:
     SPEED: ClassVar[PrintOption]
     DARKNESS: ClassVar[PrintOption]
     COLOR: ClassVar[PrintOption]
+    TRIM_MARKS: ClassVar[PrintOption]
+    FINAL_FEED: ClassVar[PrintOption]
+    HALF_CUT: ClassVar[PrintOption]
     THRESHOLD: ClassVar[PrintOption]
     QUALITY: ClassVar[PrintOption]
 
@@ -94,6 +97,9 @@ class PrintOptions:
         darkness_percent: int | None = None,
         color: ColorMode | None = None,
         threshold: int | None = None,
+        trim_marks: bool | None = None,
+        final_feed: bool | None = None,
+        half_cut: bool | None = None,
         priority: PrintPriority | None = None,
     ) -> None: ...
     @property
@@ -116,6 +122,12 @@ class PrintOptions:
     def color(self) -> ColorMode | None: ...
     @property
     def threshold(self) -> int | None: ...
+    @property
+    def trim_marks(self) -> bool | None: ...
+    @property
+    def final_feed(self) -> bool | None: ...
+    @property
+    def half_cut(self) -> bool | None: ...
     @property
     def priority(self) -> PrintPriority | None: ...
 

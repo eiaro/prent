@@ -2,7 +2,8 @@
 
 Prent is a synchronous Rust and Python SDK for thermal label printers. It
 supports 18 documented Brother QL models through the `brother_ql_raster`
-driver and the original DYMO Rhino 6000 through the experimental
+driver, [Brother P-touch raster](docs/reference/brother-ptouch.md) through
+`brother_ptouch_raster`, and the original DYMO Rhino 6000 through the experimental
 `dymo_rhino_raster` driver. It prepares jobs offline. Available transports
 depend on the driver.
 

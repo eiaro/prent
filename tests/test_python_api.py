@@ -13,9 +13,13 @@ import prent
 
 
 def test_native_catalog_and_errors() -> None:
-    assert len(prent.models()) == 19
+    assert len(prent.models()) == 30
     assert prent.__version__ == sys.modules["prent._native"].__version__
-    assert prent.list_drivers() == ("brother_ql_raster", "dymo_rhino_raster")
+    assert prent.list_drivers() == (
+        "brother_ptouch_raster",
+        "brother_ql_raster",
+        "dymo_rhino_raster",
+    )
     profile = prent.model("QL-700")
     assert profile.manufacturer == "Brother"
     assert prent.PrintOption.COPIES in profile.capabilities.selectable_options
@@ -28,6 +32,27 @@ def test_native_catalog_and_errors() -> None:
         prent.media("QL-700", "123")
     with pytest.raises(prent.ConfigurationError, match="timeout"):
         prent.Printer(model="QL-700", media="62", timeout=float("nan"))
+
+
+def test_ptouch_firmware_finishing() -> None:
+    printer = prent.Printer(model="PT-P300BT", media="9")
+    image = Image.new("1", (160, 50), 1)
+    baseline = printer.prepare(image)
+    assert baseline.options.trim_marks
+    assert baseline.options.final_feed
+    assert baseline.options.cut is None
+    assert baseline.options.half_cut is None
+    for option, offset in [
+        (prent.PrintOptions(trim_marks=False), 126),
+        (prent.PrintOptions(final_feed=False), 122),
+    ]:
+        expected = bytearray(baseline.payload)
+        expected[offset] = 0
+        assert printer.prepare(image, option).payload == expected
+    with pytest.raises(prent.UnsupportedCapabilityError):
+        printer.prepare(image, prent.PrintOptions(cut=prent.CutMode.END_OF_JOB))
+    with pytest.raises(prent.UnsupportedCapabilityError):
+        prent.Printer(model="QL-700", media="62").prepare(image, prent.PrintOptions(half_cut=True))
 
 
 def test_paths_pillow_modes_and_encoded_bytes(tmp_path: Path) -> None:

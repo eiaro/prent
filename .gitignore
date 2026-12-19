@@ -1,5 +1,7 @@
 # Private research
 rhino6000-handoff*.zip
+ptouch-*.zip
+/ptouch-*/
 
 # Byte-compiled and cached files
 __pycache__/

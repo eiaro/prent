@@ -21,6 +21,25 @@ and [source provenance](../provenance.md) for implementation scope and terms.
 | Terms | Any redistribution or usage terms. Do not commit the document itself unless its terms allow it |
 | Reviewed for | Which behaviours have been checked against it |
 
+## Brother P-touch
+
+Brother Industries, *Software Developer's Manual ? Raster Command Reference*.
+Retrieved 2026-12-20. All three carry the Condition of Use on p. 3.
+Reviewed sections 2?5 for single-page raster sequences, normal TZe geometry
+and length, mode and finishing flags, compression, status and phase handling.
+See [approval](../provenance.md#brother-p-touch-raster) and
+[driver scope and unresolved fields](brother-ptouch.md).
+
+| ID | Models and revision | SHA-256 |
+| --- | --- | --- |
+| BRO-PT-H500 | [PT-H500/P700/E500 v1.11](https://download.brother.com/welcome/docp000771/cv_pth500p700e500_eng_raster_111.pdf) | `cdcde44b2d7e21bc81f5c16a7f161b0c485326175107b0f4d9ac3e3429b08388` |
+| BRO-PT-E550 | [PT-E550W/P750W/P710BT v1.02](https://download.brother.com/welcome/docp100064/cv_pte550wp750wp710bt_eng_raster_102.pdf) | `71524839e6a99c24bfa241fe9bab7d31ef1dffef9f1e32e1dc2ad7a2d5e62709` |
+| BRO-PT-P900 | [PT-P900/P900W/P950NW/P910BT v1.02](https://download.brother.com/welcome/docp100407/cv_ptp900_eng_raster_102.pdf) | `7e3ed949ae56a7771f20bd420a8eb39ce107da46eb17b5f773ec6c100411a6a1` |
+
+**PT-P300BT** is absent from those manuals. Its 9 mm profile uses the
+maintainer's private v2 handoff and [observations from #62](https://github.com/eiaro/prent/issues/62)
+for the complete session, synthetic source mapping and controlled option changes.
+
 ## Brother QL
 
 Detailed findings, per model family and media, are in
