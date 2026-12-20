@@ -104,6 +104,45 @@ in the low-energy plane. Two-color status identification is undocumented.
 [Brother DK-22251](https://www.brother.in/en/supplies/supplies-detail/dk-22251)
 [CAPS Universe colour-plane observations](https://caps-printing.org/documentation/caps_brother_ql_user_manual.html)
 
+## Cargo features
+
+All three features are enabled by default. The Python binding enables `mdns`
+and `snmp` explicitly.
+
+| Feature | Enables | Dependencies |
+| --- | --- | --- |
+| `native-discovery` | Platform USB enumeration and explicit IPv4 TCP probes | None added |
+| `mdns` | Local mDNS/DNS-SD browsing, on by default when compiled in | `native-discovery`, `mdns-sd` |
+| `snmp` | Read-only SNMP identification, off until configured | `native-discovery`, `snmp2` |
+
+Applications that discover printers themselves, or connect to a known
+address, can disable all three:
+
+```toml
+[dependencies]
+prent = { git = "https://github.com/eiaro/prent.git", default-features = false }
+```
+
+With all features disabled, `NativeDiscovery`, `DiscoveryReport` and
+`SnmpOptions` are omitted. Generic `discover`, providers and evidence remain
+available, as do all drivers, media, offline preparation, status, submission
+and native or custom printing transports.
+
+Cargo unifies features across the dependency graph, so any other dependency
+that enables a feature enables it for every user of `prent` in that build.
+This can change runtime behavior, not only the available API: if `mdns` is
+enabled elsewhere, `NativeDiscovery::default()` browses mDNS and sends
+multicast queries on the local network. Set `NativeDiscovery::mdns`
+explicitly when discovery behavior must be deterministic. An explicit `true`
+returns `Error::InvalidConfiguration` rather than silently skipping browsing
+when `mdns` is not compiled in.
+
+Add `features = ["native-discovery"]` to the dependency for USB and TCP
+discovery alone. Supply an IPv4 scope to probe TCP endpoints. Without
+`mdns`, `NativeDiscovery::default().mdns` is false. Network discovery returns
+`Error::InvalidConfiguration` if you enable browsing or supply SNMP settings
+without the corresponding feature.
+
 ## Native connections and discovery
 
 - TCP supports hostnames, IPv4, and bracketed IPv6 (for example
@@ -132,7 +171,7 @@ in the low-energy plane. Two-color status identification is undocumented.
   only for a confirmed bidirectional usblp interface. The kernel's writable
   indication does not verify physical printing. This transport is Linux-only.
 
-Register the relevant drivers before discovery:
+With `native-discovery`, register the relevant drivers before discovery:
 
 ```rust
 use std::sync::Arc;
@@ -158,7 +197,7 @@ for candidate in &report.printers {
 # Ok::<(), prent::Error>(())
 ```
 
-Without a range, network discovery browses local mDNS services. An explicit
+With defaults and no range, network discovery browses local mDNS services. An explicit
 IPv4 CIDR enables TCP probing, with configurable ports, worker count, and
 per-probe timeouts under the discovery deadline. Each scan is limited to 4,096
 address/port pairs. IPP/IPPS and LPD service records carry evidence only.

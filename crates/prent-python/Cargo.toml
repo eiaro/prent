@@ -10,7 +10,7 @@ repository = "https://github.com/eiaro/prent"
 include = ["Cargo.toml", "src/**/*.rs"]
 
 [dependencies]
-prent = { path = "../prent" }
+prent = { path = "../prent", features = ["mdns", "snmp"] }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 
 [lib]

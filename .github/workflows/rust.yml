@@ -16,3 +16,23 @@ jobs:
       - run: cargo check --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  features:
+    name: prent features (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: default, flags: "" }
+          - { name: none, flags: "--no-default-features" }
+          - { name: native-discovery, flags: "--no-default-features --features native-discovery" }
+          - { name: mdns, flags: "--no-default-features --features mdns" }
+          - { name: snmp, flags: "--no-default-features --features snmp" }
+          - { name: mdns+snmp, flags: "--no-default-features --features mdns,snmp" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust tooling
+        run: rustup update stable && rustup default stable && rustup component add clippy
+      - run: cargo clippy --locked -p prent --all-targets ${{ matrix.flags }} -- -D warnings
+      - run: cargo test --locked -p prent ${{ matrix.flags }}

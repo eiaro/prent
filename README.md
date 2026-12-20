@@ -26,6 +26,27 @@ The `image` extra provides Pillow for file paths, encoded bytes, and Pillow
 images. Catalogs, discovery, and status can be used without Pillow. Wheels
 target the CPython 3.11 stable ABI for standard CPython builds.
 
+## Rust discovery features
+
+The native crate enables all three features by default. `native-discovery`
+provides platform USB enumeration and scoped TCP probes. `mdns` adds DNS-SD
+browsing via `mdns-sd` and `snmp` adds opt-in identification via `snmp2`.
+Each network feature enables `native-discovery`. The Python binding enables
+`mdns` and `snmp` explicitly.
+
+Applications that discover printers themselves, or connect to a known
+address, can disable all three:
+
+```toml
+[dependencies]
+prent = { git = "https://github.com/eiaro/prent.git", default-features = false }
+```
+
+Without these features, the native discovery types are unavailable. Injected
+providers, evidence, drivers, offline preparation, status and printing over
+TCP, supported USB or custom transports remain available. See the
+[native crate guide](crates/prent/README.md#cargo-features) for runtime settings.
+
 ## Development CLI
 
 Run `python tools/prent_cli.py --help` from a checkout with the image

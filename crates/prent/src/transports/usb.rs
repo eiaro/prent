@@ -57,6 +57,7 @@ fn bounded<T: Send + 'static>(
     })?
 }
 
+#[cfg(feature = "native-discovery")]
 pub(crate) fn enumerate(timeout: Duration) -> io::Result<Vec<DeviceInfo>> {
     bounded(timeout, devices)
 }

@@ -8,11 +8,13 @@ use std::{
 };
 
 use prent::{
-    discovery::DiscoveryTransport, drivers::brother_ql::BrotherQlRasterDriver,
-    status::PrinterState, transport::write_all, Connection, DiscoveryOptions, DriverRegistry,
-    Error, Image, NativeDiscovery, NativeTransportFactory, PrintOptions, PrintOutcome, Printer,
-    TransportFactory,
+    drivers::brother_ql::BrotherQlRasterDriver, status::PrinterState, transport::write_all,
+    Connection, DriverRegistry, Error, Image, NativeTransportFactory, PrintOptions, PrintOutcome,
+    Printer, TransportFactory,
 };
+
+#[cfg(feature = "native-discovery")]
+use prent::{discovery::DiscoveryTransport, DiscoveryOptions, NativeDiscovery};
 
 const WAIT: Duration = Duration::from_secs(3);
 
@@ -148,18 +150,62 @@ fn interrupted_tcp_submission_is_ambiguous_and_is_never_replayed() {
     server.join().unwrap();
 }
 
+#[cfg(feature = "native-discovery")]
+#[test]
+fn discovery_settings_match_compiled_features() {
+    let defaults = NativeDiscovery::default();
+    assert_eq!(defaults.mdns, cfg!(feature = "mdns"));
+    assert!(defaults.snmp.is_none());
+    let options = DiscoveryOptions {
+        transport: Some(DiscoveryTransport::Tcp),
+        ..DiscoveryOptions::default()
+    };
+    if !cfg!(feature = "mdns") {
+        let discovery = NativeDiscovery {
+            mdns: true,
+            ..NativeDiscovery::default()
+        };
+        assert!(matches!(
+            discovery.discover(&registry(), &options, None),
+            Err(Error::InvalidConfiguration(_))
+        ));
+    }
+    if !cfg!(feature = "snmp") {
+        let discovery = NativeDiscovery {
+            snmp: Some(prent::discovery::SnmpOptions::new(b"test")),
+            ..defaults
+        };
+        assert!(matches!(
+            discovery.discover(&registry(), &options, None),
+            Err(Error::InvalidConfiguration(_))
+        ));
+    }
+}
+
+#[cfg(feature = "native-discovery")]
+#[test]
+fn tcp_probe_alone_supplies_only_endpoint_evidence() {
+    check_tcp_probe(None);
+}
+
+#[cfg(feature = "snmp")]
 #[test]
 fn tcp_discovery_keeps_ports_unidentified_when_snmp_does_not_respond() {
-    let listener = listener();
     let silent = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();
     let mut snmp = prent::discovery::SnmpOptions::new(b"test");
     snmp.port = NonZeroU16::new(silent.local_addr().unwrap().port()).unwrap();
     snmp.timeout = Duration::from_millis(30);
+    check_tcp_probe(Some(snmp));
+}
+
+#[cfg(feature = "native-discovery")]
+fn check_tcp_probe(snmp: Option<prent::discovery::SnmpOptions>) {
+    let listener = listener();
     let port = NonZeroU16::new(listener.local_addr().unwrap().port()).unwrap();
     let discovery = NativeDiscovery {
         mdns: false,
         ports: vec![port, port],
-        snmp: Some(snmp),
+        snmp,
         ..NativeDiscovery::default()
     };
     let options = DiscoveryOptions {
@@ -172,6 +218,10 @@ fn tcp_discovery_keeps_ports_unidentified_when_snmp_does_not_respond() {
     assert!(started.elapsed() < WAIT);
     assert_eq!(report.printers.len(), 1);
     assert!(report.printers[0].identity.is_none());
+    assert!(matches!(
+        report.printers[0].device.evidence.as_slice(),
+        [prent::discovery::DiscoveryEvidence::OpenTcpPort]
+    ));
     assert_eq!(
         report.printers[0].device.connection.uri(),
         Some(format!("tcp://{}", listener.local_addr().unwrap()))

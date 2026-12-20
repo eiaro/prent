@@ -1,21 +1,30 @@
+#[cfg(feature = "snmp")]
+use super::SnmpOptions;
+#[cfg(feature = "mdns")]
+use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent};
+#[cfg(feature = "snmp")]
+use snmp2::{Oid, SyncSession, Value};
+#[cfg(any(feature = "mdns", feature = "snmp"))]
+use std::collections::BTreeMap;
+#[cfg(feature = "mdns")]
+use std::net::SocketAddrV6;
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6, TcpStream},
+    collections::BTreeSet,
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
     num::NonZeroU16,
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
-use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent};
-use snmp2::{Oid, SyncSession, Value};
-
 use super::{
-    native::{scan_bounds, NativeDiscovery, SnmpOptions},
-    DeviceCandidate, DiscoveryEvidence as Evidence, NetworkScope,
+    native::{scan_bounds, NativeDiscovery},
+    tcp_endpoint, DeviceCandidate, DiscoveryEvidence as Evidence, NetworkScope,
 };
 use crate::{Connection, Error};
 
+#[cfg(feature = "mdns")]
 const RAW_SERVICE: &str = "_pdl-datastream._tcp.local.";
+#[cfg(feature = "mdns")]
 const SERVICES: [&str; 4] = [
     RAW_SERVICE,
     "_ipp._tcp.local.",
@@ -23,6 +32,7 @@ const SERVICES: [&str; 4] = [
     "_printer._tcp.local.",
 ];
 const MAX_PROBES: u64 = 4096;
+#[cfg(feature = "mdns")]
 const MAX_SERVICES: usize = 256;
 
 pub(super) fn targets(
@@ -60,19 +70,6 @@ pub(super) fn targets(
                 && addr.ip() != IpAddr::V4(Ipv4Addr::BROADCAST)
         })
         .collect())
-}
-
-pub(super) fn tcp_endpoint(address: SocketAddr) -> Connection {
-    let host = match address {
-        SocketAddr::V6(address) if address.scope_id() != 0 => {
-            format!("{}%{}", address.ip(), address.scope_id())
-        }
-        address => address.ip().to_string(),
-    };
-    Connection::Tcp {
-        host,
-        port: NonZeroU16::new(address.port()).expect("discovery ports are nonzero"),
-    }
 }
 
 fn parallel<T: Send, U: Sync>(
@@ -125,7 +122,7 @@ pub(super) fn discover(
     } else {
         timeout
     };
-    let (devices, mut warnings, (mut open, attempted)) = std::thread::scope(|scope| {
+    let (mut devices, mut warnings, (mut open, attempted)) = std::thread::scope(|scope| {
         let scan = scope.spawn(|| {
             parallel(
                 targets,
@@ -139,18 +136,21 @@ pub(super) fn discover(
                 },
             )
         });
+        #[cfg(feature = "mdns")]
         let (devices, warnings) = if config.mdns {
-            browse(start, browse_budget)
+            let (services, warnings) = browse(start, browse_budget);
+            (merge_services(services), warnings)
         } else {
             (vec![], vec![])
         };
+        #[cfg(not(feature = "mdns"))]
+        let (devices, warnings) = (vec![], vec![]);
         (
             devices,
             warnings,
             scan.join().expect("TCP discovery worker panicked"),
         )
     });
-    let mut devices = merge_services(devices);
     open.sort_unstable();
     for socket in open {
         add_open_socket(&mut devices, socket);
@@ -161,6 +161,7 @@ pub(super) fn discover(
             targets.len()
         ));
     }
+    #[cfg(feature = "snmp")]
     if let Some(snmp) = &config.snmp {
         // Query one printer service per address. A host with several raw endpoints can
         // be a print server, so its SNMP response is not assigned to a particular queue.
@@ -204,6 +205,7 @@ pub(super) fn discover(
 
 /// Link advertisements only when a shared printer UUID is corroborated by
 /// the same host and an overlapping address. A host or a model alone is not an identity.
+#[cfg(feature = "mdns")]
 fn merge_services(devices: Vec<DeviceCandidate>) -> Vec<DeviceCandidate> {
     let mut merged: Vec<DeviceCandidate> = Vec::new();
     for candidate in devices {
@@ -231,6 +233,7 @@ fn merge_services(devices: Vec<DeviceCandidate>) -> Vec<DeviceCandidate> {
     merged
 }
 
+#[cfg(feature = "mdns")]
 fn service_uuid(device: &DeviceCandidate) -> Option<&str> {
     let mut values = device
         .evidence
@@ -249,6 +252,7 @@ fn service_uuid(device: &DeviceCandidate) -> Option<&str> {
         .then_some(first)
 }
 
+#[cfg(feature = "mdns")]
 fn same_printer_service(first: &DeviceCandidate, second: &DeviceCandidate) -> bool {
     if !service_uuid(first)
         .zip(service_uuid(second))
@@ -282,7 +286,9 @@ fn same_printer_service(first: &DeviceCandidate, second: &DeviceCandidate) -> bo
 }
 
 fn add_open_socket(devices: &mut Vec<DeviceCandidate>, socket: SocketAddr) {
-    let connection = tcp_endpoint(socket);
+    let Some(connection) = tcp_endpoint(socket) else {
+        return;
+    };
     let mut candidates = devices.iter_mut().filter(|device| {
         device.connection == connection
             || (matches!(device.connection, Connection::Tcp { .. })
@@ -307,6 +313,7 @@ fn add_open_socket(devices: &mut Vec<DeviceCandidate>, socket: SocketAddr) {
     }
 }
 
+#[cfg(feature = "mdns")]
 fn browse(start: Instant, budget: Duration) -> (Vec<DeviceCandidate>, Vec<String>) {
     let daemon = match ServiceDaemon::new() {
         Ok(daemon) => daemon,
@@ -351,6 +358,7 @@ fn browse(start: Instant, budget: Duration) -> (Vec<DeviceCandidate>, Vec<String
     (results.into_values().collect(), warnings)
 }
 
+#[cfg(feature = "mdns")]
 fn advertised(service: &ResolvedService) -> Option<DeviceCandidate> {
     let port = NonZeroU16::new(service.port)?;
     let raw = service.ty_domain.eq_ignore_ascii_case(RAW_SERVICE);
@@ -366,7 +374,7 @@ fn advertised(service: &ResolvedService) -> Option<DeviceCandidate> {
     addresses.sort_unstable();
     addresses.dedup();
     let connection = if raw {
-        tcp_endpoint(*addresses.first()?)
+        tcp_endpoint(*addresses.first()?)?
     } else {
         Connection::NetworkService {
             instance: service.fullname.clone(),
@@ -414,6 +422,7 @@ fn advertised(service: &ResolvedService) -> Option<DeviceCandidate> {
     })
 }
 
+#[cfg(feature = "snmp")]
 fn query_snmp(
     address: SocketAddr,
     options: &SnmpOptions,
@@ -492,6 +501,7 @@ fn query_snmp(
     ])
 }
 
+#[cfg(feature = "snmp")]
 fn text(value: Value<'_>) -> Option<String> {
     let Value::OctetString(bytes) = value else {
         return None;
@@ -503,19 +513,24 @@ fn text(value: Value<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(feature = "mdns", feature = "snmp"))]
     use std::sync::Arc;
 
+    #[cfg(feature = "mdns")]
     use mdns_sd::ServiceInfo;
 
     use super::*;
+    #[cfg(any(feature = "mdns", feature = "snmp"))]
     use crate::{drivers::brother_ql::BrotherQlRasterDriver, DriverRegistry};
 
+    #[cfg(any(feature = "mdns", feature = "snmp"))]
     fn registry() -> Arc<DriverRegistry> {
         let mut registry = DriverRegistry::new();
         registry.register(Arc::new(BrotherQlRasterDriver)).unwrap();
         Arc::new(registry)
     }
 
+    #[cfg(feature = "mdns")]
     fn service(kind: &str, port: u16, uuid: &str, addresses: &str) -> DeviceCandidate {
         let service = ServiceInfo::new(
             kind,
@@ -533,6 +548,7 @@ mod tests {
         advertised(&service.as_resolved_service()).unwrap()
     }
 
+    #[cfg(feature = "mdns")]
     #[test]
     fn advertised_services_link_only_with_strong_identity_and_keep_raw_addresses() {
         let ipp = service("_ipp._tcp.local.", 631, "first", "192.0.2.4");
@@ -591,6 +607,7 @@ mod tests {
         assert!("10.0.0.1/33".parse::<NetworkScope>().is_err());
     }
 
+    #[cfg(feature = "snmp")]
     #[test]
     fn snmp_reads_system_and_printer_mib_and_supplies_model_identity() {
         use std::net::UdpSocket;
@@ -627,7 +644,7 @@ b"\x30\x51\x02\x01\x01\x04\x04\x74\x65\x73\x74\xa2\x46\x02\x01\x01\x02\x01\x00\x
         let printer = super::super::identify(
             &registry(),
             DeviceCandidate {
-                connection: tcp_endpoint("127.0.0.1:9100".parse().unwrap()),
+                connection: tcp_endpoint("127.0.0.1:9100".parse().unwrap()).unwrap(),
                 evidence,
             },
         );

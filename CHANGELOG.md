@@ -5,6 +5,14 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Make Rust discovery configurable with `native-discovery`, `mdns` and `snmp`
+  (#69). Default desktop and Python behavior is unchanged. Disabling all
+  features removes native discovery types while preserving injected discovery
+  and printing.
+
+- Skip port 0 addresses in injected raw service evidence instead of panicking
+  during discovery identification.
+
 - Add Brother P-touch raster support and Windows Bluetooth SPP transport.
   The PT-P300BT passed physical verification with one 9 mm label, trim marks
   and final feed enabled. The ten manual-derived models and other untested

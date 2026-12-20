@@ -14,7 +14,9 @@ pub mod status;
 pub mod transport;
 pub mod transports;
 
-pub use discovery::{discover, DiscoveredPrinter, DiscoveryOptions, NativeDiscovery};
+#[cfg(feature = "native-discovery")]
+pub use discovery::NativeDiscovery;
+pub use discovery::{discover, DiscoveredPrinter, DiscoveryOptions};
 pub use driver::{Driver, DriverRegistry};
 pub use error::Error;
 pub use image::Image;
