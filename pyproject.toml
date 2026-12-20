@@ -47,7 +47,7 @@ python-source = "src"
 features = ["extension-module"]
 exclude = [
     "tools/**",
-    "rhino6000-handoff*.zip",
+    "rhino6000-handoff*.zip", "ptouch-*.zip", "ptouch-*/**",
     "tests/**", "temp/**", "**/OEM.bin", "**/input.ps", "**/PRENT.bin",
     "**/__pycache__/**", "**/*.pyd", "**/*.so", "**/*.dylib",
 ]

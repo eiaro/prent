@@ -22,6 +22,8 @@ pub enum Connection {
         address: u8,
     },
     DeviceFile(PathBuf),
+    /// Paired Bluetooth Classic outgoing serial port on Windows.
+    Rfcomm(NonZeroU16),
     /// An advertised service whose protocol is not implemented as a print transport.
     NetworkService {
         instance: String,
@@ -38,6 +40,13 @@ impl Connection {
         let (scheme, address) = uri.split_once("://").ok_or(invalid)?;
         let invalid = || Error::InvalidConfiguration("connection URI");
         match scheme {
+            "rfcomm" => {
+                let port = address.strip_prefix("COM").ok_or_else(invalid)?;
+                if !port.bytes().all(|c| c.is_ascii_digit()) {
+                    return Err(invalid());
+                }
+                Ok(Self::Rfcomm(port.parse().map_err(|_| invalid())?))
+            }
             "tcp" => {
                 let (host, port) = address.rsplit_once(':').ok_or_else(invalid)?;
                 let host = if let Some(bracketed) = host.strip_prefix('[') {
@@ -180,6 +189,7 @@ impl Connection {
                 }
                 Some(format!("{uri}:{address}"))
             }
+            Self::Rfcomm(port) => Some(format!("rfcomm://COM{port}")),
             Self::DeviceFile(path) => Some(format!("file://{}", path.to_str()?)),
             Self::NetworkService { .. } => None,
         }

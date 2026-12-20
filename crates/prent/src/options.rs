@@ -12,6 +12,9 @@ pub enum PrintOption {
     Speed,
     Darkness,
     Color,
+    TrimMarks,
+    FinalFeed,
+    HalfCut,
     Threshold,
     Quality,
 }
@@ -54,6 +57,13 @@ pub struct FeedMargins {
 }
 
 /// Unspecified values delegate to the driver. Darkness is a percentage from 0 to 100.
+/// Use struct update syntax to leave unrequested settings at their defaults.
+///
+/// ```
+/// use prent::PrintOptions;
+/// let options = PrintOptions { threshold: Some(128), ..PrintOptions::default() };
+/// assert_eq!(options.final_feed, None);
+/// ```
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PrintOptions {
     pub copies: Option<NonZeroU16>,
@@ -66,6 +76,12 @@ pub struct PrintOptions {
     pub color: Option<ColorMode>,
     /// Pixels below this luminance are printed. Range is 0 through 256.
     pub threshold: Option<u16>,
+    /// Generate trim marks in printer firmware.
+    pub trim_marks: Option<bool>,
+    /// Feed the label after printing. Completion alone does not imply delivery.
+    pub final_feed: Option<bool>,
+    /// Cut the top layer without cutting the backing.
+    pub half_cut: Option<bool>,
     pub quality: Option<PrintQuality>,
 }
 
@@ -81,6 +97,9 @@ impl PrintOptions {
             (self.darkness_percent.is_some(), PrintOption::Darkness),
             (self.color.is_some(), PrintOption::Color),
             (self.threshold.is_some(), PrintOption::Threshold),
+            (self.trim_marks.is_some(), PrintOption::TrimMarks),
+            (self.final_feed.is_some(), PrintOption::FinalFeed),
+            (self.half_cut.is_some(), PrintOption::HalfCut),
             (self.quality.is_some(), PrintOption::Quality),
         ] {
             if requested && !supported.contains(&option) {

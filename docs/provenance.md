@@ -7,6 +7,44 @@ came from. It is maintained alongside the code (AGENTS.md §3).
 This document records facts and process. It is not a legal opinion, and nothing here claims
 legal compliance beyond what the recorded evidence supports.
 
+## Brother P-touch raster
+
+The project maintainer approved all three [Brother raster references](reference/protocol-references.md#brother-p-touch)
+individually under decision 5 on 2026-12-20 in the implementation conversation for
+[#67](https://github.com/eiaro/prent/issues/67). Each carries Brother's Condition
+of Use restricting copying to personal printer use and restricting adaptation and
+redistribution. The same residual risk as decision 5 applies. Prent independently
+implements functional command fields, pin positions, tape limits and status
+semantics. No manual content or third-party implementation is distributed.
+
+| Source | Approved by | Scope |
+| --- | --- | --- |
+| BRO-PT-H500 v1.11 | Project maintainer, 2026-12-20 | Functional facts under decision 5 |
+| BRO-PT-E550 v1.02 | Project maintainer, 2026-12-20 | Functional facts under decision 5 |
+| BRO-PT-P900 v1.02 | Project maintainer, 2026-12-20 | Functional facts under decision 5 |
+
+The maintainer also approved the [supplemental Brother sources](reference/protocol-references.md#bro-pt-speed)
+on 2026-12-20 under decision 5. The public specification pages, 2016
+catalogue and Cube Plus product sheet supply numeric speed and resolution
+facts for completion timing and capability reporting. No redistribution
+rights are assumed for those materials.
+
+The maintainer supplied independent Bluetooth HCI observations from the OEM app
+on a Pixel 7 Pro, 2026-12-19/20, PT-P300BT with 9 mm tape. Firmware and app
+versions were unavailable. Synthetic text and a known RGB frame established
+the observed command order, placement, status sequence and finishing flags
+in [#62](https://github.com/eiaro/prent/issues/62). The private v2 package
+supplied the local comparison and physical test input. No redistribution
+rights are assumed.
+Public tests construct synthetic patterns and status records independently.
+
+On 2026-12-20, the native Rust driver at `90abb50` printed the capture 02
+source on the maintainer's PT-P300BT over Windows Bluetooth SPP. The
+[hardware record](reference/hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp)
+combines the driver's timed status observations with the maintainer's visual
+comparison against the OEM print. The private archive, image, job streams
+and full status logs remain outside Git and distributions.
+
 ## Original DYMO Rhino 6000
 
 The Rust implementation uses the functional findings of

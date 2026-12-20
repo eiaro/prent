@@ -21,6 +21,53 @@ and [source provenance](../provenance.md) for implementation scope and terms.
 | Terms | Any redistribution or usage terms. Do not commit the document itself unless its terms allow it |
 | Reviewed for | Which behaviours have been checked against it |
 
+## Brother P-touch
+
+Brother Industries, *Software Developer's Manual - Raster Command Reference*.
+Retrieved 2026-12-20. All three carry the Condition of Use on p. 3.
+Reviewed sections 2 through 5 for single-page raster sequences, normal TZe geometry
+and length, mode and finishing flags, compression, status and phase handling.
+See [approval](../provenance.md#brother-p-touch-raster) and
+[driver scope and unresolved fields](brother-ptouch.md).
+
+| ID | Models and revision | SHA-256 |
+| --- | --- | --- |
+| BRO-PT-H500 | [PT-H500/P700/E500 v1.11](https://download.brother.com/welcome/docp000771/cv_pth500p700e500_eng_raster_111.pdf) | `cdcde44b2d7e21bc81f5c16a7f161b0c485326175107b0f4d9ac3e3429b08388` |
+| BRO-PT-E550 | [PT-E550W/P750W/P710BT v1.02](https://download.brother.com/welcome/docp100064/cv_pte550wp750wp710bt_eng_raster_102.pdf) | `71524839e6a99c24bfa241fe9bab7d31ef1dffef9f1e32e1dc2ad7a2d5e62709` |
+| BRO-PT-P900 | [PT-P900/P900W/P950NW/P910BT v1.02](https://download.brother.com/welcome/docp100407/cv_ptp900_eng_raster_102.pdf) | `7e3ed949ae56a7771f20bd420a8eb39ce107da46eb17b5f773ec6c100411a6a1` |
+
+### BRO-PT-SPEED
+
+Supplemental Brother specifications consulted 2026-12-20 under
+[decision 5](../provenance.md#brother-p-touch-raster). Only normal-mode
+speed ceilings for deadline estimates and PT-P300BT resolution are used.
+These are public product materials, not protocol definitions. No documents
+or product artwork are redistributed.
+
+- [2016 P-touch catalogue, p. 27](https://download.brother.com/pub/jp/label/catalog/p-touch_1610.pdf#page=27)
+  gives PT-P300BT 180 dpi and 20 mm/s, PT-P700 and PT-P750W 30 mm/s.
+- [PT-H500](https://support.brother.com/g/b/spec.aspx?c=gb&lang=en&prod=h500euk),
+  [PT-E500](https://support.brother.com/g/b/spec.aspx?c=us_ot&lang=en&prod=e500eus)
+  and [PT-E550W](https://support.brother.com/g/b/spec.aspx?c=gb&lang=en&prod=e550weuk)
+  list 30 mm/s on AC power.
+- [PT-P710BT Cube Plus, p. 2](https://www.brother.co.uk/-/media/product-downloads/uk/p-touch-cube-plus-datasheet.pdf#page=2)
+  and [PT-P910BT](https://support.brother.com/g/b/spec.aspx?c=us&lang=en&prod=p910bteus)
+  list 20 mm/s. The Cube Plus sheet lists a 500 mm label limit and omits
+  3.5 mm tape. For raster input Prent retains the scope of BRO-PT-E550
+  section 2.3 pending direct evidence of device limits.
+- [PT-P900](https://support.brother.com/g/b/spec.aspx?c=us&lang=en&prod=p900eus),
+  [PT-P900W](https://support.brother.com/g/b/spec.aspx?c=us_ot&lang=en&prod=p900weus)
+  and [PT-P950NW](https://support.brother.com/g/b/spec.aspx?c=us_ot&lang=en&prod=p950nweus)
+  list 60 mm/s on AC and speeds down to 20 mm/s on battery.
+
+### Captured PT-P300BT sessions
+
+**PT-P300BT** is absent from those manuals. Its 9 mm profile uses the
+maintainer's private v2 handoff and [observations from #62](https://github.com/eiaro/prent/issues/62)
+for the complete session, synthetic source mapping and controlled option changes.
+The [native hardware record](hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp)
+covers the capture 02 configuration on Windows Bluetooth SPP.
+
 ## Brother QL
 
 Detailed findings, per model family and media, are in

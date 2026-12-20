@@ -6,6 +6,8 @@ use crate::{transport::TransportCapabilities, Connection, Error, Transport, Tran
 
 #[cfg(target_os = "linux")]
 mod device_file;
+#[cfg(windows)]
+mod rfcomm;
 mod tcp;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod usb;
@@ -29,6 +31,8 @@ impl TransportFactory for NativeTransportFactory {
     ) -> Result<Box<dyn Transport>, Error> {
         positive(timeout).map_err(Error::Transport)?;
         let transport: io::Result<Box<dyn Transport>> = match connection {
+            #[cfg(windows)]
+            Connection::Rfcomm(port) => rfcomm::open(*port, timeout),
             Connection::Tcp { host, port } => {
                 tcp::TcpTransport::open(connection, host, port.get(), timeout)
                     .map(|transport| Box::new(transport) as Box<dyn Transport>)

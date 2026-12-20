@@ -1,7 +1,35 @@
 # Hardware verification
 
 These records describe specific physical observations. The maintainer accepted the existing evidence for the v0.1.0 scope.
-The records describe earlier builds and selected hardware configurations.
+Each result applies only to the listed build and configuration.
+
+## PT-P300BT over Windows Bluetooth SPP
+
+**Physically verified on 2026-12-20.** Prent `90abb50` submitted one label
+through the native Rust driver and a paired Windows Bluetooth Classic SPP
+port. The initial status and both preflight replies indicated Ready, model
+0x72, 9 mm laminated tape (kind 0x01) and no errors. Firmware was not recorded.
+
+The 160 x 50 RGB source matched the private capture 02 PNG pixel for pixel.
+With trim marks and final feed enabled, the prepared job matched all 2,334
+OEM bytes before transmission. There was one submission and no retry.
+
+| Time from first job write | Event | Status bytes 18-21 (hex) |
+| --- | --- | --- |
+| 0.172 s | Printing phase | `06 01 00 00` |
+| 3.575 s | Printing completed | `01 01 00 00` |
+| 3.582 s | Reception ready | `06 00 00 00` |
+
+The driver returned `Printed` without an error. Submission took 5.405 s
+including connection, preflight and cleanup. The maintainer compared the
+label with the OEM print and confirmed a complete frame and diagonal,
+distinct single-pixel lines, clearance at both tape edges, correct trim
+marks and final feed, and no visible clipping or raster displacement.
+
+This result covers only the tested configuration. The [other P-touch
+profiles and configurations](brother-ptouch.md) remain experimental.
+
+## Earlier Brother QL observations
 
 | Model and transport | Observed | Scope |
 |---|---|---|

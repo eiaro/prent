@@ -5,6 +5,15 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Add Brother P-touch raster support and Windows Bluetooth SPP transport.
+  The PT-P300BT passed physical verification with one 9 mm label, trim marks
+  and final feed enabled. The ten manual-derived models and other untested
+  configurations remain experimental.
+- **Breaking Rust API change.** `PrintOptions` gains `trim_marks`, `final_feed`
+  and `half_cut` (each `Option<bool>`). Existing exhaustive struct literals
+  must set them to `None` or end with `..PrintOptions::default()`. Use `..`
+  in destructuring patterns. Python's new keyword arguments are optional.
+
 - Add experimental original DYMO Rhino 6000 support for 9 mm tape over
   bidirectional USB in Rust and Python. The independent OEM reference at
   origin 44 remains binary-identical to capture 19; physical testing supports
