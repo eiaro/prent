@@ -34,8 +34,16 @@ on a Pixel 7 Pro, 2026-12-19/20, PT-P300BT with 9 mm tape. Firmware and app
 versions were unavailable. Synthetic text and a known RGB frame established
 the observed command order, placement, status sequence and finishing flags
 in [#62](https://github.com/eiaro/prent/issues/62). The private v2 package
-is used only for local comparison. No redistribution rights are assumed.
+supplied the local comparison and physical test input. No redistribution
+rights are assumed.
 Public tests construct synthetic patterns and status records independently.
+
+On 2026-12-20, the native Rust driver at `90abb50` printed the capture 02
+source on the maintainer's PT-P300BT over Windows Bluetooth SPP. The
+[hardware record](reference/hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp)
+combines the driver's timed status observations with the maintainer's visual
+comparison against the OEM print. The private archive, image, job streams
+and full status logs remain outside Git and distributions.
 
 ## Original DYMO Rhino 6000
 

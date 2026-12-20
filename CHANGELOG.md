@@ -5,8 +5,10 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- Add experimental Brother P-touch raster support and Windows RFCOMM serial
-  transport. Physical validation of Rust submissions is pending.
+- Add Brother P-touch raster support and Windows Bluetooth SPP transport.
+  The PT-P300BT passed physical verification with one 9 mm label, trim marks
+  and final feed enabled. The ten manual-derived models and other untested
+  configurations remain experimental.
 - **Breaking Rust API change.** `PrintOptions` gains `trim_marks`, `final_feed`
   and `half_cut` (each `Option<bool>`). Existing exhaustive struct literals
   must set them to `None` or end with `..PrintOptions::default()`. Use `..`

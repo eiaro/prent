@@ -1,6 +1,11 @@
-# Experimental Brother P-touch raster
+# Brother P-touch raster
 
-Physical validation of Prent submissions is pending for all models.
+**Physically verified** for one PT-P300BT label on 9 mm laminated tape over
+Windows Bluetooth SPP with trim marks and final feed enabled. See the
+[hardware record](hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp).
+The ten manual-derived models and all other untested media, finishing and
+transport combinations remain experimental. Unsupported options still fail
+validation.
 
 Register `prent::drivers::brother_ptouch::BrotherPtouchRasterDriver` in a Rust
 registry. Python registers `brother_ptouch_raster` by default. Preparation is
@@ -14,7 +19,7 @@ import prent
 printer = prent.Printer(model="PT-P300BT", media="9")
 canvas = Image.new("RGB", (160, 50), "white")
 canvas.putpixel((0, 0), (0, 0, 0))
-job = printer.prepare(canvas, prent.PrintOptions(trim_marks=False))
+job = printer.prepare(canvas, prent.PrintOptions(trim_marks=True, final_feed=True))
 print(len(job.payload))
 ```
 
@@ -89,7 +94,7 @@ USB and TCP remain available for printers exposing those interfaces.
 On an open timeout Prent requests [cancellation of the Windows worker's synchronous I/O](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelsynchronousio).
 Windows may finish the open later. The worker drops any late handle without
 writing. An immediate retry may see a busy port until Windows releases it.
-DTR and RTS are off. Their effect on the virtual port still needs a live check.
+DTR and RTS were off during the successful Windows SPP test.
 
 Readable sessions check status and cassette before sending where supported.
 BRO-PT-E550 p. 22 excludes the status request on E550W and P750W.
@@ -134,7 +139,9 @@ uses localhost for replay. It never opens a printer.
 - The maintainer's [OEM prints](https://github.com/eiaro/prent/issues/62)
   establish frame clearance, trim marks and the effect of disabling feed.
   Printing can complete while the tape is still behind the cutter.
-  **Native Windows SPP and physical Rust submission await code review.**
+- The [native Rust print](hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp)
+  matched capture 02 in both the byte comparison and visual inspection.
+  The 03A and 03B variants have OEM and replay evidence only for Prent.
 - Rust workspace tests passed (60 passed, 4 ignored), as did formatting,
   check, Clippy with warnings denied, Python (20 passed), Ruff and mypy.
   The Windows wheel and source distribution passed the archive allowlist.

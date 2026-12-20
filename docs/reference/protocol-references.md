@@ -65,6 +65,8 @@ or product artwork are redistributed.
 **PT-P300BT** is absent from those manuals. Its 9 mm profile uses the
 maintainer's private v2 handoff and [observations from #62](https://github.com/eiaro/prent/issues/62)
 for the complete session, synthetic source mapping and controlled option changes.
+The [native hardware record](hardware-verification.md#pt-p300bt-over-windows-bluetooth-spp)
+covers the capture 02 configuration on Windows Bluetooth SPP.
 
 ## Brother QL
 

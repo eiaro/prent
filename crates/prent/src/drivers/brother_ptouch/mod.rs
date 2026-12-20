@@ -1,4 +1,6 @@
-//! Experimental Brother P-touch continuous tape pending physical validation.
+//! Brother P-touch continuous tape. Physical verification covers one PT-P300BT
+//! label on 9 mm tape over Windows Bluetooth SPP with trim marks and final feed.
+//! Other configurations remain experimental.
 //! Supply a full printable-height canvas with image width along the feed direction.
 mod raster;
 mod status;
