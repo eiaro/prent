@@ -9,9 +9,15 @@ description = "Manufacturer-independent thermal label printer SDK"
 repository = "https://github.com/eiaro/prent"
 include = ["Cargo.toml", "README.md", "src/**/*.rs", "tests/*.rs", "examples/*.rs"]
 
+[features]
+default = ["native-discovery", "mdns", "snmp"]
+native-discovery = []
+mdns = ["native-discovery", "dep:mdns-sd"]
+snmp = ["native-discovery", "dep:snmp2"]
+
 [dependencies]
-mdns-sd = { version = "0.22.1", default-features = false }
-snmp2 = { version = "0.5.3", default-features = false }
+mdns-sd = { version = "0.22.1", optional = true, default-features = false }
+snmp2 = { version = "0.5.3", optional = true, default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 nusb = "0.2.9"

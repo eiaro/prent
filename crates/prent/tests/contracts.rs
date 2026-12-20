@@ -422,6 +422,31 @@ fn discovery_uses_identity_evidence_and_preserves_unidentified_endpoints() {
 }
 
 #[test]
+fn injected_raw_service_addresses_without_a_port_are_not_endpoints() {
+    let connection = Connection::parse("tcp://192.0.2.4:9100").unwrap();
+    let provider = Provider(vec![DeviceCandidate {
+        connection: connection.clone(),
+        evidence: vec![DiscoveryEvidence::AdvertisedService {
+            instance: "printer".into(),
+            hostname: "printer.local.".into(),
+            addresses: vec![
+                "192.0.2.5:0".parse().unwrap(),
+                "192.0.2.6:9100".parse().unwrap(),
+            ],
+            raw: true,
+        }],
+    }]);
+    let results = discover(&registry(), &provider, &DiscoveryOptions::default()).unwrap();
+    assert_eq!(
+        results[0].endpoints,
+        [
+            connection,
+            Connection::parse("tcp://192.0.2.6:9100").unwrap()
+        ]
+    );
+}
+
+#[test]
 fn brother_scope_matches_operational_models() {
     let brother = BrotherQlRasterDriver;
     let families: Vec<_> = BrotherQlRasterDriver::documented_families().collect();

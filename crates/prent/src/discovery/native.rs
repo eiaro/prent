@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Connection, DriverRegistry, Error};
+use crate::{DriverRegistry, Error};
 
 use super::{
     identify, network, validate, DeviceCandidate, DiscoveredPrinter, DiscoveryOptions,
@@ -32,11 +32,14 @@ impl SnmpOptions {
 /// Native discovery settings. Active TCP probing is only used with an explicit IPv4 scope.
 pub struct NativeDiscovery {
     pub ports: Vec<NonZeroU16>,
-    /// Browse local printer service advertisements. Enabled by default.
+    /// Browse local printer service advertisements. Defaults to whether the `mdns`
+    /// feature is enabled, which Cargo feature unification can change. Set it
+    /// explicitly when discovery behavior must be deterministic.
     pub mdns: bool,
     /// Worker limit (1–64) shared by TCP scans and SNMP identification.
     pub concurrency: usize,
     pub probe_timeout: Duration,
+    /// Requires the `snmp` feature. Disabled by default.
     pub snmp: Option<SnmpOptions>,
 }
 
@@ -44,7 +47,7 @@ impl Default for NativeDiscovery {
     fn default() -> Self {
         Self {
             ports: vec![NonZeroU16::new(9100).unwrap()],
-            mdns: true,
+            mdns: cfg!(feature = "mdns"),
             concurrency: 32,
             probe_timeout: Duration::from_millis(250),
             snmp: None,
@@ -75,6 +78,16 @@ impl NativeDiscovery {
 
         let usb = options.transport != Some(DiscoveryTransport::Tcp);
         let tcp = options.transport != Some(DiscoveryTransport::Usb);
+        if tcp && self.mdns && !cfg!(feature = "mdns") {
+            return Err(Error::InvalidConfiguration(
+                "mDNS requires the mdns feature",
+            ));
+        }
+        if tcp && self.snmp.is_some() && !cfg!(feature = "snmp") {
+            return Err(Error::InvalidConfiguration(
+                "SNMP requires the snmp feature",
+            ));
+        }
         let targets = if tcp {
             network::targets(options.network, &self.ports)?
         } else {
@@ -191,6 +204,7 @@ fn is_printer(printer: &DiscoveredPrinter) -> bool {
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn usb_candidates(timeout: Duration) -> std::io::Result<Vec<DeviceCandidate>> {
     use super::{DiscoveryEvidence, UsbInterface};
+    use crate::Connection;
 
     let devices = crate::transports::usb::enumerate(timeout)?;
     Ok(devices
@@ -284,6 +298,7 @@ mod tests {
     use super::super::DiscoveryEvidence;
     use super::*;
     use crate::drivers::brother_ql::BrotherQlRasterDriver;
+    use crate::Connection;
 
     #[test]
     fn links_only_unique_usb_and_network_serial_matches() {

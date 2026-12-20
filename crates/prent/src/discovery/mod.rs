@@ -2,15 +2,31 @@
 
 use std::{
     net::{IpAddr, SocketAddr},
+    num::NonZeroU16,
     sync::Arc,
     time::Duration,
 };
 
+#[cfg(feature = "native-discovery")]
 mod native;
+#[cfg(feature = "native-discovery")]
 mod network;
+#[cfg(feature = "native-discovery")]
 pub use native::{DiscoveryReport, NativeDiscovery, SnmpOptions};
 
 use crate::{Connection, DriverRegistry, Error, Printer, PrinterBuilder};
+
+/// A socket address without a port is not a printer endpoint.
+fn tcp_endpoint(address: SocketAddr) -> Option<Connection> {
+    let port = NonZeroU16::new(address.port())?;
+    let host = match address {
+        SocketAddr::V6(address) if address.scope_id() != 0 => {
+            format!("{}%{}", address.ip(), address.scope_id())
+        }
+        address => address.ip().to_string(),
+    };
+    Some(Connection::Tcp { host, port })
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -264,8 +280,7 @@ fn identify(registry: &DriverRegistry, device: DeviceCandidate) -> DiscoveredPri
                 ..
             } = item
             {
-                for &address in addresses {
-                    let connection = network::tcp_endpoint(address);
+                for connection in addresses.iter().copied().filter_map(tcp_endpoint) {
                     if !endpoints.contains(&connection) {
                         endpoints.push(connection);
                     }
